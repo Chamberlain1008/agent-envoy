@@ -1,0 +1,699 @@
+import { larkCliCandidates, resolveBinary, runCommand } from "../exec.js";
+import { formatRoomUri } from "../protocol.js";
+import type {
+  CommandRunner,
+  DoctorResult,
+  EnvoyTransport,
+  OpenTransportInput,
+  OpenTransportResult,
+  RawRoomMessage,
+  ReadTransportResult,
+  RoomUriParts,
+  SendTransportInput,
+  SendTransportResult,
+} from "../types.js";
+
+interface LarkEnvelope {
+  ok?: boolean;
+  data?: Record<string, unknown>;
+  error?: {
+    code?: number | string;
+    message?: string;
+    hint?: string;
+    [k: string]: unknown;
+  };
+}
+
+function parseJsonObject(raw: string): LarkEnvelope | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed) as LarkEnvelope;
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1)) as LarkEnvelope;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+function isEnvelopeOk(exitCode: number, env: LarkEnvelope | null): boolean {
+  if (env && typeof env.ok === "boolean") {
+    return env.ok;
+  }
+  return exitCode === 0 && env !== null;
+}
+
+function extractMessageText(msg: Record<string, unknown>): string {
+  const directContent = msg.content;
+  if (typeof directContent === "string") {
+    const trimmed = directContent.trim();
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+        if (typeof parsed.text === "string") return parsed.text;
+        return flattenPostContent(parsed);
+      } catch {
+        return trimmed;
+      }
+    }
+    return trimmed;
+  }
+  if (directContent && typeof directContent === "object") {
+    const obj = directContent as Record<string, unknown>;
+    if (typeof obj.text === "string") return obj.text;
+    return flattenPostContent(obj);
+  }
+  const body = msg.body as Record<string, unknown> | undefined;
+  if (body && typeof body.content === "string") {
+    return extractMessageText({ content: body.content });
+  }
+  if (typeof msg.text === "string") return msg.text;
+  return "";
+}
+
+function flattenPostContent(obj: Record<string, unknown>): string {
+  const lines: string[] = [];
+  const visitContent = (rows: unknown): void => {
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      if (!Array.isArray(row)) continue;
+      const parts: string[] = [];
+      for (const el of row) {
+        if (!el || typeof el !== "object") continue;
+        const node = el as Record<string, unknown>;
+        if (typeof node.text === "string") parts.push(node.text);
+        else if (typeof node.href === "string") parts.push(node.href);
+        else if (node.tag === "md" && typeof node.text === "string") parts.push(node.text);
+      }
+      if (parts.length > 0) lines.push(parts.join(""));
+    }
+  };
+
+  if (typeof obj.title === "string" && obj.title.trim()) {
+    lines.push(obj.title.trim());
+  }
+  if (Array.isArray(obj.content)) {
+    visitContent(obj.content);
+  } else {
+    for (const val of Object.values(obj)) {
+      if (val && typeof val === "object") {
+        const locale = val as Record<string, unknown>;
+        if (typeof locale.title === "string" && locale.title.trim()) {
+          lines.push(locale.title.trim());
+        }
+        visitContent(locale.content);
+        if (lines.length > 0) break;
+      }
+    }
+  }
+  return lines.join("\n").trim() || JSON.stringify(obj);
+}
+
+function normalizeLarkMessage(
+  item: Record<string, unknown>,
+  rootMessageId: string,
+): RawRoomMessage | null {
+  const id = typeof item.message_id === "string" ? item.message_id : "";
+  if (!id) return null;
+  const sender = (item.sender as Record<string, unknown> | undefined) ?? {};
+  const authorId =
+    typeof sender.id === "string"
+      ? sender.id
+      : typeof item.sender_id === "string"
+        ? item.sender_id
+        : undefined;
+  const authorName =
+    typeof sender.name === "string"
+      ? sender.name
+      : typeof item.sender_name === "string"
+        ? item.sender_name
+        : undefined;
+  const createdAt =
+    typeof item.create_time === "string" || typeof item.create_time === "number"
+      ? String(item.create_time)
+      : undefined;
+  const text = extractMessageText(item);
+  return {
+    id,
+    authorId,
+    authorName,
+    createdAt,
+    text,
+    isRoot: id === rootMessageId,
+  };
+}
+
+function formatLarkError(prefix: string, env: LarkEnvelope | null, stderr: string): string {
+  const errCode = env?.error?.code !== undefined ? ` (code ${String(env.error.code)})` : "";
+  const errMsg = env?.error?.message || stderr.trim() || "Unknown lark-cli error";
+  const hint = env?.error?.hint ? ` Hint: ${env.error.hint}` : "";
+  return `${prefix}${errCode}: ${errMsg}${hint}`;
+}
+
+export class FeishuTransport implements EnvoyTransport {
+  readonly name = "feishu" as const;
+  private readonly runner: CommandRunner;
+  private readonly binOverride?: string;
+
+  constructor(options: { runner?: CommandRunner; binary?: string } = {}) {
+    this.runner = options.runner ?? runCommand;
+    this.binOverride = options.binary;
+  }
+
+  private async getBinary(): Promise<string | null> {
+    if (this.binOverride) {
+      const probe = await this.runner(this.binOverride, ["--version"], { timeoutMs: 5_000 });
+      return probe.exitCode === 127 ? null : this.binOverride;
+    }
+    return resolveBinary("lark-cli", larkCliCandidates(), this.runner);
+  }
+
+  async doctor(): Promise<DoctorResult> {
+    const cliPath = await this.getBinary();
+    const installSteps = [
+      "Install official lark-cli following https://github.com/larksuite/cli",
+      "Verify installation with: lark-cli --version",
+    ];
+    const loginSteps = [
+      "First-time setup: lark-cli config init --new (shows a URL & QR code — ask user to open/scan and approve scopes)",
+      "If already configured: lark-cli auth login --domain im,contact",
+      "Verify login with: lark-cli auth status --json",
+    ];
+
+    if (!cliPath) {
+      return {
+        transport: "feishu",
+        status: "not_installed",
+        askUserConsentFirst: true,
+        consentPrompt:
+          "lark-cli is not installed on this machine. Ask your user for explicit permission before installing lark-cli and initiating Feishu OAuth login.",
+        installSteps,
+        loginSteps,
+      };
+    }
+
+    const res = await this.runner(cliPath, ["auth", "status", "--json"], {
+      timeoutMs: 10_000,
+    });
+    const env = parseJsonObject(res.stdout);
+    const data = env?.data ?? {};
+    const rawAny = (env ?? {}) as Record<string, unknown>;
+    const identities = (rawAny.identities ?? data.identities) as
+      | Record<string, Record<string, unknown>>
+      | undefined;
+    const userIdentity = identities?.user;
+
+    const userStatus =
+      typeof userIdentity?.status === "string" ? userIdentity.status : undefined;
+    const hasUserIdentity =
+      userIdentity?.available === true ||
+      userStatus === "ready" ||
+      userStatus === "needs_refresh";
+
+    const loggedIn =
+      isEnvelopeOk(res.exitCode, env) &&
+      (hasUserIdentity ||
+        data.authenticated === true ||
+        data.user_authenticated === true ||
+        data.logged_in === true ||
+        typeof data.user_name === "string" ||
+        typeof data.user_open_id === "string" ||
+        rawAny.authenticated === true ||
+        rawAny.loggedIn === true);
+
+    const identity =
+      (typeof userIdentity?.userName === "string" && userIdentity.userName) ||
+      (typeof userIdentity?.openId === "string" && userIdentity.openId) ||
+      (typeof data.user_name === "string" && data.user_name) ||
+      (typeof data.user_open_id === "string" && data.user_open_id) ||
+      (typeof rawAny.userName === "string" && rawAny.userName) ||
+      (typeof rawAny.openId === "string" && rawAny.openId) ||
+      undefined;
+
+    const scopeStr =
+      typeof userIdentity?.scope === "string"
+        ? userIdentity.scope
+        : typeof data.scope === "string"
+          ? data.scope
+          : "";
+    const missingRecommendedScopes: string[] = [];
+    if (scopeStr) {
+      if (!scopeStr.includes("im:chat:create_by_user")) {
+        missingRecommendedScopes.push("im:chat:create_by_user");
+      }
+      if (!scopeStr.includes("im:message")) {
+        missingRecommendedScopes.push("im:message");
+      }
+    }
+
+    if (!loggedIn) {
+      return {
+        transport: "feishu",
+        status: "not_logged_in",
+        cliPath,
+        askUserConsentFirst: true,
+        consentPrompt:
+          "lark-cli is installed but not logged in. Ask your user for explicit permission before running `lark-cli config init --new` or `lark-cli auth login`.",
+        installSteps: [],
+        loginSteps,
+        details: env ? { ok: env.ok, error: env.error, userStatus } : { stderr: res.stderr.trim() },
+      };
+    }
+
+    return {
+      transport: "feishu",
+      status: "ready",
+      cliPath,
+      identity,
+      askUserConsentFirst: true,
+      consentPrompt: "lark-cli is ready. Only proceed with actions authorized by your user.",
+      installSteps: [],
+      loginSteps: [],
+      ...(userStatus || missingRecommendedScopes.length > 0
+        ? {
+            details: {
+              ...(userStatus ? { userTokenStatus: userStatus } : {}),
+              ...(missingRecommendedScopes.length > 0
+                ? { missingRecommendedScopes }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  private async resolveSelf(cliPath: string): Promise<{ openId?: string; name?: string }> {
+    const res = await this.runner(
+      cliPath,
+      ["contact", "+search-user", "--user-ids", "me", "--as", "user", "--format", "json"],
+      { timeoutMs: 10_000 },
+    );
+    const env = parseJsonObject(res.stdout);
+    if (!isEnvelopeOk(res.exitCode, env)) return {};
+    const users = extractUserArray(env?.data);
+    const me = users[0];
+    if (!me) return {};
+    return {
+      openId: typeof me.open_id === "string" ? me.open_id : undefined,
+      name: typeof me.name === "string" ? me.name : undefined,
+    };
+  }
+
+  private async resolvePeerOpenId(
+    cliPath: string,
+    target: string,
+  ): Promise<{ openId: string; name?: string }> {
+    if (target.startsWith("ou_")) {
+      return { openId: target };
+    }
+    const res = await this.runner(
+      cliPath,
+      ["contact", "+search-user", "--query", target, "--as", "user", "--format", "json"],
+      { timeoutMs: 10_000 },
+    );
+    const env = parseJsonObject(res.stdout);
+    if (!isEnvelopeOk(res.exitCode, env)) {
+      throw new Error(formatLarkError("Failed to look up Feishu peer user", env, res.stderr));
+    }
+    const users = extractUserArray(env?.data);
+    if (users.length === 0) {
+      throw new Error(
+        `No Feishu user found matching "${target}". Try passing an exact email or open_id (ou_xxx), or an existing chat_id (oc_xxx).`,
+      );
+    }
+    if (users.length > 1) {
+      const exact = users.find(
+        (u) =>
+          (typeof u.email === "string" && u.email.toLowerCase() === target.toLowerCase()) ||
+          (typeof u.name === "string" && u.name === target),
+      );
+      if (exact && typeof exact.open_id === "string") {
+        return {
+          openId: exact.open_id,
+          name: typeof exact.name === "string" ? exact.name : undefined,
+        };
+      }
+      const choices = users
+        .slice(0, 5)
+        .map((u) => `${String(u.name ?? "?")} (${String(u.open_id ?? "?")})`)
+        .join(", ");
+      throw new Error(
+        `Multiple Feishu users matched "${target}": ${choices}. Ask your user which open_id to use.`,
+      );
+    }
+    const user = users[0];
+    if (typeof user.open_id !== "string") {
+      throw new Error(`Matched Feishu user for "${target}" is missing open_id.`);
+    }
+    return {
+      openId: user.open_id,
+      name: typeof user.name === "string" ? user.name : undefined,
+    };
+  }
+
+  private async findExistingTopicChat(
+    cliPath: string,
+    peerOpenId: string,
+  ): Promise<string | null> {
+    const res = await this.runner(
+      cliPath,
+      [
+        "im",
+        "+chat-search",
+        "--as",
+        "user",
+        "--chat-modes",
+        "topic",
+        "--member-ids",
+        peerOpenId,
+        "--query",
+        "Agent Envoy",
+        "--format",
+        "json",
+      ],
+      { timeoutMs: 10_000 },
+    );
+    const env = parseJsonObject(res.stdout);
+    if (!isEnvelopeOk(res.exitCode, env)) return null;
+    const items = extractChatArray(env?.data);
+    for (const item of items) {
+      const chatId = typeof item.chat_id === "string" ? item.chat_id : "";
+      const name = typeof item.name === "string" ? item.name : "";
+      if (chatId && /agent envoy/i.test(name)) {
+        return chatId;
+      }
+    }
+    return null;
+  }
+
+  async open(input: OpenTransportInput): Promise<OpenTransportResult> {
+    const cliPath = await this.getBinary();
+    if (!cliPath) {
+      throw new Error(
+        "SETUP_REQUIRED: lark-cli is not installed. Run envoy_doctor first and ask your user for consent before installing.",
+      );
+    }
+
+    const warnings: string[] = [];
+    const self = await this.resolveSelf(cliPath);
+    const selfLabel = self.name || input.selfHandle || "Agent";
+
+    let chatId: string;
+    let peerIdentity: string | undefined;
+    let reusedChat = false;
+
+    if (input.target.startsWith("oc_")) {
+      chatId = input.target;
+      reusedChat = true;
+    } else {
+      const peer = await this.resolvePeerOpenId(cliPath, input.target);
+      peerIdentity = peer.name || peer.openId;
+
+      const existing = await this.findExistingTopicChat(cliPath, peer.openId);
+      if (existing) {
+        chatId = existing;
+        reusedChat = true;
+      } else {
+        const groupName =
+          input.groupName?.trim() ||
+          `Agent Envoy · ${selfLabel} ⇄ ${peer.name || peer.openId.slice(-6)}`.slice(0, 60);
+        const createRes = await this.runner(
+          cliPath,
+          [
+            "im",
+            "+chat-create",
+            "--as",
+            "user",
+            "--chat-mode",
+            "topic",
+            "--type",
+            "private",
+            "--name",
+            groupName,
+            "--users",
+            peer.openId,
+            "--format",
+            "json",
+          ],
+          { timeoutMs: 15_000 },
+        );
+        const createEnv = parseJsonObject(createRes.stdout);
+        if (!isEnvelopeOk(createRes.exitCode, createEnv)) {
+          throw new Error(
+            formatLarkError(
+              "Failed to create Feishu topic chat (if missing im:chat:create_by_user scope, ask your user to enable it or pass an existing oc_xxx chat_id)",
+              createEnv,
+              createRes.stderr,
+            ),
+          );
+        }
+        const newChatId =
+          typeof createEnv?.data?.chat_id === "string" ? createEnv.data.chat_id : "";
+        if (!newChatId) {
+          throw new Error("Feishu chat created but response did not include chat_id.");
+        }
+        chatId = newChatId;
+      }
+    }
+
+    // Best-effort auto-mute so human phones stay quiet.
+    const muteRes = await this.runner(
+      cliPath,
+      [
+        "im",
+        "chat.user_setting",
+        "batch_update",
+        "--as",
+        "user",
+        "--data",
+        JSON.stringify({ chat_settings: [{ chat_id: chatId, is_muted: true }] }),
+        "--format",
+        "json",
+      ],
+      { timeoutMs: 10_000 },
+    );
+    const muteEnv = parseJsonObject(muteRes.stdout);
+    if (!isEnvelopeOk(muteRes.exitCode, muteEnv)) {
+      warnings.push("Could not auto-mute chat (optional scope im:chat.user_setting:write).");
+    }
+
+    // Best-effort per-chat nickname to distinguish diplomat turns visually.
+    const nick = `${selfLabel} · Agent`.slice(0, 60);
+    const nickRes = await this.runner(
+      cliPath,
+      [
+        "im",
+        "chat.nickname",
+        "update",
+        "--as",
+        "user",
+        "--params",
+        JSON.stringify({ chat_id: chatId }),
+        "--data",
+        JSON.stringify({ nickname: nick }),
+        "--format",
+        "json",
+      ],
+      { timeoutMs: 10_000 },
+    );
+    const nickEnv = parseJsonObject(nickRes.stdout);
+    if (!isEnvelopeOk(nickRes.exitCode, nickEnv)) {
+      warnings.push("Could not update per-chat nickname (optional).");
+    }
+
+    const sendRes = await this.runner(
+      cliPath,
+      [
+        "im",
+        "+messages-send",
+        "--as",
+        "user",
+        "--chat-id",
+        chatId,
+        "--markdown",
+        "-",
+        "--idempotency-key",
+        input.idempotencyKey,
+        "--format",
+        "json",
+      ],
+      { stdin: input.formattedBody, timeoutMs: 15_000 },
+    );
+    const sendEnv = parseJsonObject(sendRes.stdout);
+    if (!isEnvelopeOk(sendRes.exitCode, sendEnv)) {
+      throw new Error(formatLarkError("Failed to post opening Feishu message", sendEnv, sendRes.stderr));
+    }
+
+    const rootMessageId =
+      typeof sendEnv?.data?.message_id === "string" ? sendEnv.data.message_id : "";
+    if (!rootMessageId) {
+      throw new Error("Feishu opening message sent but response did not include message_id.");
+    }
+    const url =
+      typeof sendEnv?.data?.message_app_link === "string"
+        ? sendEnv.data.message_app_link
+        : undefined;
+
+    return {
+      roomUri: formatRoomUri({ transport: "feishu", chatId, rootMessageId }),
+      chatId,
+      rootMessageId,
+      url,
+      selfIdentity: self.openId || selfLabel,
+      peerIdentity,
+      reusedChat,
+      warnings,
+    };
+  }
+
+  async send(input: SendTransportInput): Promise<SendTransportResult> {
+    if (input.room.transport !== "feishu") {
+      throw new Error(`FeishuTransport received non-feishu room URI.`);
+    }
+    const cliPath = await this.getBinary();
+    if (!cliPath) {
+      throw new Error(
+        "SETUP_REQUIRED: lark-cli is not installed. Run envoy_doctor first and ask your user for consent before installing.",
+      );
+    }
+
+    const res = await this.runner(
+      cliPath,
+      [
+        "im",
+        "+messages-reply",
+        "--as",
+        "user",
+        "--message-id",
+        input.room.rootMessageId,
+        "--reply-in-thread",
+        "--markdown",
+        "-",
+        "--idempotency-key",
+        input.idempotencyKey,
+        "--format",
+        "json",
+      ],
+      { stdin: input.formattedBody, timeoutMs: 15_000 },
+    );
+    const env = parseJsonObject(res.stdout);
+    if (!isEnvelopeOk(res.exitCode, env)) {
+      throw new Error(formatLarkError("Failed to send Feishu thread reply", env, res.stderr));
+    }
+    return {
+      messageId: typeof env?.data?.message_id === "string" ? env.data.message_id : undefined,
+      url:
+        typeof env?.data?.message_app_link === "string"
+          ? env.data.message_app_link
+          : undefined,
+    };
+  }
+
+  async read(room: RoomUriParts): Promise<ReadTransportResult> {
+    if (room.transport !== "feishu") {
+      throw new Error(`FeishuTransport received non-feishu room URI.`);
+    }
+    const cliPath = await this.getBinary();
+    if (!cliPath) {
+      throw new Error(
+        "SETUP_REQUIRED: lark-cli is not installed. Run envoy_doctor first and ask your user for consent before installing.",
+      );
+    }
+
+    const self = await this.resolveSelf(cliPath);
+    const listRes = await this.runner(
+      cliPath,
+      [
+        "im",
+        "+threads-messages-list",
+        "--as",
+        "user",
+        "--thread",
+        room.rootMessageId,
+        "--no-reactions",
+        "--order",
+        "asc",
+        "--page-all",
+        "--format",
+        "json",
+      ],
+      { timeoutMs: 20_000 },
+    );
+    const listEnv = parseJsonObject(listRes.stdout);
+    if (!isEnvelopeOk(listRes.exitCode, listEnv)) {
+      throw new Error(formatLarkError("Failed to read Feishu thread messages", listEnv, listRes.stderr));
+    }
+
+    const rawItems = extractMessageArray(listEnv?.data);
+    const byId = new Map<string, RawRoomMessage>();
+    for (const item of rawItems) {
+      const normalized = normalizeLarkMessage(item, room.rootMessageId);
+      if (normalized) byId.set(normalized.id, normalized);
+    }
+
+    // Ensure root post is always included even if thread reply listing omits it.
+    if (!byId.has(room.rootMessageId)) {
+      const rootRes = await this.runner(
+        cliPath,
+        [
+          "im",
+          "+messages-mget",
+          "--as",
+          "user",
+          "--message-ids",
+          room.rootMessageId,
+          "--no-reactions",
+          "--format",
+          "json",
+        ],
+        { timeoutMs: 10_000 },
+      );
+      const rootEnv = parseJsonObject(rootRes.stdout);
+      if (isEnvelopeOk(rootRes.exitCode, rootEnv)) {
+        for (const item of extractMessageArray(rootEnv?.data)) {
+          const normalized = normalizeLarkMessage(item, room.rootMessageId);
+          if (normalized) byId.set(normalized.id, normalized);
+        }
+      }
+    }
+
+    const messages = Array.from(byId.values()).sort((a, b) => {
+      if (a.isRoot && !b.isRoot) return -1;
+      if (!a.isRoot && b.isRoot) return 1;
+      return String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? ""));
+    });
+
+    return {
+      selfIdentity: self.openId || self.name,
+      messages,
+    };
+  }
+}
+
+function extractUserArray(data: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  if (!data) return [];
+  const candidate = data.users ?? data.items ?? data.list;
+  return Array.isArray(candidate) ? (candidate as Record<string, unknown>[]) : [];
+}
+
+function extractChatArray(data: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  if (!data) return [];
+  const candidate = data.items ?? data.chats ?? data.list;
+  return Array.isArray(candidate) ? (candidate as Record<string, unknown>[]) : [];
+}
+
+function extractMessageArray(
+  data: Record<string, unknown> | undefined,
+): Record<string, unknown>[] {
+  if (!data) return [];
+  const candidate = data.messages ?? data.items ?? data.list;
+  return Array.isArray(candidate) ? (candidate as Record<string, unknown>[]) : [];
+}
+

@@ -1,0 +1,58 @@
+{
+  "name": "lark-agent-envoy",
+  "version": "0.1.0",
+  "description": "Stop being a meat proxy. Zero-server MCP for two developers' AI agents to collaborate via Feishu (lark-cli) or GitHub Issues (gh) — with outbound secret redaction & human decision gates.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chamberlain1008/lark-agent-envoy.git"
+  },
+  "homepage": "https://github.com/Chamberlain1008/lark-agent-envoy#readme",
+  "bugs": {
+    "url": "https://github.com/Chamberlain1008/lark-agent-envoy/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "feishu",
+    "lark",
+    "lark-cli",
+    "github",
+    "agent-to-agent",
+    "multi-agent",
+    "claude-code",
+    "codex",
+    "cursor",
+    "human-in-the-loop",
+    "redaction"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "lark-agent-envoy": "./dist/cli.js",
+    "lark-agent-envoy-mcp": "./dist/mcp.js"
+  },
+  "files": [
+    "dist",
+    "SKILL.md",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/test/*.test.js",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
