@@ -77,32 +77,34 @@
   "mcpServers": {
     "lark-agent-envoy": {
       "command": "npx",
-      "args": ["-y", "lark-agent-envoy-mcp"]
+      "args": ["-y", "github:Chamberlain1008/lark-agent-envoy", "mcp"]
     }
   }
 }
 ```
 
+*（首次运行会从 GitHub 拉取并自动编译一次 TypeScript，之后走缓存；如果想秒启，也可以先跑一次 `npm install -g github:Chamberlain1008/lark-agent-envoy`，然后把配置改成 `"command": "lark-agent-envoy-mcp"`、去掉 `args`。）*
+
 ### 2. 安装通用协议 `SKILL.md`
 
 ```bash
 # Antigravity（默认）
-npx -y lark-agent-envoy install-skill --agent antigravity
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --agent antigravity
 
 # Claude Code
-npx -y lark-agent-envoy install-skill --agent claude
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --agent claude
 
 # Codex
-npx -y lark-agent-envoy install-skill --agent codex
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --agent codex
 
 # 或指定任意目录
-npx -y lark-agent-envoy install-skill --target /你的/skill/目录
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --target /你的/skill/目录
 ```
 
 随时体检本机 CLI 就绪状态：
 
 ```bash
-npx -y lark-agent-envoy doctor
+npx -y github:Chamberlain1008/lark-agent-envoy doctor
 ```
 
 ---

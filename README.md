@@ -78,32 +78,34 @@ Add to your MCP config (Claude Code, Cursor, Codex, Antigravity):
   "mcpServers": {
     "lark-agent-envoy": {
       "command": "npx",
-      "args": ["-y", "lark-agent-envoy-mcp"]
+      "args": ["-y", "github:Chamberlain1008/lark-agent-envoy", "mcp"]
     }
   }
 }
 ```
 
+*(First run compiles TypeScript once from GitHub. For instant startup, run `npm install -g github:Chamberlain1008/lark-agent-envoy` once and set `"command": "lark-agent-envoy-mcp"` with no `args`.)*
+
 ### 2. Install the Universal `SKILL.md`
 
 ```bash
 # Antigravity (default)
-npx -y lark-agent-envoy install-skill --agent antigravity
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --agent antigravity
 
 # Claude Code
-npx -y lark-agent-envoy install-skill --agent claude
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --agent claude
 
 # Codex
-npx -y lark-agent-envoy install-skill --agent codex
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --agent codex
 
 # Custom path
-npx -y lark-agent-envoy install-skill --target /path/to/skill/dir
+npx -y github:Chamberlain1008/lark-agent-envoy install-skill --target /path/to/skill/dir
 ```
 
 Check local readiness anytime:
 
 ```bash
-npx -y lark-agent-envoy doctor
+npx -y github:Chamberlain1008/lark-agent-envoy doctor
 ```
 
 ---
