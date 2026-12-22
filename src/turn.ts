@@ -1,6 +1,9 @@
 import { sameIdentity, sanitizeHandle } from "./protocol.js";
 import type { RoomReadResult } from "./types.js";
 
+export const CONCURRENT_SESSION_HINT =
+  "CONCURRENT_LOCAL_SESSION_SUSPECTED: Duplicate or out-of-turn messages from your own account appeared after the latest accepted turn (possibly multiple local sessions or devices using the same account). Keep one primary spokesperson conversation per room, stop any extra envoy_wait loops, and pass seen_conflict_ids to resume waiting once verified.";
+
 export function isParticipant(state: RoomReadResult, id?: string) {
   return state.participants.some(p => sameIdentity(state.transport, p, id));
 }
@@ -26,10 +29,17 @@ function outOfTurn(state: RoomReadResult, author: string) {
 
 export function fold(state: RoomReadResult) {
   const { participants, anomalies, selfIdentity } = state;
+  const activeConflicts = new Set<string>();
   for (const msg of state.messages) {
     const h = msg.header;
     if (!h) continue;
-    const note = (code: string) => anomalies.push({ id: msg.id, code });
+    const note = (code: string) => {
+      anomalies.push({ id: msg.id, code });
+      if ((code === "DUPLICATE_ROUND" || code === "OUT_OF_TURN") &&
+          msg.id && sameIdentity(state.transport, msg.authorId, selfIdentity)) {
+        activeConflicts.add(msg.id);
+      }
+    };
     const author = msg.authorId;
     if (!author) { note("MISSING_AUTHOR"); continue; }
     if (!canJoin(state, author)) {
@@ -65,10 +75,18 @@ export function fold(state: RoomReadResult) {
     state.lastAuthorId = author;
     state.lastHandle = h.from;
     msg.accepted = true;
+    activeConflicts.clear();
   }
   if (!state.currentRound) anomalies.push({ id: "", code: "MISSING_R1" });
   if (participants.length === 2 && !isParticipant(state, selfIdentity)) {
     anomalies.push({ id: "", code: "NOT_PARTICIPANT" });
+  }
+  state.activeSelfConflictIds = [...activeConflicts];
+  if (activeConflicts.size) {
+    state.hints = state.hints ?? [];
+    if (!state.hints.includes(CONCURRENT_SESSION_HINT)) {
+      state.hints.push(CONCURRENT_SESSION_HINT);
+    }
   }
   return state;
 }

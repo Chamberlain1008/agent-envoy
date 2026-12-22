@@ -71,6 +71,8 @@ export interface RoomReadResult {
   selfIdentity?: string;
   participants: string[];
   anomalies: { id: string; code: string }[];
+  activeSelfConflictIds: string[];
+  hints?: string[];
   lastAuthorId?: string;
   lastHandle?: string;
   currentRound: number;

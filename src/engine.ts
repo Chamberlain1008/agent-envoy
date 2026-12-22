@@ -1,4 +1,4 @@
-import { canJoin, evaluateTurn, fold } from "./turn.js";
+import { canJoin, CONCURRENT_SESSION_HINT, evaluateTurn, fold } from "./turn.js";
 import {
   computeIdempotencyKey,
   feishuNext,
@@ -50,6 +50,7 @@ export interface WaitInput {
   roomUri: string;
   selfHandle?: string;
   afterRound?: number;
+  seenConflictIds?: string[];
   timeoutSec?: number;
   pollIntervalSec?: number;
 }
@@ -194,7 +195,7 @@ export class EnvoyEngine {
 
     return fold({
       roomUri, transport: parts.transport, selfIdentity: raw.selfIdentity, messages,
-      participants: [], anomalies: [], currentRound: 0, maxRounds: DEFAULT_MAX_ROUNDS,
+      participants: [], anomalies: [], hints: [], activeSelfConflictIds: [], currentRound: 0, maxRounds: DEFAULT_MAX_ROUNDS,
       nextTurn: null, latestMode: null,
     });
   }
@@ -222,7 +223,16 @@ export class EnvoyEngine {
       return reject("WAITING_FOR_HUMAN_DECISION");
     }
     if (turn === "UNKNOWN_NEXT_TURN") return reject(turn);
-    if (turn === "PEER_TURN") return reject("NOT_YOUR_TURN");
+    if (turn === "PEER_TURN") {
+      const rejected = reject("NOT_YOUR_TURN");
+      if (state.activeSelfConflictIds.length) {
+        return { ...rejected, activeSelfConflictIds: state.activeSelfConflictIds, hint: CONCURRENT_SESSION_HINT };
+      }
+      return {
+        ...rejected,
+        instruction: "It is currently the peer's turn. Call envoy_wait instead of retrying envoy_send.",
+      };
+    }
     if (input.mode === "decision" && turn !== "HUMAN") return reject("NO_PENDING_DECISION");
 
     const nextRound = state.currentRound + 1;
@@ -294,6 +304,7 @@ export class EnvoyEngine {
     const timeoutSec = Math.min(Math.max(5, input.timeoutSec ?? 180), 600);
     const pollIntervalSec = Math.min(Math.max(1, input.pollIntervalSec ?? 8), 30);
 
+    const seen = new Set(input.seenConflictIds ?? []);
     const baselineRound = input.afterRound ?? 0;
     const deadline = Date.now() + timeoutSec * 1000;
     while (true) {
@@ -303,6 +314,16 @@ export class EnvoyEngine {
         return {
           status: turn === "SELF_TURN" ? "PEER_TURN_ARRIVED" : turn,
           waitedForRoundAfter: baselineRound, room,
+        };
+      }
+      const newConflictIds = room.activeSelfConflictIds.filter(id => !seen.has(id));
+      if (newConflictIds.length) {
+        return {
+          status: "CONCURRENT_CONFLICT_DETECTED" as const,
+          waitedForRoundAfter: baselineRound,
+          newConflictIds,
+          room,
+          instruction: "Confirm only one spokesperson conversation is active. The source device or session cannot be identified. Merge reviewed newConflictIds into seen_conflict_ids to resume envoy_wait.",
         };
       }
       const remaining = deadline - Date.now();

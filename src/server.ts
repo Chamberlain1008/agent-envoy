@@ -176,10 +176,12 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
 
   server.tool(
     "envoy_wait",
-    "Pass after_round from the previous turn. Poll an envoy room until the next baton turn arrives (or human/done gate triggers), returning WAITING_FOR_PEER on timeout without crashing.",
+    "Pass after_round from the previous turn. Wait for a turn, human decision or closure. Unreviewed active self-conflicts wake early with CONCURRENT_CONFLICT_DETECTED. Resume with seen_conflict_ids. Timeout returns WAITING_FOR_PEER.",
     {
       room_uri: z.string().min(1).describe("Room URI returned by envoy_open."),
       self_handle: z.string().optional(),
+      seen_conflict_ids: z.array(z.string().min(1)).max(100).optional()
+        .describe("Active self-conflict message IDs already reviewed. New IDs still wake the caller."),
       after_round: z
         .number()
         .int()
@@ -207,6 +209,7 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
           roomUri: args.room_uri,
           selfHandle: args.self_handle,
           afterRound: args.after_round,
+          seenConflictIds: args.seen_conflict_ids,
           timeoutSec: args.timeout_sec,
           pollIntervalSec: args.poll_interval_sec,
         });

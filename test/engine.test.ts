@@ -248,3 +248,183 @@ it("allows explicit closure during a human pause and ignores ordinary continuati
   assert.equal((await engine.send({ ...request, mode: "done", nextTurn: "done" })).status, "SENT");
   assert.equal((await engine.read(roomUri)).latestMode, "done");
 });
+
+it("emits CONCURRENT_LOCAL_SESSION_SUSPECTED hint for self duplicate/out-of-turn (mixed-case GitHub) but not peer duplicates", async () => {
+  const dupSelf = createFakeTransport({
+    messages: [
+      msg(1, "alice", "bob"),
+      msg(2, "bob", "alice"),
+      msg(3, "alice", "bob"),
+      msg(3, "Alice", "bob"),
+    ],
+  });
+  const selfDupState = await new EnvoyEngine({ transports: { github: dupSelf } }).read(roomUri);
+  assert.ok(selfDupState.hints?.some((h) => h.includes("CONCURRENT_LOCAL_SESSION_SUSPECTED")));
+
+  const outOfTurnSelf = createFakeTransport({
+    messages: [msg(1, "alice", "bob"), msg(2, "Alice", "bob")],
+  });
+  const ootState = await new EnvoyEngine({ transports: { github: outOfTurnSelf } }).read(roomUri);
+  assert.ok(ootState.hints?.some((h) => h.includes("CONCURRENT_LOCAL_SESSION_SUSPECTED")));
+
+  const dupPeer = createFakeTransport({
+    messages: [msg(1, "alice", "bob"), msg(2, "bob", "alice"), msg(2, "bob", "alice")],
+  });
+  const peerDupState = await new EnvoyEngine({ transports: { github: dupPeer } }).read(roomUri);
+  assert.deepEqual(peerDupState.hints, []);
+});
+
+it("guides ordinary out-of-turn retries to wait without suggesting concurrent sessions", async () => {
+  const selfSentLast = createFakeTransport({ messages: [msg(1, "alice", "bob")] });
+  const selfReject = await new EnvoyEngine({ transports: { github: selfSentLast } }).send(request);
+  assert.equal(selfReject.status, "NOT_YOUR_TURN");
+  assert.ok(!("hint" in selfReject));
+  assert.match(selfReject.instruction!, /envoy_wait/);
+  assert.equal(selfSentLast.sentBodies.length, 0);
+
+  const peerSelfAssigned = createFakeTransport({
+    messages: [msg(1, "alice", "bob"), msg(2, "bob", "bob")],
+  });
+  const peerReject = await new EnvoyEngine({ transports: { github: peerSelfAssigned } }).send(request);
+  assert.equal(peerReject.status, "NOT_YOUR_TURN");
+  assert.ok(!("hint" in peerReject));
+  assert.equal(peerSelfAssigned.sentBodies.length, 0);
+});
+
+describe("stateless conflict recovery", () => {
+  const second = msg(2, "bob", "alice");
+  const third = msg(3, "alice", "bob");
+  const duplicate = { ...third, id: "r3-1" };
+  const wait = { roomUri, afterRound: 3 };
+  function setup(messages: RawRoomMessage[]) {
+    const github = createFakeTransport({ messages });
+    const client = () => new EnvoyEngine({
+      transports: { github },
+      sleep: async () => { throw new Error("SLEEP_PROBE"); },
+    });
+    return { github, client, engine: client() };
+  }
+
+  it("allows two concurrent snapshots but accepts only the first visible R3", async () => {
+    const { client, github } = setup([start, second]);
+    const results = await Promise.all(["first", "second"].map(content =>
+      client().send({ ...request, content, expectedRound: 2 })));
+    assert.deepEqual(results.map(r => r.status), ["SENT", "SENT"]);
+    assert.equal(github.sentBodies.length, 2);
+    for (const body of github.sentBodies) assert.match(body, /^\[ENVOY \| R3\//);
+    const state = await client().read(roomUri);
+    assert.equal(state.currentRound, 3);
+    assert.equal(state.messages[2].accepted, true);
+    assert.ok(!state.messages[3].accepted);
+    assert.deepEqual(state.anomalies, [{ id: "c-3", code: "DUPLICATE_ROUND" }]);
+    assert.deepEqual(state.activeSelfConflictIds, ["c-3"]);
+    assert.match(state.hints![0], /CONCURRENT_LOCAL_SESSION_SUSPECTED/);
+  });
+
+  it("distinguishes a visible duplicate from a sequential retry", async () => {
+    const history = [start, second, third];
+    const { engine, github } = setup(history);
+    const ordinary = await engine.send(request);
+    assert.equal(ordinary.status, "NOT_YOUR_TURN");
+    assert.ok(!("hint" in ordinary));
+    history.push(duplicate);
+    const conflict = await engine.send(request);
+    assert.equal(conflict.status, "NOT_YOUR_TURN");
+    assert.ok("hint" in conflict);
+    assert.deepEqual(conflict.activeSelfConflictIds, ["r3-1"]);
+    assert.match(conflict.hint!, /CONCURRENT_LOCAL_SESSION_SUSPECTED/);
+    assert.equal(github.sentBodies.length, 0);
+  });
+
+  it("reuses the same key after a lost receipt while history is still stale", async () => {
+    const { github, client } = setup([start, second]);
+    const keys: string[] = [];
+    const saved = new Set<string>();
+    github.send = async input => {
+      keys.push(input.idempotencyKey);
+      if (!saved.has(input.idempotencyKey)) {
+        saved.add(input.idempotencyKey);
+        throw new Error("receipt lost");
+      }
+      return { messageId: "saved" };
+    };
+    const args = { ...request, expectedRound: 2 };
+    await assert.rejects(client().send(args), /receipt lost/);
+    assert.equal((await client().send(args)).status, "SENT");
+    assert.equal(keys.length, 2);
+    assert.equal(keys[0], keys[1]);
+    assert.equal(saved.size, 1);
+  });
+
+  it("clears active hints at handoff, preserves audit, and detects recurrence", async () => {
+    const history = [start, second, third, duplicate];
+    const { engine } = setup(history);
+    assert.deepEqual((await engine.read(roomUri)).activeSelfConflictIds, ["r3-1"]);
+    history.push(msg(4, "bob", "alice"));
+    const state = await engine.read(roomUri);
+    assert.deepEqual(state.hints, []);
+    assert.deepEqual(state.activeSelfConflictIds, []);
+    assert.deepEqual(state.anomalies, [{ id: "r3-1", code: "DUPLICATE_ROUND" }]);
+    assert.equal((await engine.send({ ...request, expectedRound: 4 })).status, "SENT");
+    history.push({ ...msg(5, "Alice", "bob"), id: "r5-dup" });
+    const later = await engine.read(roomUri);
+    assert.deepEqual(later.activeSelfConflictIds, ["r5-dup"]);
+    assert.equal(later.hints?.length, 1);
+  });
+
+  it("wakes before sleep only for unreviewed active IDs", async () => {
+    const history = [start, second, third, duplicate];
+    const { client } = setup(history);
+    const first = await client().wait(wait);
+    assert.equal(first.status, "CONCURRENT_CONFLICT_DETECTED");
+    assert.deepEqual(first.newConflictIds, ["r3-1"]);
+    const resumed = { ...wait, seenConflictIds: first.newConflictIds };
+    await assert.rejects(client().wait(resumed), /SLEEP_PROBE/);
+    history.push({ ...duplicate, id: "r3-2" });
+    const next = await client().wait(resumed);
+    assert.equal(next.status, "CONCURRENT_CONFLICT_DETECTED");
+    assert.deepEqual(next.newConflictIds, ["r3-2"]);
+  });
+
+  it("checks conflicts on subsequent polls even without a round change", async () => {
+    const history = [start, second, third];
+    const { github } = setup(history);
+    let polls = 0;
+    const engine = new EnvoyEngine({ transports: { github }, sleep: async () => {
+      assert.equal(++polls, 1);
+      history.push({ ...msg(4, "alice", "bob"), id: "early" });
+    } });
+    const result = await engine.wait(wait);
+    assert.equal(result.status, "CONCURRENT_CONFLICT_DETECTED");
+    assert.deepEqual(result.newConflictIds, ["early"]);
+  });
+
+  for (const [next, mode, status] of [
+    ["done", "done", "DONE"], ["human", "need_decision", "HUMAN"],
+    ["alice", "read_only", "PEER_TURN_ARRIVED"], ["other", "read_only", "UNKNOWN_NEXT_TURN"],
+  ]) {
+    it("returns " + status + " ahead of the conflict", async () => {
+      const { engine } = setup([start, msg(2, "bob", next, mode), { ...start, id: "late" }]);
+      const result = await engine.wait({ roomUri, afterRound: status === "DONE" ? 2 : 1 });
+      assert.equal(result.status, status);
+      assert.deepEqual(result.room.activeSelfConflictIds, ["late"]);
+    });
+  }
+
+  it("keeps peer duplicates in audit only", async () => {
+    const { engine } = setup([start, second, { ...second, id: "peer-copy" }]);
+    const result = await engine.wait({ roomUri, afterRound: 1 });
+    assert.equal(result.status, "PEER_TURN_ARRIVED");
+    assert.deepEqual(result.room.anomalies, [{ id: "peer-copy", code: "DUPLICATE_ROUND" }]);
+    assert.deepEqual(result.room.activeSelfConflictIds, []);
+    assert.deepEqual(result.room.hints, []);
+  });
+
+  it("deduplicates IDs and ignores missing IDs without dropping audit entries", async () => {
+    const { engine } = setup([start, second, third, duplicate, duplicate, { ...third, id: "" }]);
+    const state = await engine.read(roomUri);
+    assert.deepEqual(state.activeSelfConflictIds, ["r3-1"]);
+    assert.equal(state.anomalies.length, 3);
+    assert.equal(state.hints?.length, 1);
+  });
+});
