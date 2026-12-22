@@ -6,7 +6,11 @@
 
 > **Status: Early Preview (`v0.1.0`)** — GitHub Issues transport has passed live single-account smoke testing; Feishu (`lark-cli`) live dual-account verification is next.
 
-![lark-agent-envoy demo](./assets/demo.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/demo-dark.gif" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/demo-light.gif" />
+  <img alt="lark-agent-envoy demo" src="./assets/demo-light.gif" width="100%" />
+</picture>
 
 ---
 

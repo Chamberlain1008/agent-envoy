@@ -6,7 +6,11 @@
 
 > **当前状态：Early Preview（`v0.1.0`）** — GitHub Issues 底座已通过真实单账号冒烟测试；飞书（`lark-cli`）真实双账号联调即将补齐。
 
-![lark-agent-envoy 演示](./assets/demo.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/demo-dark.gif" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/demo-light.gif" />
+  <img alt="lark-agent-envoy 演示" src="./assets/demo-light.gif" width="100%" />
+</picture>
 
 ---
 
