@@ -1,0 +1,88 @@
+import { sameIdentity, sanitizeHandle } from "./protocol.js";
+import type { RoomReadResult } from "./types.js";
+
+export function isParticipant(state: RoomReadResult, id?: string) {
+  return state.participants.some(p => sameIdentity(state.transport, p, id));
+}
+
+// Check both replayed history and proposed sends, including decisions during a pause.
+export function canJoin(state: RoomReadResult, id: string) {
+  if (isParticipant(state, id)) return true;
+  if (state.participants.length === 2) return false;
+  const next = state.nextTurn;
+  return state.transport !== "github" || !next || ["peer", "human", "done"].includes(next)
+    || sameIdentity("github", next, id);
+}
+
+function outOfTurn(state: RoomReadResult, author: string) {
+  const { transport, nextTurn: next, lastAuthorId, lastHandle } = state;
+  const previous = sameIdentity(transport, author, lastAuthorId);
+  if (next === "peer") return previous;
+  if (sameIdentity(transport, next, author)) return false;
+  if (isParticipant(state, next ?? undefined)) return true;
+  if (sameIdentity(transport, next, lastHandle)) return !previous;
+  return previous;
+}
+
+export function fold(state: RoomReadResult) {
+  const { participants, anomalies, selfIdentity } = state;
+  for (const msg of state.messages) {
+    const h = msg.header;
+    if (!h) continue;
+    const note = (code: string) => anomalies.push({ id: msg.id, code });
+    const author = msg.authorId;
+    if (!author) { note("MISSING_AUTHOR"); continue; }
+    if (!canJoin(state, author)) {
+      note("IGNORED_BYSTANDER");
+      continue;
+    }
+    if (h.round !== state.currentRound + 1) {
+      note(h.round <= state.currentRound ? "DUPLICATE_ROUND" : "ROUND_GAP");
+      continue;
+    }
+    if (!participants.length) {
+      if (!Number.isSafeInteger(h.maxRounds) || h.maxRounds < 1) {
+        note("INVALID_LIMIT");
+        continue;
+      }
+      state.maxRounds = Math.min(h.maxRounds, 20);
+    } else {
+      if (h.maxRounds !== state.maxRounds) note("LIMIT_CHANGED");
+      const gate = evaluateTurn(state);
+      if (gate === "DONE" || (gate === "HUMAN" && !["decision", "done"].includes(h.mode))) {
+        note("INVALID_TRANSITION");
+        continue;
+      }
+      if (gate !== "HUMAN" && outOfTurn(state, author)) {
+        note("OUT_OF_TURN");
+        continue;
+      }
+    }
+    if (!isParticipant(state, author)) participants.push(author);
+    state.currentRound = h.round;
+    state.latestMode = h.mode;
+    state.nextTurn = h.next;
+    state.lastAuthorId = author;
+    state.lastHandle = h.from;
+    msg.accepted = true;
+  }
+  if (!state.currentRound) anomalies.push({ id: "", code: "MISSING_R1" });
+  if (participants.length === 2 && !isParticipant(state, selfIdentity)) {
+    anomalies.push({ id: "", code: "NOT_PARTICIPANT" });
+  }
+  return state;
+}
+
+export function evaluateTurn(state: RoomReadResult, handle?: string) {
+  const { transport, nextTurn: next, latestMode, selfIdentity: self, lastAuthorId: author } = state;
+  if (latestMode === "done" || next === "done") return "DONE";
+  if (latestMode === "need_decision" || next === "human") return "HUMAN";
+  if (!self || !author || !next || !canJoin(state, self)) return "UNKNOWN_NEXT_TURN";
+  const previous = sameIdentity(transport, self, author);
+  if (next === "peer") return previous ? "PEER_TURN" : "SELF_TURN";
+  if (sameIdentity(transport, next, self)) return "SELF_TURN";
+  if (isParticipant(state, next)) return "PEER_TURN";
+  if (sameIdentity(transport, next, state.lastHandle)) return previous ? "SELF_TURN" : "PEER_TURN";
+  if (handle && sameIdentity(transport, next, sanitizeHandle(handle, ""))) return "SELF_TURN";
+  return previous ? "PEER_TURN" : "UNKNOWN_NEXT_TURN";
+}

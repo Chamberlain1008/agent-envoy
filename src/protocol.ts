@@ -5,6 +5,7 @@ import type {
   ParsedRoomMessage,
   RawRoomMessage,
   RoomUriParts,
+  TransportName,
 } from "./types.js";
 
 const VALID_MODES = new Set<EnvoyMode>([
@@ -61,8 +62,20 @@ export function parseRoomUri(uri: string): RoomUriParts {
 
 export function sanitizeHandle(raw: string | undefined, fallback: string): string {
   if (!raw) return fallback;
-  const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return cleaned || fallback;
+  if (!/^[\p{L}\p{M}\p{N}._-]+$/u.test(raw)) {
+    throw new Error("INVALID_HANDLE: use letters, numbers, dots, underscores or hyphens.");
+  }
+  return raw;
+}
+
+export function sameIdentity(transport: TransportName, a?: string | null, b?: string | null) {
+  if (!a || !b) return false;
+  return transport === "github" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+export function feishuNext(next: string, peer?: string) {
+  if (["human", "done", "peer"].includes(next)) return next;
+  return peer ?? next;
 }
 
 export function formatHeader(header: EnvoyHeader): string {
@@ -111,9 +124,14 @@ export function computeIdempotencyKey(
   roomKey: string,
   round: number,
   content: string,
+  mode?: EnvoyMode,
+  nextTurn?: string,
 ): string {
+  const material = mode === undefined && nextTurn === undefined
+    ? `${roomKey}|R${round}|${content}`
+    : JSON.stringify([roomKey, round, content, mode, nextTurn]);
   const hash = createHash("sha256")
-    .update(`${roomKey}|R${round}|${content}`)
+    .update(material)
     .digest("hex")
     .slice(0, 32);
   return `envoy-${hash}`;
@@ -122,13 +140,10 @@ export function computeIdempotencyKey(
 export function wrapPeerMessage(
   msg: RawRoomMessage,
   selfIdentity?: string,
+  transport: TransportName = "feishu",
 ): ParsedRoomMessage {
   const parsed = parseEnvelope(msg.text);
-  const isSelf =
-    Boolean(selfIdentity) &&
-    (msg.authorId === selfIdentity ||
-      msg.authorName === selfIdentity ||
-      (parsed.header !== null && parsed.header.from === sanitizeHandle(selfIdentity, "")));
+  const isSelf = sameIdentity(transport, msg.authorId, selfIdentity);
 
   if (isSelf) {
     return {

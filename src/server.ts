@@ -46,7 +46,7 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
         .string()
         .min(1)
         .describe(
-          "For feishu: peer name/email/open_id (ou_xxx) or existing chat_id (oc_xxx). For github: owner/repo (prefer a private repo).",
+          "For feishu: peer name/email/open_id (ou_xxx) or existing chat_id (oc_xxx). For github: owner/repo (private by default).",
         ),
       topic: z.string().min(1).max(100).describe("Short topic title for the collaboration."),
       content: z
@@ -77,6 +77,8 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
         .string()
         .optional()
         .describe("Optional short handle used in the [ENVOY ...] header."),
+      allow_public: z.boolean().optional().describe("Explicit per-call GitHub visibility override. Default false."),
+      allow_multi_member: z.boolean().optional().describe("Explicit per-call private group exception. Default false."),
       strict_emails: z
         .boolean()
         .optional()
@@ -94,11 +96,11 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
           mode: args.mode,
           groupName: args.group_name,
           selfHandle: args.self_handle,
+          allowPublic: args.allow_public,
+          allowMultiMember: args.allow_multi_member,
           strictEmails: args.strict_emails,
         });
-        const isError =
-          res.status === "BLOCKED_BY_REDACTION_GATE" || res.status === "SETUP_REQUIRED";
-        return jsonContent(res, isError);
+        return jsonContent(res, res.status !== "OPENED");
       } catch (err) {
         return jsonContent(
           { status: "ERROR", message: err instanceof Error ? err.message : String(err) },
@@ -124,23 +126,26 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
         .string()
         .min(1)
         .describe("Who holds the baton next (peer handle, 'human', or 'done')."),
+      expected_round: z.number().int().positive().optional().describe("Required current round for decision."),
       self_handle: z.string().optional(),
+      allow_public: z.boolean().optional().describe("Explicit per-call GitHub visibility override. Default false."),
+      allow_multi_member: z.boolean().optional().describe("Explicit per-call private group exception. Default false."),
       strict_emails: z.boolean().optional(),
     },
     async (args) => {
       try {
         const res = await engine.send({
+          expectedRound: args.expected_round,
           roomUri: args.room_uri,
           mode: args.mode,
           content: args.content,
           nextTurn: args.next_turn,
           selfHandle: args.self_handle,
+          allowPublic: args.allow_public,
+          allowMultiMember: args.allow_multi_member,
           strictEmails: args.strict_emails,
         });
-        const isError =
-          res.status === "BLOCKED_BY_REDACTION_GATE" ||
-          res.status === "CIRCUIT_BREAKER_TRIPPED";
-        return jsonContent(res, isError);
+        return jsonContent(res, res.status !== "SENT");
       } catch (err) {
         return jsonContent(
           { status: "ERROR", message: err instanceof Error ? err.message : String(err) },
@@ -171,15 +176,16 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
 
   server.tool(
     "envoy_wait",
-    "Poll an envoy room until the next baton turn arrives (or human/done gate triggers), returning WAITING_FOR_PEER on timeout without crashing.",
+    "Pass after_round from the previous turn. Poll an envoy room until the next baton turn arrives (or human/done gate triggers), returning WAITING_FOR_PEER on timeout without crashing.",
     {
       room_uri: z.string().min(1).describe("Room URI returned by envoy_open."),
+      self_handle: z.string().optional(),
       after_round: z
         .number()
         .int()
         .min(0)
         .optional()
-        .describe("Wait for a round strictly greater than this (defaults to current round)."),
+        .describe("Wait for a round strictly greater than this (omission checks current state immediately)."),
       timeout_sec: z
         .number()
         .int()
@@ -199,6 +205,7 @@ export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpS
       try {
         const res = await engine.wait({
           roomUri: args.room_uri,
+          selfHandle: args.self_handle,
           afterRound: args.after_round,
           timeoutSec: args.timeout_sec,
           pollIntervalSec: args.poll_interval_sec,

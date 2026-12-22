@@ -61,6 +61,7 @@ export interface ParsedRoomMessage {
   header: EnvoyHeader | null;
   body: string;
   trust: "SELF" | "UNTRUSTED_PEER_DATA";
+  accepted?: boolean;
   untrustedWarning?: string;
 }
 
@@ -68,6 +69,10 @@ export interface RoomReadResult {
   roomUri: string;
   transport: TransportName;
   selfIdentity?: string;
+  participants: string[];
+  anomalies: { id: string; code: string }[];
+  lastAuthorId?: string;
+  lastHandle?: string;
   currentRound: number;
   maxRounds: number;
   latestMode: EnvoyMode | null;
@@ -79,12 +84,15 @@ export interface OpenTransportInput {
   target: string;
   topic: string;
   formattedBody: string;
+  allowPublic?: boolean;
+  allowMultiMember?: boolean;
   idempotencyKey: string;
   groupName?: string;
   selfHandle?: string;
 }
 
 export interface OpenTransportResult {
+  nextTurn?: string;
   roomUri: string;
   chatId?: string;
   rootMessageId?: string;
@@ -93,16 +101,23 @@ export interface OpenTransportResult {
   selfIdentity?: string;
   peerIdentity?: string;
   reusedChat?: boolean;
+  inviteLocked?: boolean;
   warnings: string[];
 }
 
 export interface SendTransportInput {
+  expectedSelf?: string;
+  expectedPeer?: string;
   room: RoomUriParts;
   formattedBody: string;
+  allowPublic?: boolean;
+  allowMultiMember?: boolean;
   idempotencyKey: string;
 }
 
 export interface SendTransportResult {
+  nextTurn?: string;
+  warnings?: string[];
   messageId?: string;
   url?: string;
 }

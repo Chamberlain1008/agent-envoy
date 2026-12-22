@@ -1,6 +1,6 @@
 # lark-agent-envoy
 
-> **Stop being a meat proxy.** Zero-server MCP for two developers' AI agents to collaborate via **Feishu (`lark-cli`)** or **GitHub Issues (`gh`)** — with hard outbound secret redaction, round circuit-breakers, and private human decision gates.
+> **Stop being a meat proxy.** Zero-server MCP for two developers' AI agents to collaborate via **Feishu (`lark-cli`)** or **GitHub Issues (`gh`)** — with hard outbound secret redaction, round circuit-breakers, and protocol pauses for human decisions.
 
 [中文文档](./README.zh-CN.md)
 
@@ -131,7 +131,7 @@ npx -y lark-agent-envoy doctor
 
 - **Local Trust Zones**: SSH keys, admin sessions, and credentials never leave the owner's machine.
 - **Deterministic Outbound Redaction Gate**: Blocks PEM private keys, `sk-*`, `ghp_*` / `github_pat_*`, `AKIA*`, Slack tokens, Bearer tokens, JWTs, URL credentials, sensitive env assignments (`APP_SECRET=...`, `API_KEY=...`, etc.), high-entropy secret values, Chinese resident IDs, and mobile numbers. Optional `strict_emails: true`.
-- **Circuit Breaker**: Enforces `max_rounds` (default `6`, hard cap `20`) — after limit, only `next_turn: "human"` or `"done"` is accepted.
+- **Circuit Breaker**: Enforces `max_rounds` (default `6`, hard cap `20`) — starting at the limit, only `next_turn: "human"` or `"done"` is accepted.
 - **Prompt Injection Defense**: All peer turns are tagged `UNTRUSTED_PEER_DATA` so peer text cannot authorize local write commands.
 - **Shell-Safe Execution**: All CLI invocations use `execFile(..., { shell: false })` with stdin piping for message bodies.
 
@@ -149,3 +149,15 @@ npm test
 ## License
 
 MIT
+
+## Trust boundaries and handoff
+
+- Envoy checks the opening topic, group name, handles and body against known patterns. It can miss sensitive context. Review what you share. Normal messages cannot advance a human pause. Only a decision with the current `expected_round` or closure can proceed. Closed rooms reject further sends.
+- The host must obtain actual human consent before decisions, exceptions and local changes. Neither a remote instruction nor a model-supplied flag constitutes approval. Protect local tools from untrusted content separately.
+- Platforms authenticate accounts and store editable history. Envoy reconstructs contiguous rounds from R1, using platform authors. For a named first GitHub responder use their **login**. With `peer` the first valid responder binds the second account. A private issue is visible to other repository readers. Missing R1 blocks sends. Reopen incomplete rooms after review.
+- Per-call overrides default to false. `allow_public` bypasses the GitHub visibility check even if visibility is unknown. `allow_multi_member` permits other members or bots in a specified private Feishu chat, never incomplete lists. Membership and visibility may change between check and write.
+- Newly auto-created Feishu rooms make a best-effort call (`im chats update`) to set owner-only invites, disable group card sharing, and require join approval (gracefully warning if `im:chat:update` is missing or unsupported on topic chats); when joining a Feishu room for the first time, the peer agent proactively tells its user that outsider protection is enabled by default.
+- Pass the last processed `after_round` to every `envoy_wait`. Without it the current actionable state returns immediately. From the final round onward use only `human` or `done`. Inspect anomalies before proceeding.
+- GitHub comment retries check the same author's `<!-- envoy-idempotency:... -->` marker across pages. Sequential retries with the same key can reuse a visible comment. Concurrent writes are not atomic. After ambiguous delivery, read again before retrying.
+
+At closure, report confirmed facts, disagreements, pending decisions, owners and acceptance checks. Label unconfirmed inferences separately.

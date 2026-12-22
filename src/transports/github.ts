@@ -1,5 +1,5 @@
 import { ghCliCandidates, resolveBinary, runCommand } from "../exec.js";
-import { formatRoomUri } from "../protocol.js";
+import { formatRoomUri, sameIdentity } from "../protocol.js";
 import type {
   CommandRunner,
   DoctorResult,
@@ -85,7 +85,7 @@ export class GitHubTransport implements EnvoyTransport {
           "GitHub CLI (gh) is installed but not logged in. Ask your user for explicit permission before running `gh auth login`.",
         installSteps: [],
         loginSteps,
-        details: { output: combined.slice(0, 400) },
+        details: { exitCode: res.exitCode },
       };
     }
 
@@ -111,6 +111,37 @@ export class GitHubTransport implements EnvoyTransport {
     return login || undefined;
   }
 
+  private async assertPrivateRepo(cli: string, repo: string, allowPublic = false) {
+    if (allowPublic === true) return ["PUBLIC visibility allowed. Anyone may see this issue."];
+    const res = await this.runner(cli, ["repo", "view", repo, "--json", "isPrivate"],
+      { timeoutMs: 10_000 }).catch(() => null);
+    if (res?.exitCode === 0) {
+      try {
+        if (JSON.parse(res.stdout)?.isPrivate === true) {
+          return ["Other collaborators with read access to this private repository can see this issue."];
+        }
+      } catch { /* Unknown visibility must block writes. */ }
+    }
+    throw new Error("PRIVATE_REPO_REQUIRED: public or unverified repository. No write attempted.");
+  }
+
+  private async comments(cli: string, repo: string, number: number) {
+    const res = await this.runner(cli, [
+      "api", "repos/" + repo + "/issues/" + number + "/comments?per_page=100",
+      "--paginate", "--slurp",
+    ], { timeoutMs: 20_000 });
+    if (res.exitCode !== 0) throw new Error("Unable to verify complete issue history.");
+    const pages = JSON.parse(res.stdout);
+    if (!Array.isArray(pages) || !pages.length || !pages.every(Array.isArray)) {
+      throw new Error("Incomplete GitHub comments.");
+    }
+    return pages.flat().map(c => ({
+      id: String(c.id), author: c.user as { login?: string } | undefined,
+      body: String(c.body ?? ""), url: c.html_url as string | undefined,
+      createdAt: c.created_at as string | undefined,
+    }));
+  }
+
   async open(input: OpenTransportInput): Promise<OpenTransportResult> {
     const cliPath = await this.getBinary();
     if (!cliPath) {
@@ -128,25 +159,7 @@ export class GitHubTransport implements EnvoyTransport {
     const repo = repoMatch[2];
     const fullRepo = `${owner}/${repo}`;
 
-    const warnings: string[] = [];
-    const visRes = await this.runner(
-      cliPath,
-      ["repo", "view", fullRepo, "--json", "isPrivate"],
-      { timeoutMs: 10_000 },
-    );
-    if (visRes.exitCode === 0) {
-      try {
-        const vis = JSON.parse(visRes.stdout) as { isPrivate?: boolean };
-        if (vis.isPrivate === false) {
-          warnings.push(
-            `Repository ${fullRepo} is PUBLIC. Consider using a private repo for internal alignment.`,
-          );
-        }
-      } catch {
-        // Ignore parse failure on visibility hint.
-      }
-    }
-
+    const warnings = await this.assertPrivateRepo(cliPath, fullRepo, input.allowPublic);
     const title = `[agent-envoy] ${input.topic}`.slice(0, 120);
     const createRes = await this.runner(
       cliPath,
@@ -189,26 +202,25 @@ export class GitHubTransport implements EnvoyTransport {
       );
     }
     const fullRepo = `${input.room.owner}/${input.room.repo}`;
-    const res = await this.runner(
-      cliPath,
-      [
-        "issue",
-        "comment",
-        String(input.room.issueNumber),
-        "--repo",
-        fullRepo,
-        "--body-file",
-        "-",
-      ],
-      { stdin: input.formattedBody, timeoutMs: 15_000 },
-    );
-    if (res.exitCode !== 0) {
-      throw new Error(
-        `Failed to post comment on ${fullRepo}#${input.room.issueNumber}: ${res.stderr.trim() || res.stdout.trim()}`,
-      );
+    const warnings = await this.assertPrivateRepo(cliPath, fullRepo, input.allowPublic);
+    const login = await this.getSelfLogin(cliPath);
+    if (!login || (input.expectedSelf && !sameIdentity("github", input.expectedSelf, login))) {
+      throw new Error("GitHub identity unknown or changed.");
     }
-    const url = res.stdout.trim().split(/\s+/).find((s) => /^https?:\/\//.test(s));
-    return { url };
+    const marker = "<!-- envoy-idempotency:" + input.idempotencyKey + " -->";
+    const number = input.room.issueNumber;
+    const find = async () => (await this.comments(cliPath, fullRepo, number))
+      .find(c => sameIdentity("github", c.author?.login, login) && c.body.includes(marker));
+    const existing = await find();
+    if (existing) return { url: existing.url, warnings };
+    const res = await this.runner(cliPath,
+      ["issue", "comment", String(number), "--repo", fullRepo, "--body-file", "-"],
+      { stdin: input.formattedBody + "\n\n" + marker, timeoutMs: 15_000 }
+    ).catch(() => null);
+    if (res?.exitCode === 0) return { url: res.stdout.trim().split(/\s+/).find(s => /^https?:\/\//.test(s)), warnings };
+    const saved = await find();
+    if (saved) return { url: saved.url, warnings };
+    throw new Error("Comment unconfirmed. Re-read the issue before retrying.");
   }
 
   async read(room: RoomUriParts): Promise<ReadTransportResult> {
@@ -232,7 +244,7 @@ export class GitHubTransport implements EnvoyTransport {
         "--repo",
         fullRepo,
         "--json",
-        "number,title,body,author,createdAt,state,url,comments",
+        "number,title,body,author,createdAt,state,url",
       ],
       { timeoutMs: 15_000 },
     );
@@ -243,6 +255,7 @@ export class GitHubTransport implements EnvoyTransport {
     }
 
     const issue = JSON.parse(res.stdout) as GhIssueView;
+    issue.comments = await this.comments(cliPath, fullRepo, room.issueNumber);
     const messages: RawRoomMessage[] = [
       {
         id: `issue-${issue.number ?? room.issueNumber}`,

@@ -1,5 +1,5 @@
 import { larkCliCandidates, resolveBinary, runCommand } from "../exec.js";
-import { formatRoomUri } from "../protocol.js";
+import { feishuNext, formatEnvelope, formatRoomUri, parseEnvelope } from "../protocol.js";
 import type {
   CommandRunner,
   DoctorResult,
@@ -15,6 +15,8 @@ import type {
 
 interface LarkEnvelope {
   ok?: boolean;
+  truncations?: unknown;
+  meta?: { pagination?: { complete?: boolean } };
   data?: Record<string, unknown>;
   error?: {
     code?: number | string;
@@ -22,6 +24,14 @@ interface LarkEnvelope {
     hint?: string;
     [k: string]: unknown;
   };
+}
+
+// Bind the wire header only after the platform has verified the chat and sender.
+function bindEnvelope(text: string, self: string, peer?: string) {
+  const { header, body } = parseEnvelope(text);
+  if (!header) return { text, nextTurn: undefined };
+  const nextTurn = feishuNext(header.next, peer);
+  return { text: formatEnvelope({ ...header, from: self, next: nextTurn }, body), nextTurn };
 }
 
 function parseJsonObject(raw: string): LarkEnvelope | null {
@@ -296,7 +306,7 @@ export class FeishuTransport implements EnvoyTransport {
       { timeoutMs: 10_000 },
     );
     const env = parseJsonObject(res.stdout);
-    if (!isEnvelopeOk(res.exitCode, env)) return {};
+    if (res.exitCode !== 0 || env?.ok !== true) return {};
     const users = extractUserArray(env?.data);
     const me = users[0];
     if (!me) return {};
@@ -358,39 +368,73 @@ export class FeishuTransport implements EnvoyTransport {
     };
   }
 
+  private async checkedData(cli: string, args: string[]) {
+    const res = await this.runner(cli, ["im", ...args, "--as", "user", "--format", "json"],
+      { timeoutMs: 15_000 });
+    const env = parseJsonObject(res.stdout);
+    if (res.exitCode !== 0 || env?.ok !== true || !env.data || incomplete(env)) {
+      throw new Error("Cannot verify Feishu scope or pagination: " + args[0]);
+    }
+    return env.data;
+  }
+
+  private async verifyChatScope(cli: string, chatId: string, expected: {
+    selfOpenId?: string; peerOpenId?: string; allowMultiMember?: boolean;
+  }) {
+    const { selfOpenId, peerOpenId, allowMultiMember } = expected;
+    if (!selfOpenId) throw new Error("Missing Feishu identity.");
+    const chat = await this.checkedData(cli, ["chats", "get", "--params",
+      JSON.stringify({ chat_id: chatId })]);
+    if (chat.chat_type !== "private" || chat.external === true || chat.is_external === true) {
+      throw new Error("An internal private chat is required.");
+    }
+    const data = await this.checkedData(cli, ["+chat-members-list", "--chat-id", chatId,
+      "--page-all", "--page-limit", "0"]);
+    if (!Array.isArray(data.users) || !Array.isArray(data.bots)) {
+      throw new Error("Incomplete Feishu member list.");
+    }
+    if ((data.user_total != null && Number(data.user_total) !== data.users.length) ||
+        (data.bot_total != null && Number(data.bot_total) !== data.bots.length)) {
+      throw new Error("Partial member counts.");
+    }
+    const ids = data.users.map(u => typeof u === "string" ? u : u?.member_id ?? u?.open_id);
+    if (!ids.includes(selfOpenId) || ids.some(id => typeof id !== "string" || !id) ||
+        (peerOpenId && (!ids.includes(peerOpenId) || peerOpenId === selfOpenId))) {
+      throw new Error("Feishu participants could not be verified.");
+    }
+    const inviteLocked =
+      chat.add_member_permission === "only_owner" &&
+      chat.share_card_permission === "not_allowed";
+    if (allowMultiMember === true) {
+      return {
+        warnings: ["Multi-member exception: other users or bots may see messages."],
+        peer: undefined,
+        inviteLocked,
+      };
+    }
+    if (ids.length !== 2 || new Set(ids).size !== 2 || data.bots.length) {
+      throw new Error("Expected exactly two users and zero bots.");
+    }
+    return { warnings: [], peer: ids.find(id => id !== selfOpenId) as string, inviteLocked };
+  }
+
   private async findExistingTopicChat(
     cliPath: string,
     peerOpenId: string,
+    selfOpenId: string,
   ): Promise<string | null> {
-    const res = await this.runner(
-      cliPath,
-      [
-        "im",
-        "+chat-search",
-        "--as",
-        "user",
-        "--chat-modes",
-        "topic",
-        "--member-ids",
-        peerOpenId,
-        "--query",
-        "Agent Envoy",
-        "--format",
-        "json",
-      ],
-      { timeoutMs: 10_000 },
-    );
-    const env = parseJsonObject(res.stdout);
-    if (!isEnvelopeOk(res.exitCode, env)) return null;
-    const items = extractChatArray(env?.data);
-    for (const item of items) {
-      const chatId = typeof item.chat_id === "string" ? item.chat_id : "";
-      const name = typeof item.name === "string" ? item.name : "";
-      if (chatId && /agent envoy/i.test(name)) {
-        return chatId;
-      }
+    const data = await this.checkedData(cliPath, ["+chat-search", "--chat-modes", "topic",
+      "--member-ids", peerOpenId, "--query", "Agent Envoy", "--page-all"]);
+    if (!Array.isArray(data.items ?? data.chats ?? data.list)) throw new Error("Unknown chat search response.");
+    const matches = new Set<string>();
+    for (const item of extractChatArray(data)) {
+      if (typeof item.name !== "string" || !/agent envoy/i.test(item.name)) continue;
+      if (typeof item.chat_id !== "string") throw new Error("Missing candidate chat ID.");
+      await this.verifyChatScope(cliPath, item.chat_id, { selfOpenId, peerOpenId });
+      matches.add(item.chat_id);
     }
-    return null;
+    if (matches.size > 1) throw new Error("Specify one chat_id: " + [...matches].join(", "));
+    return [...matches][0] ?? null;
   }
 
   async open(input: OpenTransportInput): Promise<OpenTransportResult> {
@@ -403,6 +447,8 @@ export class FeishuTransport implements EnvoyTransport {
 
     const warnings: string[] = [];
     const self = await this.resolveSelf(cliPath);
+    if (!self.openId) throw new Error("Missing Feishu identity.");
+    let peerOpenId: string | undefined;
     const selfLabel = self.name || input.selfHandle || "Agent";
 
     let chatId: string;
@@ -414,9 +460,10 @@ export class FeishuTransport implements EnvoyTransport {
       reusedChat = true;
     } else {
       const peer = await this.resolvePeerOpenId(cliPath, input.target);
+      peerOpenId = peer.openId;
       peerIdentity = peer.name || peer.openId;
 
-      const existing = await this.findExistingTopicChat(cliPath, peer.openId);
+      const existing = await this.findExistingTopicChat(cliPath, peer.openId, self.openId);
       if (existing) {
         chatId = existing;
         reusedChat = true;
@@ -460,6 +507,48 @@ export class FeishuTransport implements EnvoyTransport {
           throw new Error("Feishu chat created but response did not include chat_id.");
         }
         chatId = newChatId;
+      }
+    }
+
+    const scope = await this.verifyChatScope(cliPath, chatId, {
+      selfOpenId: self.openId, peerOpenId,
+      allowMultiMember: input.target.startsWith("oc_") && input.allowMultiMember,
+    });
+    warnings.push(...scope.warnings);
+    const opening = bindEnvelope(input.formattedBody, self.openId, scope.peer);
+    let inviteLocked = scope.inviteLocked;
+
+    // Best-effort anti-outsider lock on newly auto-created chats only (never mutate reused chats).
+    if (!reusedChat) {
+      const lockRes = await this.runner(
+        cliPath,
+        [
+          "im",
+          "chats",
+          "update",
+          "--as",
+          "user",
+          "--params",
+          JSON.stringify({ chat_id: chatId }),
+          "--data",
+          JSON.stringify({
+            add_member_permission: "only_owner",
+            share_card_permission: "not_allowed",
+            membership_approval: "approval_required",
+          }),
+          "--format",
+          "json",
+        ],
+        { timeoutMs: 10_000 },
+      );
+      const lockEnv = parseJsonObject(lockRes.stdout);
+      if (isEnvelopeOk(lockRes.exitCode, lockEnv)) {
+        inviteLocked = true;
+      } else {
+        inviteLocked = false;
+        warnings.push(
+          "Could not auto-lock group invitations (optional scope im:chat:update, or topic chat unsupported). Envoy still blocks sends if a 3rd member or bot joins.",
+        );
       }
     }
 
@@ -524,7 +613,7 @@ export class FeishuTransport implements EnvoyTransport {
         "--format",
         "json",
       ],
-      { stdin: input.formattedBody, timeoutMs: 15_000 },
+      { stdin: opening.text, timeoutMs: 15_000 },
     );
     const sendEnv = parseJsonObject(sendRes.stdout);
     if (!isEnvelopeOk(sendRes.exitCode, sendEnv)) {
@@ -548,7 +637,9 @@ export class FeishuTransport implements EnvoyTransport {
       url,
       selfIdentity: self.openId || selfLabel,
       peerIdentity,
+      nextTurn: opening.nextTurn,
       reusedChat,
+      inviteLocked,
       warnings,
     };
   }
@@ -564,6 +655,18 @@ export class FeishuTransport implements EnvoyTransport {
       );
     }
 
+    const { chatId, rootMessageId } = input.room;
+    const self = await this.resolveSelf(cliPath);
+    if (!self.openId || (input.expectedSelf && input.expectedSelf !== self.openId)) throw new Error("Feishu identity changed.");
+    const { warnings, peer } = await this.verifyChatScope(cliPath, chatId, {
+      selfOpenId: self.openId, peerOpenId: input.expectedPeer, allowMultiMember: input.allowMultiMember,
+    });
+    const reply = bindEnvelope(input.formattedBody, self.openId, peer ?? input.expectedPeer);
+    // The reply CLI addresses only the message ID. Check that it belongs to the verified chat.
+    const root = await this.checkedData(cliPath, ["+messages-mget", "--message-ids", rootMessageId, "--no-reactions"]);
+    if (!extractMessageArray(root).some(m => m.message_id === rootMessageId && m.chat_id === chatId)) {
+      throw new Error("Unable to bind root message to the verified chat.");
+    }
     const res = await this.runner(
       cliPath,
       [
@@ -581,13 +684,15 @@ export class FeishuTransport implements EnvoyTransport {
         "--format",
         "json",
       ],
-      { stdin: input.formattedBody, timeoutMs: 15_000 },
+      { stdin: reply.text, timeoutMs: 15_000 },
     );
     const env = parseJsonObject(res.stdout);
     if (!isEnvelopeOk(res.exitCode, env)) {
       throw new Error(formatLarkError("Failed to send Feishu thread reply", env, res.stderr));
     }
     return {
+      warnings,
+      nextTurn: reply.nextTurn,
       messageId: typeof env?.data?.message_id === "string" ? env.data.message_id : undefined,
       url:
         typeof env?.data?.message_app_link === "string"
@@ -627,7 +732,7 @@ export class FeishuTransport implements EnvoyTransport {
       { timeoutMs: 20_000 },
     );
     const listEnv = parseJsonObject(listRes.stdout);
-    if (!isEnvelopeOk(listRes.exitCode, listEnv)) {
+    if (listRes.exitCode !== 0 || listEnv?.ok !== true || incomplete(listEnv)) {
       throw new Error(formatLarkError("Failed to read Feishu thread messages", listEnv, listRes.stderr));
     }
 
@@ -664,6 +769,7 @@ export class FeishuTransport implements EnvoyTransport {
       }
     }
 
+    if (!byId.has(room.rootMessageId)) throw new Error("Missing Feishu root message.");
     const messages = Array.from(byId.values()).sort((a, b) => {
       if (a.isRoot && !b.isRoot) return -1;
       if (!a.isRoot && b.isRoot) return 1;
@@ -671,7 +777,7 @@ export class FeishuTransport implements EnvoyTransport {
     });
 
     return {
-      selfIdentity: self.openId || self.name,
+      selfIdentity: self.openId,
       messages,
     };
   }
@@ -697,3 +803,9 @@ function extractMessageArray(
   return Array.isArray(candidate) ? (candidate as Record<string, unknown>[]) : [];
 }
 
+
+function incomplete(env: LarkEnvelope) {
+  return env.meta?.pagination?.complete === false || env.data?.has_more === true ||
+    [env.truncations, env.data?.truncations].some(t =>
+      t !== undefined && (!Array.isArray(t) || t.length > 0));
+}

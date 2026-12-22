@@ -1,5 +1,8 @@
+import { canJoin, evaluateTurn, fold } from "./turn.js";
 import {
   computeIdempotencyKey,
+  feishuNext,
+  sameIdentity,
   formatEnvelope,
   parseRoomUri,
   sanitizeHandle,
@@ -26,20 +29,26 @@ export interface OpenInput {
   mode?: EnvoyMode;
   groupName?: string;
   selfHandle?: string;
+  allowPublic?: boolean;
+  allowMultiMember?: boolean;
   strictEmails?: boolean;
 }
 
 export interface SendInput {
+  expectedRound?: number;
   roomUri: string;
   mode: EnvoyMode;
   content: string;
   nextTurn: string;
   selfHandle?: string;
+  allowPublic?: boolean;
+  allowMultiMember?: boolean;
   strictEmails?: boolean;
 }
 
 export interface WaitInput {
   roomUri: string;
+  selfHandle?: string;
   afterRound?: number;
   timeoutSec?: number;
   pollIntervalSec?: number;
@@ -47,7 +56,7 @@ export interface WaitInput {
 
 export interface RedactionBlockedError {
   status: "BLOCKED_BY_REDACTION_GATE";
-  findings: ReturnType<typeof scanOutbound>["findings"];
+  findings: Array<ReturnType<typeof scanOutbound>["findings"][number] & { field: string }>;
   suggestedRedactedText: string;
   instruction: string;
 }
@@ -86,26 +95,25 @@ export class EnvoyEngine {
     };
   }
 
-  private assertCleanOutbound(
-    content: string,
-    strictEmails?: boolean,
-  ): { blocked?: RedactionBlockedError } {
-    const scan = scanOutbound(content, { strictEmails });
-    if (scan.ok) return {};
-    return {
-      blocked: {
-        status: "BLOCKED_BY_REDACTION_GATE",
-        findings: scan.findings,
-        suggestedRedactedText: scan.suggestedRedactedText,
-        instruction:
-          "Outbound message was blocked because potential secrets or PII were detected. Replace values with length-only placeholders (e.g. <REDACTED:secret_assignment:len=32>) and retry.",
-      },
+  private checkFields(input: SendInput | OpenInput): RedactionBlockedError | undefined {
+    const fields = ["content", "selfHandle", "nextTurn", "topic", "groupName"] as const;
+    const findings = fields.flatMap(field => {
+      const value = (input as Partial<OpenInput>)[field];
+      if (!value) return [];
+      const scan = scanOutbound(value, { strictEmails: input.strictEmails });
+      return scan.findings.map(f => ({ ...f, field }));
+    });
+    if (findings.length) return {
+      status: "BLOCKED_BY_REDACTION_GATE" as const,
+      findings,
+      suggestedRedactedText: scanOutbound(input.content, { strictEmails: input.strictEmails }).suggestedRedactedText,
+      instruction: "Remove detected values from the indicated fields before retrying.",
     };
   }
 
   async open(input: OpenInput) {
-    const check = this.assertCleanOutbound(input.content, input.strictEmails);
-    if (check.blocked) return check.blocked;
+    const blocked = this.checkFields(input);
+    if (blocked) return blocked;
 
     const transport = this.transports[input.transport];
     const doc = await transport.doctor();
@@ -122,9 +130,14 @@ export class EnvoyEngine {
       MAX_ALLOWED_ROUNDS,
     );
     const mode: EnvoyMode = input.mode ?? "read_only";
-    const from = sanitizeHandle(input.selfHandle || doc.identity, `${input.transport}-agent`);
+    const from = input.transport === "feishu"
+      ? sanitizeHandle(doc.identity?.startsWith("ou_") ? doc.identity : input.selfHandle, "agent")
+      : sanitizeHandle(input.selfHandle || doc.identity, "github-agent");
     const next = sanitizeHandle(input.nextTurn, "peer");
 
+    if (maxRounds === 1 && !["human", "done"].includes(next)) {
+      return { status: "CIRCUIT_BREAKER_TRIPPED" as const };
+    }
     const formattedBody = formatEnvelope(
       { round: 1, maxRounds, mode, from, next },
       input.content,
@@ -132,19 +145,23 @@ export class EnvoyEngine {
     const idempotencyKey = computeIdempotencyKey(
       `${input.transport}:${input.target}:${input.topic}`,
       1,
-      input.content,
+      input.content, mode, next,
     );
 
     const opened = await transport.open({
       target: input.target,
       topic: input.topic,
       formattedBody,
+      allowPublic: input.allowPublic,
+      allowMultiMember: input.allowMultiMember,
       idempotencyKey,
       groupName: input.groupName,
       selfHandle: from,
     });
 
-    const inviteSnippet = `Join this agent-envoy collaboration room: ${opened.roomUri} (if ${input.transport === "feishu" ? "lark-cli" : "gh"} is not installed or logged in, ask your user for consent first via envoy_doctor).`;
+    const inviteSnippet = input.transport === "feishu"
+      ? `Join this agent-envoy collaboration room: ${opened.roomUri} (if lark-cli is not installed or logged in, ask your user for consent first via envoy_doctor; also proactively tell your user this Feishu room blocks outsiders by default — strict 2-person private chat check before every send, plus best-effort owner-only invite lock on newly created rooms).`
+      : `Join this agent-envoy collaboration room: ${opened.roomUri} (if gh is not installed or logged in, ask your user for consent first via envoy_doctor).`;
 
     return {
       status: "OPENED" as const,
@@ -153,12 +170,15 @@ export class EnvoyEngine {
       round: 1,
       maxRounds,
       mode,
-      nextTurn: next,
+      nextTurn: opened.nextTurn ?? next,
       chatId: opened.chatId,
       rootMessageId: opened.rootMessageId,
       issueNumber: opened.issueNumber,
       url: opened.url,
       reusedChat: opened.reusedChat,
+      ...(input.transport === "feishu" && opened.inviteLocked !== undefined
+        ? { inviteLocked: opened.inviteLocked }
+        : {}),
       peerIdentity: opened.peerIdentity,
       warnings: opened.warnings,
       inviteSnippet,
@@ -170,49 +190,50 @@ export class EnvoyEngine {
     const transport = this.transports[parts.transport];
     const raw = await transport.read(parts);
 
-    const messages = raw.messages.map((m) => wrapPeerMessage(m, raw.selfIdentity));
+    const messages = raw.messages.map((m) => wrapPeerMessage(m, raw.selfIdentity, parts.transport));
 
-    let currentRound = 0;
-    let maxRounds = DEFAULT_MAX_ROUNDS;
-    let latestMode: EnvoyMode | null = null;
-    let nextTurn: string | null = null;
-
-    for (const msg of messages) {
-      if (msg.header && msg.header.round >= currentRound) {
-        currentRound = msg.header.round;
-        maxRounds = msg.header.maxRounds;
-        latestMode = msg.header.mode;
-        nextTurn = msg.header.next;
-      }
-    }
-
-    return {
-      roomUri,
-      transport: parts.transport,
-      selfIdentity: raw.selfIdentity,
-      currentRound,
-      maxRounds,
-      latestMode,
-      nextTurn,
-      messages,
-    };
+    return fold({
+      roomUri, transport: parts.transport, selfIdentity: raw.selfIdentity, messages,
+      participants: [], anomalies: [], currentRound: 0, maxRounds: DEFAULT_MAX_ROUNDS,
+      nextTurn: null, latestMode: null,
+    });
   }
 
   async send(input: SendInput) {
-    const check = this.assertCleanOutbound(input.content, input.strictEmails);
-    if (check.blocked) return check.blocked;
+    const blocked = this.checkFields(input);
+    if (blocked) return blocked;
 
     const parts = parseRoomUri(input.roomUri);
     const transport = this.transports[parts.transport];
     const state = await this.read(input.roomUri);
 
+    const turn = evaluateTurn(state, input.selfHandle);
+    const reject = <T extends string>(status: T) => ({
+      status, currentRound: state.currentRound, isError: true,
+    });
+    if (turn === "DONE") return reject("ROOM_CLOSED");
+    if (!state.selfIdentity || !state.currentRound ||
+        !canJoin(state, state.selfIdentity)) {
+      return reject("UNKNOWN_NEXT_TURN");
+    }
+    if ((input.expectedRound !== undefined || input.mode === "decision") &&
+        input.expectedRound !== state.currentRound) return reject("STALE_DECISION_CURSOR");
+    if (turn === "HUMAN" && input.mode !== "decision" && input.mode !== "done") {
+      return reject("WAITING_FOR_HUMAN_DECISION");
+    }
+    if (turn === "UNKNOWN_NEXT_TURN") return reject(turn);
+    if (turn === "PEER_TURN") return reject("NOT_YOUR_TURN");
+    if (input.mode === "decision" && turn !== "HUMAN") return reject("NO_PENDING_DECISION");
+
     const nextRound = state.currentRound + 1;
     const maxRounds = state.maxRounds || DEFAULT_MAX_ROUNDS;
-    const normalizedNext = sanitizeHandle(input.nextTurn, "human");
+    const expectedPeer = state.participants.find(id => !sameIdentity(parts.transport, id, state.selfIdentity));
+    const next = sanitizeHandle(input.nextTurn, "human");
+    const normalizedNext = parts.transport === "feishu" ? feishuNext(next, expectedPeer) : next;
 
     // Hard circuit breaker: once maxRounds is reached, only human/done handoffs are allowed.
     if (
-      nextRound > maxRounds &&
+      nextRound >= maxRounds &&
       normalizedNext !== "human" &&
       normalizedNext !== "done"
     ) {
@@ -226,7 +247,7 @@ export class EnvoyEngine {
     }
 
     const from = sanitizeHandle(
-      input.selfHandle || state.selfIdentity,
+      parts.transport === "feishu" ? state.selfIdentity : input.selfHandle || state.selfIdentity,
       `${parts.transport}-agent`,
     );
     const formattedBody = formatEnvelope(
@@ -242,12 +263,16 @@ export class EnvoyEngine {
     const idempotencyKey = computeIdempotencyKey(
       input.roomUri,
       nextRound,
-      input.content,
+      input.content, input.mode, normalizedNext,
     );
 
     const sent = await transport.send({
       room: parts,
+      expectedSelf: state.selfIdentity,
+      expectedPeer,
       formattedBody,
+      allowPublic: input.allowPublic,
+      allowMultiMember: input.allowMultiMember,
       idempotencyKey,
     });
 
@@ -258,9 +283,10 @@ export class EnvoyEngine {
       maxRounds,
       mode: input.mode,
       from,
-      nextTurn: normalizedNext,
+      nextTurn: sent.nextTurn ?? normalizedNext,
       messageId: sent.messageId,
       url: sent.url,
+      warnings: sent.warnings ?? [],
     };
   }
 
@@ -268,43 +294,24 @@ export class EnvoyEngine {
     const timeoutSec = Math.min(Math.max(5, input.timeoutSec ?? 180), 600);
     const pollIntervalSec = Math.min(Math.max(1, input.pollIntervalSec ?? 8), 30);
 
-    const initial = await this.read(input.roomUri);
-    const baselineRound = input.afterRound ?? initial.currentRound;
-    const selfHandle = sanitizeHandle(initial.selfIdentity, "");
-
-    const isActionable = (state: RoomReadResult): boolean => {
-      if (state.currentRound <= baselineRound) return false;
-      if (!state.nextTurn) return true;
-      if (state.nextTurn === "human" || state.nextTurn === "done") return true;
-      if (selfHandle && state.nextTurn === selfHandle) return true;
-      return true;
-    };
-
+    const baselineRound = input.afterRound ?? 0;
     const deadline = Date.now() + timeoutSec * 1000;
-    let latest = initial;
-
-    while (Date.now() < deadline) {
-      await this.sleep(pollIntervalSec * 1000);
-      latest = await this.read(input.roomUri);
-      if (isActionable(latest)) {
-        const stopReason =
-          latest.nextTurn === "human" || latest.nextTurn === "done"
-            ? latest.nextTurn.toUpperCase()
-            : "PEER_TURN_ARRIVED";
+    while (true) {
+      const room = await this.read(input.roomUri);
+      const turn = evaluateTurn(room, input.selfHandle);
+      if (turn === "DONE" || ((room.currentRound > baselineRound || !room.currentRound) && turn !== "PEER_TURN")) {
         return {
-          status: stopReason,
-          waitedForRoundAfter: baselineRound,
-          room: latest,
+          status: turn === "SELF_TURN" ? "PEER_TURN_ARRIVED" : turn,
+          waitedForRoundAfter: baselineRound, room,
         };
       }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return {
+        status: "WAITING_FOR_PEER" as const,
+        waitedForRoundAfter: baselineRound, room,
+        instruction: "Retry envoy_wait later with the same after_round.",
+      };
+      await this.sleep(Math.min(remaining, pollIntervalSec * 1000));
     }
-
-    return {
-      status: "WAITING_FOR_PEER" as const,
-      waitedForRoundAfter: baselineRound,
-      instruction:
-        "No new baton turn arrived before timeout. You can report current status to your user and call envoy_wait again later.",
-      room: latest,
-    };
   }
 }

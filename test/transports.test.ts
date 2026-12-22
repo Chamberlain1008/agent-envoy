@@ -102,6 +102,11 @@ describe("FeishuTransport", () => {
         if (args[1] === "+chat-search") {
           return { stdout: JSON.stringify({ ok: true, data: { items: [] } }), stderr: "", exitCode: 0 };
         }
+        if (args[1] === "chats" || args[1] === "+chat-members-list") {
+          const data = args[1] === "chats" ? { chat_type: "private" }
+            : { users: [{ member_id: "ou_me" }, { member_id: "ou_bob" }], bots: [], truncations: [] };
+          return { stdout: JSON.stringify({ ok: true, data }), stderr: "", exitCode: 0 };
+        }
         if (args[1] === "+chat-create") {
           assert.ok(args.includes("topic"));
           assert.ok(args.includes("private"));
@@ -194,6 +199,84 @@ describe("FeishuTransport", () => {
     assert.equal(read.messages[0].id, "om_root_1");
     assert.equal(read.messages[1].id, "om_reply_2");
   });
+
+  it("applies best-effort anti-outsider lock on newly created chat only", async () => {
+    const run = async (opts: { lockOk: boolean; reuse: boolean }) => {
+      const updatePayloads: unknown[] = [];
+      const transport = new FeishuTransport({
+        binary: "lark-cli",
+        runner: mockRunner((_cmd, args) => {
+          if (args[0] === "--version") return { stdout: "1.0.0", stderr: "", exitCode: 0 };
+          if (args[0] === "contact" && args.includes("me")) {
+            return { stdout: JSON.stringify({ ok: true, data: { users: [{ open_id: "ou_me", name: "Alice" }] } }), stderr: "", exitCode: 0 };
+          }
+          if (args[0] === "contact" && args.includes("Bob")) {
+            return { stdout: JSON.stringify({ ok: true, data: { users: [{ open_id: "ou_bob", name: "Bob" }] } }), stderr: "", exitCode: 0 };
+          }
+          if (args[1] === "+chat-search") {
+            return {
+              stdout: JSON.stringify({ ok: true, data: { items: opts.reuse ? [{ chat_id: "oc_existing", name: "Agent Envoy · Alice" }] : [] } }),
+              stderr: "", exitCode: 0,
+            };
+          }
+          if (args[1] === "+chat-create") {
+            return { stdout: JSON.stringify({ ok: true, data: { chat_id: "oc_new" } }), stderr: "", exitCode: 0 };
+          }
+          if (args[1] === "chats" && args[2] === "get") {
+            return {
+              stdout: JSON.stringify({
+                ok: true,
+                data: {
+                  chat_type: "private",
+                  external: false,
+                  add_member_permission: opts.reuse ? "only_owner" : "all_members",
+                  share_card_permission: opts.reuse ? "not_allowed" : "allowed",
+                },
+              }),
+              stderr: "", exitCode: 0,
+            };
+          }
+          if (args[1] === "+chat-members-list") {
+            return { stdout: JSON.stringify({ ok: true, data: { users: [{ member_id: "ou_me" }, { member_id: "ou_bob" }], bots: [], truncations: [] } }), stderr: "", exitCode: 0 };
+          }
+          if (args[1] === "chats" && args[2] === "update") {
+            const dataIdx = args.indexOf("--data");
+            updatePayloads.push(dataIdx >= 0 ? JSON.parse(args[dataIdx + 1]) : null);
+            return opts.lockOk
+              ? { stdout: JSON.stringify({ ok: true, data: {} }), stderr: "", exitCode: 0 }
+              : { stdout: JSON.stringify({ ok: false, error: { code: 99991679, message: "missing scope" } }), stderr: "", exitCode: 1 };
+          }
+          if (args[1] === "+messages-send") {
+            return { stdout: JSON.stringify({ ok: true, data: { message_id: "om_1" } }), stderr: "", exitCode: 0 };
+          }
+          return { stdout: JSON.stringify({ ok: true, data: {} }), stderr: "", exitCode: 0 };
+        }),
+      });
+      const res = await transport.open({
+        target: "Bob",
+        topic: "Lock check",
+        formattedBody: "[ENVOY | R1/6 | mode:read_only | from:ou_me | next:ou_bob]\nHi",
+        idempotencyKey: "k-lock",
+      });
+      return { res, updatePayloads };
+    };
+
+    const locked = await run({ lockOk: true, reuse: false });
+    assert.equal(locked.res.inviteLocked, true);
+    assert.deepEqual(locked.updatePayloads, [{
+      add_member_permission: "only_owner",
+      share_card_permission: "not_allowed",
+      membership_approval: "approval_required",
+    }]);
+
+    const degraded = await run({ lockOk: false, reuse: false });
+    assert.equal(degraded.res.inviteLocked, false);
+    assert.ok(degraded.res.warnings.some((w) => w.includes("auto-lock group invitations")));
+
+    const reused = await run({ lockOk: true, reuse: true });
+    assert.equal(reused.updatePayloads.length, 0);
+    assert.equal(reused.res.inviteLocked, true);
+  });
 });
 
 describe("GitHubTransport", () => {
@@ -216,6 +299,11 @@ describe("GitHubTransport", () => {
             exitCode: 0,
           };
         }
+        if (args.includes("--paginate")) return {
+          stdout: JSON.stringify([[{ id: 1, user: { login: "peer" },
+            body: "[ENVOY | R2/6 | mode:read_only | from:peer | next:octo]\nAck" }]]),
+          stderr: "", exitCode: 0,
+        };
         if (args[0] === "api") return { stdout: "octo\n", stderr: "", exitCode: 0 };
         if (args[0] === "issue" && args[1] === "comment") {
           return {
@@ -254,6 +342,7 @@ describe("GitHubTransport", () => {
     assert.equal(doc.identity, "octo");
 
     const opened = await transport.open({
+      allowPublic: true,
       target: "octo/demo",
       topic: "Test",
       formattedBody: "[ENVOY | R1/6 | mode:read_only | from:octo | next:peer]\nHi",
