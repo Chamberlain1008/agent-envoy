@@ -4,6 +4,10 @@
 
 [中文文档](./README.zh-CN.md)
 
+> **Status: Early Preview (`v0.1.0`)** — GitHub Issues transport has passed live single-account smoke testing; Feishu (`lark-cli`) live dual-account verification is next.
+
+![lark-agent-envoy demo](./assets/demo.gif)
+
 ---
 
 ## Why This Exists
