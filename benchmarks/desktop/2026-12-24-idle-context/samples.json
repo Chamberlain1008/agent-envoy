@@ -1,0 +1,1235 @@
+[
+  {
+    "version": "before",
+    "sample": "d",
+    "turn": 1,
+    "utc": "2026-12-24T08:25:34.612Z",
+    "ms": 24819,
+    "roomMs": 24559,
+    "idle": 0,
+    "timeout": false,
+    "pass": true,
+    "answer": "3次，1 KiB",
+    "manual": 118,
+    "sender": 189,
+    "peer": 144,
+    "wake": 43,
+    "text": 376,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 2514,
+        "model": 1556,
+        "input": 57668,
+        "output": 115,
+        "cache": 0,
+        "think": 61
+      },
+      {
+        "ms": 18363,
+        "model": 1556,
+        "input": 2265,
+        "output": 187,
+        "cache": 55619,
+        "think": 122
+      }
+    ],
+    "reprojected": 376,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "a",
+    "turn": 1,
+    "utc": "2026-12-24T08:25:59.983Z",
+    "ms": 34126,
+    "roomMs": 33958,
+    "idle": 15834,
+    "timeout": false,
+    "pass": true,
+    "answer": "岚47|37|16|3|5|不能|甲建议续读，乙要求重选|青涧竹声",
+    "manual": 1098,
+    "sender": 717,
+    "peer": 659,
+    "wake": 41,
+    "text": 1417,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 16619,
+        "model": 1556,
+        "input": 2248,
+        "output": 77,
+        "cache": 56053,
+        "think": 24
+      },
+      {
+        "ms": 22860,
+        "model": 1556,
+        "input": 2641,
+        "output": 1064,
+        "cache": 56252,
+        "think": 976
+      }
+    ],
+    "reprojected": 1417,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "a",
+    "turn": 2,
+    "utc": "2026-12-24T08:26:34.204Z",
+    "ms": 25374,
+    "roomMs": 25237,
+    "idle": 7993,
+    "timeout": false,
+    "pass": true,
+    "answer": "岚47|37|16|10|4|7|20|否|不能|不能|甲建议续读，乙要求重选|青涧竹声",
+    "manual": 278,
+    "sender": 300,
+    "peer": 343,
+    "wake": 41,
+    "text": 684,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 8486,
+        "model": 1556,
+        "input": 2297,
+        "output": 144,
+        "cache": 57956,
+        "think": 72
+      },
+      {
+        "ms": 14876,
+        "model": 1556,
+        "input": 2122,
+        "output": 728,
+        "cache": 58891,
+        "think": 630
+      }
+    ],
+    "reprojected": 684,
+    "gapMs": 224
+  },
+  {
+    "version": "before",
+    "sample": "e",
+    "turn": 1,
+    "utc": "2026-12-24T08:26:59.915Z",
+    "ms": 30837,
+    "roomMs": 30710,
+    "idle": 19412,
+    "timeout": false,
+    "pass": true,
+    "answer": "3次，1 KiB",
+    "manual": 118,
+    "sender": 197,
+    "peer": 140,
+    "wake": 41,
+    "text": 378,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 20557,
+        "model": 1556,
+        "input": 2276,
+        "output": 75,
+        "cache": 59723,
+        "think": 23
+      },
+      {
+        "ms": 25893,
+        "model": 1556,
+        "input": 2225,
+        "output": 107,
+        "cache": 59950,
+        "think": 44
+      }
+    ],
+    "reprojected": 378,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "b",
+    "turn": 1,
+    "utc": "2026-12-24T08:27:31.005Z",
+    "ms": 35466,
+    "roomMs": 35362,
+    "idle": 22798,
+    "timeout": false,
+    "pass": true,
+    "answer": "屿83|41|16|3|9|不能|甲建议续读，乙要求重选|溪风浅韵",
+    "manual": 1098,
+    "sender": 717,
+    "peer": 660,
+    "wake": 42,
+    "text": 1419,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 23202,
+        "model": 1556,
+        "input": 2237,
+        "output": 79,
+        "cache": 60264,
+        "think": 25
+      },
+      {
+        "ms": 29399,
+        "model": 1556,
+        "input": 3027,
+        "output": 492,
+        "cache": 60452,
+        "think": 403
+      }
+    ],
+    "reprojected": 1419,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "b",
+    "turn": 2,
+    "utc": "2026-12-24T08:28:06.543Z",
+    "ms": 23748,
+    "roomMs": 23655,
+    "idle": 6445,
+    "timeout": false,
+    "pass": true,
+    "answer": "屿83|41|16|12|4|5|24|否|不能|不能|甲建议续读，乙要求重选|溪风浅韵",
+    "manual": 278,
+    "sender": 300,
+    "peer": 344,
+    "wake": 42,
+    "text": 686,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6840,
+        "model": 1556,
+        "input": 2097,
+        "output": 114,
+        "cache": 62173,
+        "think": 40
+      },
+      {
+        "ms": 16738,
+        "model": 1556,
+        "input": 2395,
+        "output": 403,
+        "cache": 62221,
+        "think": 304
+      }
+    ],
+    "reprojected": 686,
+    "gapMs": 166
+  },
+  {
+    "version": "before",
+    "sample": "f",
+    "turn": 1,
+    "utc": "2026-12-24T08:28:30.503Z",
+    "ms": 16698,
+    "roomMs": 16586,
+    "idle": 6453,
+    "timeout": false,
+    "pass": true,
+    "answer": "3次，1 KiB",
+    "manual": 118,
+    "sender": 196,
+    "peer": 140,
+    "wake": 41,
+    "text": 377,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6853,
+        "model": 1556,
+        "input": 2257,
+        "output": 79,
+        "cache": 63001,
+        "think": 25
+      },
+      {
+        "ms": 12176,
+        "model": 1556,
+        "input": 65822,
+        "output": 105,
+        "cache": 0,
+        "think": 40
+      }
+    ],
+    "reprojected": 377,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "c",
+    "turn": 1,
+    "utc": "2026-12-24T08:28:47.419Z",
+    "ms": 18103,
+    "roomMs": 18014,
+    "idle": 5186,
+    "timeout": false,
+    "pass": true,
+    "answer": "杉29|45|16|3|13|不能|甲建议续读，乙要求重选|轻烟翠微",
+    "manual": 1092,
+    "sender": 716,
+    "peer": 656,
+    "wake": 42,
+    "text": 1414,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 5549,
+        "model": 1556,
+        "input": 2937,
+        "output": 79,
+        "cache": 63209,
+        "think": 25
+      },
+      {
+        "ms": 11517,
+        "model": 1556,
+        "input": 2355,
+        "output": 385,
+        "cache": 64385,
+        "think": 295
+      }
+    ],
+    "reprojected": 1414,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "c",
+    "turn": 2,
+    "utc": "2026-12-24T08:29:05.581Z",
+    "ms": 17062,
+    "roomMs": 16968,
+    "idle": 5194,
+    "timeout": false,
+    "pass": true,
+    "answer": "杉29|45|16|13|4|6|26|否|不能|不能|甲建议续读，乙要求重选|轻烟翠微",
+    "manual": 274,
+    "sender": 302,
+    "peer": 341,
+    "wake": 42,
+    "text": 685,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 5561,
+        "model": 1556,
+        "input": 2294,
+        "output": 112,
+        "cache": 65124,
+        "think": 39
+      },
+      {
+        "ms": 10880,
+        "model": 1556,
+        "input": 2190,
+        "output": 403,
+        "cache": 65956,
+        "think": 304
+      }
+    ],
+    "reprojected": 685,
+    "gapMs": 152
+  },
+  {
+    "version": "before",
+    "sample": "medium-a",
+    "turn": 1,
+    "utc": "2026-12-24T08:29:41.651Z",
+    "ms": 33876,
+    "roomMs": 33784,
+    "idle": 0,
+    "timeout": false,
+    "pass": true,
+    "answer": "槐62|37|16|3|5|不能|甲建议续读，乙要求重选|雨霁松窗",
+    "manual": 576,
+    "sender": 448,
+    "peer": 398,
+    "wake": 41,
+    "text": 887,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 442,
+        "model": 1556,
+        "input": 2367,
+        "output": 77,
+        "cache": 66531,
+        "think": 24
+      },
+      {
+        "ms": 9333,
+        "model": 1556,
+        "input": 3322,
+        "output": 907,
+        "cache": 66097,
+        "think": 30
+      },
+      {
+        "ms": 16472,
+        "model": 1532,
+        "input": 71810,
+        "output": 942,
+        "cache": 0,
+        "think": 552
+      },
+      {
+        "ms": 28846,
+        "model": 1556,
+        "input": 3734,
+        "output": 142,
+        "cache": 68763,
+        "think": 54
+      }
+    ],
+    "reprojected": 887,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "medium-a",
+    "turn": 2,
+    "utc": "2026-12-24T08:30:15.599Z",
+    "ms": 23544,
+    "roomMs": 23445,
+    "idle": 5503,
+    "timeout": false,
+    "pass": true,
+    "answer": "槐62|37|16|10|4|7|20|否|不能|不能|甲建议续读，乙要求重选|雨霁松窗",
+    "manual": 300,
+    "sender": 311,
+    "peer": 489,
+    "wake": 41,
+    "text": 841,
+    "reuse": true,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6151,
+        "model": 1556,
+        "input": 3893,
+        "output": 108,
+        "cache": 69417,
+        "think": 37
+      },
+      {
+        "ms": 12304,
+        "model": 1556,
+        "input": 2757,
+        "output": 392,
+        "cache": 71021,
+        "think": 294
+      }
+    ],
+    "reprojected": 698,
+    "gapMs": 166
+  },
+  {
+    "version": "before",
+    "sample": "medium-b",
+    "turn": 1,
+    "utc": "2026-12-24T08:30:39.370Z",
+    "ms": 50890,
+    "roomMs": 50785,
+    "idle": 6446,
+    "timeout": true,
+    "pass": true,
+    "answer": "石51|41|16|3|9|不能|甲建议续读，乙要求重选|秋岚静水",
+    "manual": 572,
+    "sender": 970,
+    "peer": 393,
+    "wake": 40,
+    "text": 1403,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6811,
+        "model": 1556,
+        "input": 2254,
+        "output": 81,
+        "cache": 72152,
+        "think": 26
+      },
+      {
+        "ms": 40235,
+        "model": 1556,
+        "input": 2414,
+        "output": 277,
+        "cache": 72357,
+        "think": 187
+      }
+    ],
+    "reprojected": 1403,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "medium-b",
+    "turn": 2,
+    "utc": "2026-12-24T08:31:30.381Z",
+    "ms": 22527,
+    "roomMs": 22399,
+    "idle": 7714,
+    "timeout": false,
+    "pass": true,
+    "answer": "石51|41|16|12|4|5|24|否|不能|不能|甲建议续读，乙要求重选|秋岚静水",
+    "manual": 298,
+    "sender": 316,
+    "peer": 484,
+    "wake": 40,
+    "text": 840,
+    "reuse": true,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 8118,
+        "model": 1556,
+        "input": 2297,
+        "output": 116,
+        "cache": 73048,
+        "think": 41
+      },
+      {
+        "ms": 16629,
+        "model": 1556,
+        "input": 3030,
+        "output": 390,
+        "cache": 73175,
+        "think": 290
+      }
+    ],
+    "reprojected": 698,
+    "gapMs": 251
+  },
+  {
+    "version": "before",
+    "sample": "medium-c",
+    "turn": 1,
+    "utc": "2026-12-24T08:31:53.117Z",
+    "ms": 43432,
+    "roomMs": 43332,
+    "idle": 7702,
+    "timeout": false,
+    "pass": true,
+    "answer": "栖03|45|16|3|13|不能|甲建议续读，乙要求重选|微风拂岸",
+    "manual": 576,
+    "sender": 457,
+    "peer": 395,
+    "wake": 42,
+    "text": 894,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 8128,
+        "model": 1556,
+        "input": 2345,
+        "output": 81,
+        "cache": 74488,
+        "think": 26
+      },
+      {
+        "ms": 31486,
+        "model": 1556,
+        "input": 2414,
+        "output": 279,
+        "cache": 74784,
+        "think": 188
+      }
+    ],
+    "reprojected": 894,
+    "gapMs": null
+  },
+  {
+    "version": "before",
+    "sample": "medium-c",
+    "turn": 2,
+    "utc": "2026-12-24T08:32:36.617Z",
+    "ms": 25989,
+    "roomMs": 25900,
+    "idle": 6444,
+    "timeout": false,
+    "pass": true,
+    "answer": "栖03|45|16|13|4|6|26|否|不能|不能|甲建议续读，乙要求重选|微风拂岸",
+    "manual": 300,
+    "sender": 317,
+    "peer": 486,
+    "wake": 42,
+    "text": 845,
+    "reuse": true,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6802,
+        "model": 1556,
+        "input": 2296,
+        "output": 114,
+        "cache": 75476,
+        "think": 40
+      },
+      {
+        "ms": 11777,
+        "model": 1556,
+        "input": 2907,
+        "output": 390,
+        "cache": 75723,
+        "think": 290
+      }
+    ],
+    "reprojected": 702,
+    "gapMs": 157
+  },
+  {
+    "version": "after",
+    "sample": "d",
+    "turn": 1,
+    "utc": "2026-12-24T08:39:45.347Z",
+    "ms": 12972,
+    "roomMs": 12871,
+    "idle": 0,
+    "timeout": false,
+    "pass": true,
+    "answer": "3次，1 KiB",
+    "manual": 118,
+    "sender": 187,
+    "peer": 138,
+    "wake": 40,
+    "text": 365,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 689,
+        "model": 1556,
+        "input": 100901,
+        "output": 85,
+        "cache": 0,
+        "think": 34
+      },
+      {
+        "ms": 6952,
+        "model": 1556,
+        "input": 2235,
+        "output": 99,
+        "cache": 98852,
+        "think": 37
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "a",
+    "turn": 1,
+    "utc": "2026-12-24T08:39:58.539Z",
+    "ms": 20317,
+    "roomMs": 20207,
+    "idle": 5297,
+    "timeout": false,
+    "pass": true,
+    "answer": "岚47|37|16|3|5|不能|甲建议续读，乙要求重选|清岚漱石",
+    "manual": 1100,
+    "sender": 719,
+    "peer": 656,
+    "wake": 41,
+    "text": 1416,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 5685,
+        "model": 1556,
+        "input": 2253,
+        "output": 77,
+        "cache": 99168,
+        "think": 24
+      },
+      {
+        "ms": 12943,
+        "model": 1556,
+        "input": 3025,
+        "output": 271,
+        "cache": 99372,
+        "think": 183
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "a",
+    "turn": 2,
+    "utc": "2026-12-24T08:40:18.949Z",
+    "ms": 42939,
+    "roomMs": 42822,
+    "idle": 7847,
+    "timeout": false,
+    "pass": true,
+    "answer": "岚47|37|16|10|4|7|20|否|不能|不能|甲建议续读，乙要求重选|清岚漱石",
+    "manual": 280,
+    "sender": 303,
+    "peer": 340,
+    "wake": 41,
+    "text": 684,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 8336,
+        "model": 1556,
+        "input": 2428,
+        "output": 807,
+        "cache": 100666,
+        "think": 30
+      },
+      {
+        "ms": 15913,
+        "model": 1532,
+        "input": 34033,
+        "output": 736,
+        "cache": 71808,
+        "think": 253
+      },
+      {
+        "ms": 29866,
+        "model": 1556,
+        "input": 3359,
+        "output": 108,
+        "cache": 102799,
+        "think": 37
+      },
+      {
+        "ms": 36304,
+        "model": 1556,
+        "input": 2389,
+        "output": 374,
+        "cache": 104109,
+        "think": 276
+      }
+    ],
+    "gapMs": 213
+  },
+  {
+    "version": "after",
+    "sample": "e",
+    "turn": 1,
+    "utc": "2026-12-24T08:41:02.148Z",
+    "ms": 22918,
+    "roomMs": 22795,
+    "idle": 5600,
+    "timeout": false,
+    "pass": true,
+    "answer": "3次，1 KiB",
+    "manual": 118,
+    "sender": 194,
+    "peer": 144,
+    "wake": 43,
+    "text": 381,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6023,
+        "model": 1556,
+        "input": 4402,
+        "output": 81,
+        "cache": 103087,
+        "think": 26
+      },
+      {
+        "ms": 16103,
+        "model": 1556,
+        "input": 2231,
+        "output": 107,
+        "cache": 105440,
+        "think": 41
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "b",
+    "turn": 1,
+    "utc": "2026-12-24T08:41:25.335Z",
+    "ms": 19390,
+    "roomMs": 19222,
+    "idle": 7405,
+    "timeout": false,
+    "pass": true,
+    "answer": "屿83|41|16|3|9|不能|甲建议续读，乙要求重选|霜林醉晚",
+    "manual": 1098,
+    "sender": 716,
+    "peer": 658,
+    "wake": 41,
+    "text": 1415,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 7854,
+        "model": 1556,
+        "input": 2236,
+        "output": 79,
+        "cache": 105760,
+        "think": 25
+      },
+      {
+        "ms": 13744,
+        "model": 1556,
+        "input": 2643,
+        "output": 273,
+        "cache": 105947,
+        "think": 184
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "b",
+    "turn": 2,
+    "utc": "2026-12-24T08:41:44.862Z",
+    "ms": 16854,
+    "roomMs": 16742,
+    "idle": 5907,
+    "timeout": false,
+    "pass": true,
+    "answer": "屿83|41|16|12|4|5|24|否|不能|不能|甲建议续读，乙要求重选|霜林醉晚",
+    "manual": 278,
+    "sender": 298,
+    "peer": 342,
+    "wake": 41,
+    "text": 681,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6333,
+        "model": 1556,
+        "input": 2597,
+        "output": 116,
+        "cache": 106541,
+        "think": 41
+      },
+      {
+        "ms": 11900,
+        "model": 1556,
+        "input": 2781,
+        "output": 298,
+        "cache": 107089,
+        "think": 199
+      }
+    ],
+    "gapMs": 277
+  },
+  {
+    "version": "after",
+    "sample": "f",
+    "turn": 1,
+    "utc": "2026-12-24T08:42:01.930Z",
+    "ms": 18894,
+    "roomMs": 18791,
+    "idle": 5844,
+    "timeout": false,
+    "pass": true,
+    "answer": "3次，1 KiB",
+    "manual": 118,
+    "sender": 195,
+    "peer": 136,
+    "wake": 39,
+    "text": 370,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6278,
+        "model": 1556,
+        "input": 2253,
+        "output": 75,
+        "cache": 108150,
+        "think": 23
+      },
+      {
+        "ms": 11805,
+        "model": 1556,
+        "input": 2225,
+        "output": 101,
+        "cache": 108354,
+        "think": 38
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "c",
+    "turn": 1,
+    "utc": "2026-12-24T08:42:21.159Z",
+    "ms": 44426,
+    "roomMs": 44307,
+    "idle": 10606,
+    "timeout": false,
+    "pass": true,
+    "answer": "杉29|45|16|3|13|不能|甲建议续读，乙要求重选|霁云归岫",
+    "manual": 1096,
+    "sender": 716,
+    "peer": 656,
+    "wake": 41,
+    "text": 1413,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 11090,
+        "model": 1556,
+        "input": 2234,
+        "output": 79,
+        "cache": 108662,
+        "think": 25
+      },
+      {
+        "ms": 32677,
+        "model": 1556,
+        "input": 3027,
+        "output": 277,
+        "cache": 108847,
+        "think": 187
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "c",
+    "turn": 2,
+    "utc": "2026-12-24T08:43:05.666Z",
+    "ms": 19303,
+    "roomMs": 19168,
+    "idle": 5083,
+    "timeout": false,
+    "pass": true,
+    "answer": "杉29|45|16|13|4|6|26|否|不能|不能|甲建议续读，乙要求重选|霁云归岫",
+    "manual": 278,
+    "sender": 300,
+    "peer": 341,
+    "wake": 41,
+    "text": 682,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 5574,
+        "model": 1556,
+        "input": 2273,
+        "output": 114,
+        "cache": 110151,
+        "think": 40
+      },
+      {
+        "ms": 10581,
+        "model": 1556,
+        "input": 3859,
+        "output": 298,
+        "cache": 108911,
+        "think": 199
+      }
+    ],
+    "gapMs": 215
+  },
+  {
+    "version": "after",
+    "sample": "medium-a",
+    "turn": 1,
+    "utc": "2026-12-24T08:43:31.554Z",
+    "ms": 17051,
+    "roomMs": 16944,
+    "idle": 2222,
+    "timeout": false,
+    "pass": true,
+    "answer": "槐62|37|16|3|5|不能|甲建议续读，乙要求重选|寒泉漱月",
+    "manual": 576,
+    "sender": 454,
+    "peer": 399,
+    "wake": 42,
+    "text": 895,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 2608,
+        "model": 1556,
+        "input": 2256,
+        "output": 81,
+        "cache": 111050,
+        "think": 26
+      },
+      {
+        "ms": 10663,
+        "model": 1556,
+        "input": 2798,
+        "output": 275,
+        "cache": 111257,
+        "think": 185
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "medium-a",
+    "turn": 2,
+    "utc": "2026-12-24T08:43:48.701Z",
+    "ms": 26305,
+    "roomMs": 26193,
+    "idle": 6063,
+    "timeout": false,
+    "pass": true,
+    "answer": "槐62|37|16|10|4|7|20|否|不能|不能|甲建议续读，乙要求重选|寒泉漱月",
+    "manual": 300,
+    "sender": 311,
+    "peer": 347,
+    "wake": 42,
+    "text": 700,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6506,
+        "model": 1556,
+        "input": 2278,
+        "output": 118,
+        "cache": 112331,
+        "think": 42
+      },
+      {
+        "ms": 11562,
+        "model": 1556,
+        "input": 2402,
+        "output": 334,
+        "cache": 112560,
+        "think": 234
+      }
+    ],
+    "gapMs": 210
+  },
+  {
+    "version": "after",
+    "sample": "medium-b",
+    "turn": 1,
+    "utc": "2026-12-24T08:44:15.245Z",
+    "ms": 22262,
+    "roomMs": 22161,
+    "idle": 10538,
+    "timeout": false,
+    "pass": true,
+    "answer": "石51|41|16|3|9|不能|甲建议续读，乙要求重选|清溪映竹",
+    "manual": 570,
+    "sender": 454,
+    "peer": 393,
+    "wake": 42,
+    "text": 889,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 11271,
+        "model": 1556,
+        "input": 2256,
+        "output": 79,
+        "cache": 113278,
+        "think": 25
+      },
+      {
+        "ms": 16557,
+        "model": 1556,
+        "input": 2796,
+        "output": 273,
+        "cache": 113485,
+        "think": 184
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "medium-b",
+    "turn": 2,
+    "utc": "2026-12-24T08:44:37.625Z",
+    "ms": 54101,
+    "roomMs": 53994,
+    "idle": 12161,
+    "timeout": true,
+    "pass": true,
+    "answer": "石51|41|16|12|4|5|24|否|不能|不能|甲建议续读，乙要求重选|清溪映竹",
+    "manual": 296,
+    "sender": 901,
+    "peer": 342,
+    "wake": 42,
+    "text": 1285,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 12673,
+        "model": 1556,
+        "input": 2429,
+        "output": 769,
+        "cache": 114550,
+        "think": 27
+      },
+      {
+        "ms": 20851,
+        "model": 1532,
+        "input": 14071,
+        "output": 570,
+        "cache": 105839,
+        "think": 158
+      },
+      {
+        "ms": 31246,
+        "model": 1556,
+        "input": 3549,
+        "output": 106,
+        "cache": 116279,
+        "think": 36
+      },
+      {
+        "ms": 43029,
+        "model": 1556,
+        "input": 2390,
+        "output": 302,
+        "cache": 117779,
+        "think": 203
+      }
+    ],
+    "gapMs": 214
+  },
+  {
+    "version": "after",
+    "sample": "medium-c",
+    "turn": 1,
+    "utc": "2026-12-24T08:45:31.978Z",
+    "ms": 20808,
+    "roomMs": 20705,
+    "idle": 5805,
+    "timeout": false,
+    "pass": true,
+    "answer": "栖03|45|16|3|13|不能|甲建议续读，乙要求重选|松风煮茗",
+    "manual": 578,
+    "sender": 455,
+    "peer": 400,
+    "wake": 42,
+    "text": 897,
+    "reuse": false,
+    "omitted": null,
+    "complete": true,
+    "gen": [
+      {
+        "ms": 6219,
+        "model": 1556,
+        "input": 2249,
+        "output": 75,
+        "cache": 118837,
+        "think": 23
+      },
+      {
+        "ms": 11467,
+        "model": 1556,
+        "input": 2408,
+        "output": 273,
+        "cache": 119037,
+        "think": 185
+      }
+    ],
+    "gapMs": null
+  },
+  {
+    "version": "after",
+    "sample": "medium-c",
+    "turn": 2,
+    "utc": "2026-12-24T08:45:52.950Z",
+    "ms": 24458,
+    "roomMs": 24291,
+    "idle": 12757,
+    "timeout": false,
+    "pass": true,
+    "answer": "栖03|45|16|13|4|6|26|否|不能|不能|甲建议续读，乙要求重选|松风煮茗",
+    "manual": 302,
+    "sender": 312,
+    "peer": 348,
+    "wake": 42,
+    "text": 702,
+    "reuse": true,
+    "omitted": "evidence",
+    "complete": true,
+    "gen": [
+      {
+        "ms": 13250,
+        "model": 1556,
+        "input": 2267,
+        "output": 109,
+        "cache": 119718,
+        "think": 37
+      },
+      {
+        "ms": 18519,
+        "model": 1556,
+        "input": 2393,
+        "output": 300,
+        "cache": 119936,
+        "think": 203
+      }
+    ],
+    "gapMs": 337
+  }
+]

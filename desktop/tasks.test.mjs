@@ -1,0 +1,465 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Pair} from './pair.mjs';
+import {pump} from './tasks.mjs';
+import {handoff} from './handoff.mjs';
+import {enqueue} from './codex-queue.mjs';
+
+const ctx={goal:'review',constraints:'read only',progress:'v1',deliverable:'feedback'};
+function make(t){
+ const dir=mkdtempSync(join(tmpdir(),'eq-')),codex=randomUUID(),agy=randomUUID(),other=randomUUID();
+ const f={dir,codex,agy,other,posts:[],sent:[],busy:false};
+ const list=()=>({codex:[{id:codex},{id:other}],agy:[{id:agy,busy:f.busy}]});
+ f.restart=()=>{
+   clearTimeout(f.p?.timer);
+   f.p=new Pair(dir,list,async(id,x)=>{f.sent.push(x);return true},async(id,job)=>{f.posts.push([id,job]);return !f.fail});
+   f.p.schedule=()=>{};
+ };
+ f.restart();
+ t.after(()=>{clearTimeout(f.p.timer);rmSync(dir,{recursive:true,force:true})});
+ f.start=(id=codex)=>f.p.set({action:'start',revision:f.p.revision,codex:id,agy});
+ f.pause=()=>f.p.set({action:'pause',revision:f.p.revision});
+ f.run=()=>pump(f.p,f.p.revision);
+ f.c=a=>f.p.handle({...a,role:'codex',id:codex});
+ f.g=a=>f.p.handle({...a,role:'agy',id:agy});
+ f.open=(extra={})=>handoff({background:true,topic:'A',content:'Review',context:ctx,...extra},f.c);
+ f.reply=(j,extra={})=>f.g({op:'send',room_uri:j.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'advice',...extra});
+ f.task=(action,j,extra={})=>f.c({op:'tasks',action,job_id:j?.job_id,...extra});
+ f.start();return f;
+}
+test('completed room is claimable outside inbox, only original main, one lease',async t=>{
+ const f=make(t),j=await f.open();
+ assert.equal(j.wake,'scheduled');await f.run();assert.equal(f.sent.length,1);
+ assert.equal((await f.reply(j)).wake,'scheduled');
+ assert.equal((await f.c({op:'read',room_uri:'envoy://local/inbox'})).status,'INBOX_EMPTY');
+ await Promise.all([f.run(),f.run()]);
+ assert.deepEqual(f.posts,[[f.codex,j.job_id]]);
+ await assert.rejects(f.g({op:'tasks',action:'claim',job_id:j.job_id}),/BAD_TARGET/);
+ const r=await f.task('claim',j);assert.equal(r.room.handoff.fields.goal,ctx.goal);
+ assert.equal(r.room.messages.at(-1).body,'advice');
+ await assert.rejects(f.task('claim',j),/NOT_READY/);
+ await assert.rejects(f.task('finish',j,{lease:randomUUID()}),/INVALID_LEASE/);
+ await f.task('finish',j,{lease:r.lease});
+ assert.deepEqual((await f.task('list')).tasks,[]);
+});
+test('arrival order, busy peer retry, no duplicate or overtaking in dispatch',async t=>{
+ const f=make(t);f.busy=true;
+ const a=await f.open(),b=await f.open();
+ await f.run();assert.equal(f.sent.length,0);f.busy=false;
+ await f.run();await f.run();await f.run();assert.equal(f.sent.length,2);
+ await f.reply(b);await f.run();await f.reply(a);await f.run();
+ assert.deepEqual(f.posts,[[f.codex,b.job_id]]);
+ const {lease}=await f.task('claim',b);await f.run();assert.equal(f.posts.length,1);
+ await f.task('finish',b,{lease});await f.run();assert.equal(f.posts[1][1],a.job_id);
+});
+test('pause, restart, cancel late reply and pairing isolation',async t=>{
+ const f=make(t),a=await f.open(),b=await f.open();
+ await f.task('cancel',a);await f.reply(a);await f.reply(b);
+ f.pause();await f.run();assert.equal(f.posts.length,0);
+ f.restart();await assert.rejects(f.task('list'),/PAIR_PAUSED/);
+ f.start();await f.run();assert.deepEqual(f.posts,[[f.codex,b.job_id]]);
+ f.restart();f.start();await f.run();assert.equal(f.posts.length,1);
+ f.pause();f.start(f.other);
+ await assert.rejects(f.task('claim',b),/NOT_MAIN/);
+ assert.deepEqual((await f.p.handle({id:f.other,role:'codex',op:'tasks',action:'list'})).tasks,[]);
+});
+test('checkpoint mismatch holds, explicit recheck, no external replay',async t=>{
+ const f=make(t),j=await f.open({checkpoint:'a123456'});
+ await f.reply(j);f.fail=true;await f.run();await f.run();
+ assert.equal(f.posts.length,1);assert.equal((await f.task('list')).tasks[0].state,'manual');
+ assert.equal((await f.task('claim',j,{checkpoint:'b123456'})).status,'CHECKPOINT_CHANGED');
+ await assert.rejects(f.task('claim',j,{checkpoint:'a123456'}),/NOT_READY/);
+ const r=await f.task('claim',j,{checkpoint:'a123456',recheck:true});
+ assert.equal(r.status,'CLAIMED');await f.task('hold',j,{lease:r.lease});
+ assert.equal((await f.task('list')).tasks[0].state,'held');
+});
+test('no unsolicited wake, no implicit downgrade and no target supplied by peer',async t=>{
+ const f=make(t);
+ await f.g({op:'open',topic:'peer',content:'test'});
+ const s=await f.open({background:undefined});await f.reply(s);
+ await f.run();assert.deepEqual(f.posts,[]);
+ await assert.rejects(f.g({op:'open',topic:'peer',content:'test',background:true}),/BAD_BACKGROUND/);
+ const r=await handoff({background:true,content:'hi',topic:'test',context:ctx},async()=>({status:'READY',role:'codex'}));
+ assert.equal(r.status,'BACKGROUND_UNAVAILABLE');
+});
+test('recover append before return registration, no reissue of ambiguous notification',async t=>{
+ const f=make(t),j=await f.open();await f.run();
+ await f.p.engine.send({roomUri:j.roomUri,selfHandle:'agy',expectedRound:1,mode:'done',nextTurn:'done',content:'ok'});
+ f.restart();f.start();await f.run();assert.equal(f.posts.length,1);
+ f.restart();f.start();await f.run();assert.equal(f.posts.length,1);
+});
+test('native adapter passes two validated values and queues without starting daemon',async()=>{
+ const jid=randomUUID(),id=randomUUID();
+ assert.throws(()=>enqueue('--help',jid),/INVALID_WAKE/);
+ const ok=await enqueue(id,jid,(file,args,opts,cb)=>{
+  assert.deepEqual(args.slice(0,4),['queue','--thread',id,'--message']);
+  assert.equal(args.length,5);assert.ok(args[4].includes(jid));assert.ok(!opts.shell);
+  cb(null,'Queued message '+randomUUID()+' for thread '+id+'.');
+ });
+ assert.equal(ok,true);
+});
+test('database rejects two active owners even from separate handles',async t=>{
+ const f=make(t);
+ const a=await f.open(),b=await f.open();await f.reply(a);await f.reply(b);
+ const q=f.p.tasks, [first,second]=q.rows();
+ assert.equal(q.move(first,'claimed',randomUUID()),true);
+ assert.equal(q.move(second,'claimed',randomUUID()),false);
+ assert.equal(q.move(second,'posting'),false);
+ assert.equal(q.rows().filter(r=>r.state==='claimed').length,1);
+});
+test('malformed or unaccepted terminal message never causes a wake',async t=>{
+ const f=make(t),j=await f.open();await f.reply(j);
+ const e=f.p.engine,read=e.read.bind(e);
+ e.read=async(...a)=>{const r=await read(...a);r.messages[1].accepted=false;return r};
+ await f.run();assert.equal(f.posts.length,0);
+ assert.equal((await f.task('list')).tasks[0].state,'held');
+});
+test('cancel during an in-flight queue operation cannot record a successful wake',async t=>{
+ const f=make(t),j=await f.open();await f.reply(j);
+ f.p.enqueue=async()=>{await f.task('cancel',j);return true};
+ await f.run();assert.ok(!f.p.events.some(e=>e.kind==='queued'));
+ assert.deepEqual((await f.task('list')).tasks,[]);
+});
+test('expired jobs leave the active set and are eventually deleted',async t=>{
+ const f=make(t);await f.open();const q=f.p.tasks;
+ q.use(db=>db.exec("UPDATE jobs SET created=0"));
+ assert.deepEqual(q.rows(),[]);
+ q.use(db=>db.exec("UPDATE jobs SET changed=0"));
+ q.rows();
+ assert.equal(q.use(db=>db.prepare("SELECT COUNT(*) n FROM jobs").get().n),0);
+});
+test('transient read failure leaves reply ready for next dispatch',async t=>{
+ const f=make(t),j=await f.open();await f.reply(j);
+ const read=f.p.engine.read;
+ f.p.engine.read=async()=>{throw Error('TRANSIENT')};
+ await f.run();assert.equal(f.posts.length,0);
+ assert.equal(f.p.tasks.rows()[0].state,'ready');
+ f.p.engine.read=read;await f.run();assert.equal(f.posts.length,1);
+});
+
+test('a busy receiver avoids rescanning every room and recovery still catches out-of-band appends',async t=>{
+  const f=make(t);f.busy=true;
+  const a=await f.open();await f.open();await f.open();
+  await f.run();
+  const read=f.p.engine.read.bind(f.p.engine);let n=0;
+  f.p.engine.read=(...args)=>{n++;return read(...args)};
+  for(let i=0;i<4;i++)await f.run();
+  assert.equal(n,0);
+  await f.p.engine.send({roomUri:a.roomUri,selfHandle:'agy',expectedRound:1,mode:'done',nextTurn:'done',content:'done'});
+  f.p.nextRecovery=0;
+  await f.run();
+  assert.deepEqual(f.posts,[[f.codex,a.job_id]]);
+  f.busy=false;
+  await f.run();
+  assert.equal(f.sent.length,1);
+});
+test('a slow queue acknowledgement does not block a concurrent outbound review',async t=>{
+  const f=make(t);
+  const j=await f.open();
+  await f.reply(j);
+  await f.open();
+  let unlock;
+  const latch=new Promise(resolve=>{unlock=resolve});
+  f.p.enqueue=()=>latch;
+  const pending=f.run();
+  try{
+    for(let i=0;i<100&&!f.sent.length;i++)await new Promise(r=>setTimeout(r,5));
+    assert.equal(f.sent.length,1);
+  }finally{unlock(true);await pending}
+  assert.equal((await f.task('list')).tasks[0].state,'queued');
+});
+test('a catalog change during verification prevents delivery even to a formerly idle target',async t=>{
+  const f=make(t);await f.open();
+  const original=f.p.tasks.inspect.bind(f.p.tasks);
+  f.p.tasks.inspect=async(...args)=>{const result=await original(...args);f.busy=true;return result};
+  await f.run();assert.equal(f.sent.length,0);
+  assert.equal((await f.task('list')).tasks[0].state,'new');
+});
+
+test('persistent read failure backs off without delaying another head or starving outbound jobs',async t=>{
+  const f=make(t),a=await f.open(),b=await f.open();
+  await f.reply(a);await f.reply(b);
+  const p=f.p,head=p.tasks.rows();
+  const original=p.engine.read;
+  p.engine.read=async()=>{throw Error('TRANSIENT')};
+  for(const delay of [250,500,1000,2000,4000,8000,10000,10000]){
+    await f.run();assert.equal(p.nextDelay(p.tasks.rows()),delay);
+  }
+  assert.equal(p.nextDelay([...head,{state:'new'}]),2500);
+  assert.deepEqual(f.posts,[]);
+  assert.equal(p.nextDelay(head.slice(1)),250);
+  assert.equal(p.nextDelay([...head,{state:'claimed'}]),30000);
+  assert.equal(p.nextDelay(head),250);
+  assert.equal(p.nextDelay([]),undefined);
+  p.engine.read=original;
+  await f.run();await f.run();
+  assert.deepEqual(f.posts,[[f.codex,a.job_id]]);
+});
+
+test('missed notification can be read by exact job only, with guarded reply and no room search',async t=>{
+  const f=make(t),pair_code=f.p.revision.slice(-8);
+  f.p.notify=async()=>false;
+  const a=await f.open({content:'first advice'}),b=await f.open({content:'second advice',two_pass:true});
+  const args={op:'read',pair_code,job_id:b.job_id};
+  await assert.rejects(f.g(args),/STALE_JOB/);
+  await f.run();await f.run();
+  await assert.rejects(f.c(args),/INVALID_RECEIPT/);
+  await assert.rejects(f.g({...args,room_uri:a.roomUri}),/INVALID_RECEIPT/);
+  await assert.rejects(f.g({...args,pair_code:undefined}),/INVALID_RECEIPT/);
+  await assert.rejects(f.g({...args,receipt_id:randomUUID()}),/INVALID_RECEIPT/);
+  const request=await f.g(args);
+  assert.equal(request.status,'MANUAL_REQUEST');
+  assert.equal(request.room.roomUri,b.roomUri);
+  assert.ok(!JSON.stringify(request).includes('first advice'));
+  assert.equal(request.replyWith.mode,'read_only');assert.equal(request.replyWith.next_turn,'peer');
+  const send=extra=>f.g({op:'send',content:'answer',...request.replyWith,...extra});
+  for(const extra of [{room_uri:a.roomUri},{job_id:a.job_id},{expected_round:2},{mode:'done',next_turn:'done'}])
+    await assert.rejects(send(extra),/STALE_JOB/);
+  assert.equal((await send({})).status,'SENT');
+  await assert.rejects(send({}),/STALE_JOB/);
+  await assert.rejects(f.g(args),/STALE_JOB/);
+  const first=await f.g({...args,job_id:a.job_id});assert.equal(first.replyWith.mode,'done');
+  await f.task('cancel',a);
+  await assert.rejects(f.g({op:'send',content:'after cancellation',...first.replyWith}),/STALE_JOB/);
+  assert.equal((await f.c({op:'read',room_uri:a.roomUri})).currentRound,1);
+});
+
+test('job-scoped list inspects and returns only that pending request',async t=>{
+  const f=make(t),first=await f.open(),second=await f.open();
+  const seen=[],read=f.p.engine.read;
+  f.p.engine.read=async(...args)=>{seen.push(args[0]);return read.apply(f.p.engine,args)};
+  const single=await f.task('list',second);
+  assert.deepEqual(seen,[second.roomUri]);
+  assert.deepEqual(single.tasks.map(t=>t.job_id),[second.job_id]);
+  assert.deepEqual((await f.task('list',{job_id:randomUUID()})).tasks,[]);
+  await assert.rejects(f.task('list',{job_id:'invalid'}),/BAD_JOB/);
+  assert.ok(!seen.includes(first.roomUri));
+  assert.equal((await f.task('list')).tasks.length,2);
+});
+
+test('a busy AGY leaves quick questions unsent by default; explicit fallback enqueues exactly one room and one reply',async t=>{
+  const f=make(t);f.busy=true;
+  const pair_code=f.p.revision.slice(-8);
+  const question={topic:'ask',content:'single answer',context:ctx,wait_reply_sec:5,pair_code};
+  const calls=[];
+  const route=a=>{calls.push(a.op);return f.c(a)};
+  const open=f.p.engine.open.bind(f.p.engine);let writes=0;
+  f.p.engine.open=a=>{writes++;return open(a)};
+  await assert.rejects(handoff(question,route),/PEER_BUSY/);
+  assert.equal(writes,0);assert.deepEqual(f.sent,[]);
+  assert.equal(f.p.tasks,null);
+  const job=await handoff({...question,if_busy:'background'},route);
+  assert.equal(job.reply_status,'DEFERRED');assert.equal(job.wake,'scheduled');assert.ok(job.job_id);
+  assert.equal(writes,1);assert.deepEqual(calls,['doctor','open','doctor','open']);
+  await f.run();assert.deepEqual(f.sent,[]);
+  f.busy=false;
+  await f.run();await f.run();assert.equal(f.sent.length,1);assert.ok(f.sent[0].includes(job.roomUri));
+  await f.reply(job);await f.run();await f.run();assert.deepEqual(f.posts,[[f.codex,job.job_id]]);
+  const r=await f.task('claim',job);
+  assert.equal(r.room.handoff.request,question.content);
+  assert.equal((await f.task('finish',job,{lease:r.lease})).status,'FINISHED');
+});
+test('quick busy policy rechecks exactly before notification; an uncertain attempt never changes routes',async t=>{
+  for(const change of ['busy','fail','disappear','throw']){
+    const f=make(t);
+    const pair_code=f.p.revision.slice(-8);
+    const original=f.p.engine.open.bind(f.p.engine);let attempted=0;
+    f.p.engine.open=async a=>{
+      const result=await original(a);
+      if(change==='busy')f.busy=true;
+      if(change==='disappear')f.p.available=()=>undefined;
+      if(change==='throw')f.p.available=()=>{throw Error('catalog')};
+      return result;
+    };
+    f.p.notify=async()=>{attempted++;throw Error('uncertain')};
+    const r=await handoff({topic:'guard',content:'ask',context:ctx,wait_reply_sec:5,pair_code,if_busy:'background'},f.c);
+    assert.equal(r.status,'OPENED');assert.ok(r.roomUri);
+    assert.equal(attempted,change==='fail'?1:0);
+    if(change==='busy'){
+      assert.equal(r.reply_status,'DEFERRED');assert.equal(f.p.tasks.rows().length,1);
+    }else{
+      assert.equal(r.reply_status,'MANUAL');assert.equal(r.job_id,undefined);assert.equal(f.p.tasks,null);
+    }
+  }
+});
+test('busy fallback keeps an existing handoff in its original room and respects deferred returns',async t=>{
+  const f=make(t),pair_code=f.p.revision.slice(-8);
+  const a=await handoff({topic:'base',content:'first',context:ctx,two_pass:true,max_rounds:4},f.c);
+  await f.reply(a,{mode:'read_only',next_turn:'peer'});
+  f.busy=true;f.p.deferReturns=true;
+  const follow={room_uri:a.roomUri,expected_round:2,content:'second',context:{progress:'v2'},wait_reply_sec:5,pair_code};
+  await assert.rejects(handoff(follow,f.c),/PEER_BUSY/);
+  const b=await handoff({...follow,if_busy:'background'},f.c);
+  assert.equal(b.reply_status,'DEFERRED');assert.equal(b.roomUri,a.roomUri);assert.equal(b.round,3);
+  assert.deepEqual(b.handoff.changed,['progress']);
+  f.busy=false;await f.run();assert.equal(f.sent.length,2);
+  await f.reply(b,{expected_round:3});await f.run();assert.deepEqual(f.posts,[]);
+  f.p.deferReturns=false;await f.run();assert.deepEqual(f.posts,[[f.codex,b.job_id]]);
+});
+
+test('version changes hold before claim and again before finish; wrong reference never takes a lease',async t=>{
+ const f=make(t),checkpoint='abcdef12',context={...ctx,evidence:'材料'.repeat(500)};
+ const j=await f.open({context,checkpoint});
+ await f.reply(j);
+ const known_context=j.context_ref;
+ assert.ok(known_context);
+ assert.equal((await f.task('claim',j,{known_context})).status,'CHECKPOINT_REQUIRED');
+ const got=await f.task('claim',j,{checkpoint,known_context});
+ assert.equal(got.room.handoff.omitted,'evidence');
+ assert.equal(got.room.messages[0].body,'advice');
+ assert.equal((await f.task('finish',j,{lease:got.lease,checkpoint:'9999999'})).status,'CHECKPOINT_CHANGED');
+ assert.equal((await f.task('list',j)).tasks[0].state,'held');
+ const restored=await f.task('claim',j,{checkpoint,recheck:true,detail:'full'});
+ assert.equal(restored.room.handoff.fields.evidence,context.evidence);
+ assert.equal((await f.task('finish',j,{lease:restored.lease,checkpoint})).status,'FINISHED');
+ const k=await f.open({context});await f.reply(k);
+ assert.equal((await f.task('claim',k,{known_context})).status,'CONTEXT_MISMATCH');
+ assert.equal((await f.task('list',k)).tasks[0].state,'held');
+ assert.equal(f.p.tasks.rows()[0].lease,null);
+});
+test('superseded jobs survive restart, release queue, reject late wake and obsolete finish',async t=>{
+ const f=make(t),a=await f.open(),b=await f.open();
+ await f.run();await f.task('supersede',a);await f.reply(a);await f.reply(b);
+ f.pause();f.restart();f.start();await f.run();
+ assert.deepEqual(f.posts,[[f.codex,b.job_id]]);
+ await assert.rejects(f.task('claim',a,{recheck:true}),/NOT_READY/);
+ const {lease}=await f.task('claim',b);
+ await assert.rejects(f.task('supersede',b),/INVALID_LEASE/);
+ await f.task('supersede',b,{lease});
+ await assert.rejects(f.task('finish',b,{lease}),/INVALID_LEASE/);
+ assert.ok((await f.task('list')).tasks.every(j=>j.state==='superseded'));
+ await f.task('cancel',a);await f.task('cancel',b);
+ assert.equal(f.p.tasks.rows().length,0);
+});
+
+test('supersede only once and never rewrite a completed, cancelled or expired job',async t=>{
+ const f=make(t);
+ for(const state of ['finished','cancelled','expired','superseded']){
+   const j=await f.open();
+   const row=f.p.tasks.rows().find(r=>r.id===j.job_id);
+   assert.ok(f.p.tasks.move(row,state));
+   await assert.rejects(f.task('supersede',j),state==='superseded'?/STALE_JOB/:/JOB_NOT_FOUND/);
+   assert.equal(f.p.tasks.snapshot().find(r=>r.id===j.job_id).state,state);
+ }
+});
+
+function grace(f,extra={}){
+ const started=Promise.withResolvers();
+ f.p.onChange=()=>{if(f.p.events[0].kind==='wake_wait')started.resolve()};
+ f.busy=true;
+ const result=handoff({topic:'test',pair_code:f.p.revision.slice(-8),context:ctx,content:'private question',...extra},f.c);
+ return {ready:started.promise,result};
+}
+test('foreground grace releases pair lock, waits for verified idle, no extra message or task',async t=>{
+ const f=make(t),a=await handoff({topic:'base',content:'first',context:ctx,two_pass:true},f.c);
+ await f.reply(a,{mode:'read_only',next_turn:'peer'});
+ const {ready,result}=grace(f,{room_uri:a.roomUri,expected_round:2,topic:undefined,context:{progress:'v2'}});
+ await ready;assert.equal(f.p.busy,false);
+ f.busy=false;
+ const r=await result;
+ assert.equal(r.wake,'notified');assert.ok(r.idle_ms>0);assert.equal(f.sent.length,2);
+ assert.ok(f.sent[1].includes(a.roomUri)&&!f.sent[1].includes('private question'));
+ assert.equal((await f.g({op:'read',room_uri:r.roomUri})).currentRound,3);
+ assert.equal(f.p.tasks,null);
+});
+for(const event of ['pause','missing','answered','failed','throws','catalog']){
+ test('foreground wake stops on '+event,async t=>{
+  const f=make(t),{ready,result}=grace(f);await ready;
+  let calls=0;
+  f.p.notify=async()=>{calls++;if(event==='throws')throw Error('unknown');return false};
+  if(event==='pause'){f.pause();f.start()}
+  if(event==='missing')f.p.available=()=>undefined;
+  if(event==='catalog')f.p.available=()=>{throw Error('read failure')};
+  if(event==='answered'){
+    const r=await f.g({op:'read',room_uri:'envoy://local/inbox'});
+    await f.reply(r);
+  }
+  f.busy=false;
+  const r=await result;
+  assert.equal(r.wake,'manual');
+  assert.equal(r.wake_reason,({pause:'wake_revoked',missing:'wake_missing',answered:'wake_stale',catalog:'wake_lookup_failed'})[event]??'wake_unknown');
+  assert.equal(calls,['throws','failed'].includes(event)?1:0);assert.equal(f.p.tasks,null);
+ });
+}
+test('combined receipt while busy never queues a second Codex turn',async t=>{
+ const f=make(t);let writer;
+ f.p.notify=async(id,text)=>{
+   const roomUri=text.match(/envoy:\/\/local\/rm_[0-9a-f]+/)[0];
+   // The reader can observe the message before the writer finishes
+   // its idempotency link. Join the writer before fixture teardown.
+   writer=new Promise(resolve=>setTimeout(resolve,50))
+     .then(()=>f.reply({roomUri},{content:'full reply '+ '结'.repeat(3000)}))
+     .catch(error=>({error}));
+   return true;
+ };
+ const {ready,result}=grace(f,{if_busy:'wait',wait_reply_sec:5});await ready;f.busy=false;
+ const r=await result.finally(async()=>{const done=await writer;if(done?.error)throw done.error});
+ assert.equal(r.wake,'notified');assert.equal(r.reply_status,'DONE');
+ assert.equal(r.reply.content,'full reply '+'结'.repeat(3000));
+ assert.equal(f.p.tasks,null);assert.ok(r.reply.untrusted);
+});
+test('sustained busy times out once, no delayed notification', {timeout:18000}, async t=>{
+ const f=make(t);f.p.idleBudget=350;const {result}=grace(f);
+ const r=await result;
+ assert.equal(r.wake_reason,'wake_timeout');assert.equal(f.sent.length,0);
+ assert.ok(r.idle_ms>=340);assert.equal(f.p.pendingWake,null);
+});
+test('pending idle wake is cancellable until notification starts, then serialized',async t=>{
+ const f=make(t),entered=Promise.withResolvers(),release=Promise.withResolvers();
+ f.p.notify=()=>{entered.resolve();return release.promise};
+ const {ready,result}=grace(f);await ready;f.busy=false;await entered.promise;
+ try{
+   assert.throws(()=>f.pause(),/BUSY/);
+   await assert.rejects(f.c({op:'open',topic:'later',content:'other'}),/BUSY/);
+ }finally{release.resolve(true)}
+ assert.equal((await result).wake,'notified');assert.equal(f.p.busy,false);
+ f.pause();
+});
+
+test('user work interrupts queue inspection; obsolete reply stays retired while surviving reply is restored after restart',async t=>{
+  const f=make(t),evidence='原始版本，禁止写入。'.repeat(300);
+  const old=await f.open(),keep=await f.open({context:{...ctx,evidence}});
+  await f.run();await f.run();
+  await f.reply(old,{content:'not current'});
+  const inspect=f.p.tasks.inspect.bind(f.p.tasks);
+  f.p.tasks.inspect=async(...args)=>{
+    const v=await inspect(...args);
+    f.p.deferReturns=true;
+    return v;
+  };
+  await f.run();
+  assert.deepEqual(f.posts,[]);
+  await f.task('supersede',old);
+  const answer='unresolved\n'.repeat(100)+'保留末行分歧';
+  await f.reply(keep,{content:answer});
+  await f.run();assert.deepEqual(f.posts,[]);
+  f.pause();f.restart();f.start();await f.run();
+  assert.deepEqual(f.posts,[[f.codex,keep.job_id]]);
+  await assert.rejects(f.task('claim',old),/NOT_READY/);
+  const claim=await f.task('claim',keep,{detail:'full'});
+  assert.equal(claim.room.handoff.fields.evidence,evidence);
+  assert.equal(claim.room.messages.at(-1).body,answer);
+  await f.task('finish',keep,{lease:claim.lease});
+  await f.run();assert.equal(f.posts.length,1);
+});
+
+test('idle hints coalesce activity, retain missed-event fallback and release on abort',async()=>{
+ const {idleHints}=await import('./catalog.mjs');
+ const a=new AbortController();
+ let notify,disposed=0;
+ const h=idleHints(cb=>{notify=cb;return ()=>disposed++},a.signal);
+ const first=h.next(2000);
+ for(let i=0;i<80;i++)notify();
+ assert.equal(await first,true);
+ assert.equal(await h.next(5),false);
+ const late=h.next(2500);a.abort();assert.equal(await late,false);
+ h.dispose();assert.equal(disposed,1);
+ const already=idleHints(()=>assert.fail('already aborted'),a.signal);
+ assert.equal(await already.next(1),false);already.dispose();
+ const fallback=idleHints(undefined,new AbortController().signal);
+ assert.equal(await fallback.next(5),false);fallback.dispose();
+});

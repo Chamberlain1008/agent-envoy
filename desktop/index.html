@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="session" content="__SESSION__">
+<meta name="color-scheme" content="light dark">
+<title>Envoy · 本机协作</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8dGl0bGU+bGFyay1hZ2VudC1lbnZveTwvdGl0bGU+CiAgPHBhdGggZD0iTTkgMTFMMjYgMjJMMTQgMjdMOSAxMVoiIGZpbGw9IiMzMzcwRkYiLz4KICA8cGF0aCBkPSJNMjYgMjJMMTQgMjdMMjUgMzIuNUwyNiAyMloiIGZpbGw9IiMxNDU2RjAiLz4KICA8cGF0aCBkPSJNNDAgMTZMMjYgMjJMMjUgMzIuNUw0MCAxNloiIGZpbGw9IiMwMEQ2QjkiLz4KICA8cGF0aCBkPSJNMTQgMjdMMTEgMzhMMjUgMzIuNUwxNCAyN1oiIGZpbGw9IiMwMEEzOTEiLz4KPC9zdmc+Cg==">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<template id="codex-icon"><!--codex-icon--></template>
+<template id="agy-icon"><!--agy-icon--></template>
+<aside id="sidebar" aria-label="协作组合">
+  <header><span class="mark" data-logo="envoy"><img alt="" width="36" height="36" src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8dGl0bGU+bGFyay1hZ2VudC1lbnZveTwvdGl0bGU+CiAgPHBhdGggZD0iTTkgMTFMMjYgMjJMMTQgMjdMOSAxMVoiIGZpbGw9IiMzMzcwRkYiLz4KICA8cGF0aCBkPSJNMjYgMjJMMTQgMjdMMjUgMzIuNUwyNiAyMloiIGZpbGw9IiMxNDU2RjAiLz4KICA8cGF0aCBkPSJNNDAgMTZMMjYgMjJMMjUgMzIuNUw0MCAxNloiIGZpbGw9IiMwMEQ2QjkiLz4KICA8cGF0aCBkPSJNMTQgMjdMMTEgMzhMMjUgMzIuNUwxNCAyN1oiIGZpbGw9IiMwMEEzOTEiLz4KPC9zdmc+Cg==">Envoy</span>
+    <button class="icon" data-do="toggle" aria-label="收起侧边栏" title="收起侧边栏" data-icon="panel"></button>
+  </header>
+  <button class="navbtn" data-do="new" data-icon="edit">新建组合</button>
+  <button class="navbtn" data-do="search" data-icon="search">搜索组合<kbd>⌘ K</kbd></button>
+  <div class="navtitle">协作组合<span id="count"></span></div>
+  <nav id="groups" aria-label="已保存的组合"></nav>
+  <div class="sidefoot">
+    <button class="navbtn" data-do="help" data-icon="help">使用指南</button>
+    <div class="server"><span class="dot"></span><span id="connection" role="status">正在连接</span>
+      <button class="icon" data-do="refresh" aria-label="刷新对话列表" title="刷新对话列表" data-icon="refresh"></button>
+    </div>
+  </div>
+</aside>
+<button id="shade" aria-label="收起侧边栏" data-do="toggle"></button>
+<main>
+  <header class="topbar">
+    <button class="icon" id="show-nav" data-do="toggle" aria-label="展开侧边栏" title="展开侧边栏" data-icon="panel"></button>
+    <div id="header"></div>
+  </header>
+  <div id="scroll">
+    <div id="canvas">
+      <div id="notice" hidden role="alert"></div>
+      <div id="restore" hidden></div>
+      <div id="content" aria-live="off"><p class="muted">正在读取本机配对…</p></div>
+    </div>
+  </div>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>请允许本机面板运行 JavaScript 后刷新。</noscript>
+</body>
+</html>

@@ -1,0 +1,74 @@
+[
+  {
+    "version": "before",
+    "delay": 310,
+    "lagMs": 300,
+    "waitMs": 611
+  },
+  {
+    "version": "before",
+    "delay": 730,
+    "lagMs": 675,
+    "waitMs": 1407
+  },
+  {
+    "version": "before",
+    "delay": 1490,
+    "lagMs": 1172,
+    "waitMs": 2664
+  },
+  {
+    "version": "before",
+    "delay": 2840,
+    "lagMs": 1068,
+    "waitMs": 3910
+  },
+  {
+    "version": "before",
+    "delay": 4220,
+    "lagMs": 942,
+    "waitMs": 5162
+  },
+  {
+    "version": "before",
+    "delay": 6580,
+    "lagMs": 1099,
+    "waitMs": 7680
+  },
+  {
+    "version": "work",
+    "delay": 310,
+    "lagMs": 7,
+    "waitMs": 318
+  },
+  {
+    "version": "work",
+    "delay": 730,
+    "lagMs": 4,
+    "waitMs": 736
+  },
+  {
+    "version": "work",
+    "delay": 1490,
+    "lagMs": 17,
+    "waitMs": 1507
+  },
+  {
+    "version": "work",
+    "delay": 2840,
+    "lagMs": 3,
+    "waitMs": 2843
+  },
+  {
+    "version": "work",
+    "delay": 4220,
+    "lagMs": 6,
+    "waitMs": 4229
+  },
+  {
+    "version": "work",
+    "delay": 6580,
+    "lagMs": 4,
+    "waitMs": 6586
+  }
+]

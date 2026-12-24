@@ -1,0 +1,409 @@
+{
+  "schema": 1,
+  "date": "2026-12-24",
+  "unit": "estimated_tool_text_tokens",
+  "encoding": "o200k_base",
+  "tokenizer": "js-tiktoken 1.0.21",
+  "node": "22.23.2",
+  "os": "macOS",
+  "desktop_mcp": "0.11.0",
+  "base_commit_only": "af9bfd52b2917efdaa736f3a13518196adc1eebb",
+  "uncommitted": true,
+  "tests": {
+    "core": 144,
+    "desktop": 126
+  },
+  "paired_samples": [
+    {
+      "kind": "quick",
+      "manual": 80,
+      "base": 605,
+      "delta": 605,
+      "lean": 409,
+      "cold": 409,
+      "savedPct": 32.6,
+      "extraPct": 411.3,
+      "sharePct": 80.4,
+      "withRefetch": 605,
+      "pct": 0,
+      "vsManualPct": 656.3,
+      "refetchVsBasePct": 0,
+      "samples": [
+        {
+          "fixture": 0,
+          "manual": 80,
+          "base": 616,
+          "delta": 616,
+          "cold": 424,
+          "lean": 424,
+          "withRefetch": 616
+        },
+        {
+          "fixture": 1,
+          "manual": 80,
+          "base": 600,
+          "delta": 600,
+          "cold": 404,
+          "lean": 404,
+          "withRefetch": 600
+        },
+        {
+          "fixture": 2,
+          "manual": 80,
+          "base": 598,
+          "delta": 598,
+          "cold": 399,
+          "lean": 399,
+          "withRefetch": 598
+        },
+        {
+          "fixture": 3,
+          "manual": 80,
+          "base": 614,
+          "delta": 614,
+          "cold": 414,
+          "lean": 414,
+          "withRefetch": 614
+        },
+        {
+          "fixture": 4,
+          "manual": 80,
+          "base": 605,
+          "delta": 605,
+          "cold": 409,
+          "lean": 409,
+          "withRefetch": 605
+        }
+      ],
+      "minSavingPct": 0
+    },
+    {
+      "kind": "long",
+      "manual": 2474,
+      "base": 4644,
+      "delta": 3455,
+      "lean": 3167,
+      "cold": 3167,
+      "savedPct": 8.3,
+      "extraPct": 28,
+      "sharePct": 21.9,
+      "withRefetch": 5037,
+      "pct": 25.6,
+      "vsManualPct": 39.7,
+      "refetchVsBasePct": 8.5,
+      "samples": [
+        {
+          "fixture": 0,
+          "manual": 1738,
+          "base": 3490,
+          "delta": 2683,
+          "cold": 2410,
+          "lean": 2410,
+          "withRefetch": 3877
+        },
+        {
+          "fixture": 1,
+          "manual": 2106,
+          "base": 4090,
+          "delta": 3091,
+          "cold": 2809,
+          "lean": 2809,
+          "withRefetch": 4486
+        },
+        {
+          "fixture": 2,
+          "manual": 2474,
+          "base": 4644,
+          "delta": 3455,
+          "cold": 3167,
+          "lean": 3167,
+          "withRefetch": 5037
+        },
+        {
+          "fixture": 3,
+          "manual": 2842,
+          "base": 5233,
+          "delta": 3850,
+          "cold": 3569,
+          "lean": 3569,
+          "withRefetch": 5626
+        },
+        {
+          "fixture": 4,
+          "manual": 3210,
+          "base": 5797,
+          "delta": 4222,
+          "cold": 3936,
+          "lean": 3936,
+          "withRefetch": 6187
+        }
+      ],
+      "minSavingPct": 23.1
+    },
+    {
+      "kind": "two-pass",
+      "manual": 2528,
+      "base": 8133,
+      "delta": 5749,
+      "lean": 4046,
+      "cold": 5254,
+      "savedPct": 29.6,
+      "extraPct": 60,
+      "sharePct": 37.5,
+      "withRefetch": 8923,
+      "pct": 29.3,
+      "vsManualPct": 127.4,
+      "refetchVsBasePct": 9.7,
+      "samples": [
+        {
+          "fixture": 0,
+          "manual": 1792,
+          "base": 6134,
+          "delta": 4512,
+          "cold": 4024,
+          "lean": 3203,
+          "withRefetch": 6896
+        },
+        {
+          "fixture": 1,
+          "manual": 2160,
+          "base": 7143,
+          "delta": 5145,
+          "cold": 4651,
+          "lean": 3636,
+          "withRefetch": 7927
+        },
+        {
+          "fixture": 2,
+          "manual": 2528,
+          "base": 8133,
+          "delta": 5749,
+          "cold": 5254,
+          "lean": 4046,
+          "withRefetch": 8923
+        },
+        {
+          "fixture": 3,
+          "manual": 2896,
+          "base": 9082,
+          "delta": 6312,
+          "cold": 5817,
+          "lean": 4421,
+          "withRefetch": 9868
+        },
+        {
+          "fixture": 4,
+          "manual": 3264,
+          "base": 10038,
+          "delta": 6880,
+          "cold": 6387,
+          "lean": 4797,
+          "withRefetch": 10818
+        }
+      ],
+      "minSavingPct": 26.4
+    },
+    {
+      "kind": "late-image-marker",
+      "manual": 2510,
+      "base": 4852,
+      "delta": 3661,
+      "lean": 3544,
+      "cold": 3544,
+      "savedPct": 3.2,
+      "extraPct": 41.2,
+      "sharePct": 29.2,
+      "withRefetch": 5350,
+      "pct": 24.5,
+      "vsManualPct": 45.9,
+      "refetchVsBasePct": 10.3,
+      "samples": [
+        {
+          "fixture": 0,
+          "manual": 1774,
+          "base": 3691,
+          "delta": 2884,
+          "cold": 2771,
+          "lean": 2771,
+          "withRefetch": 4182
+        },
+        {
+          "fixture": 1,
+          "manual": 2142,
+          "base": 4258,
+          "delta": 3251,
+          "cold": 3139,
+          "lean": 3139,
+          "withRefetch": 4741
+        },
+        {
+          "fixture": 2,
+          "manual": 2510,
+          "base": 4852,
+          "delta": 3661,
+          "cold": 3544,
+          "lean": 3544,
+          "withRefetch": 5350
+        },
+        {
+          "fixture": 3,
+          "manual": 2878,
+          "base": 5423,
+          "delta": 4040,
+          "cold": 3929,
+          "lean": 3929,
+          "withRefetch": 5910
+        },
+        {
+          "fixture": 4,
+          "manual": 3246,
+          "base": 5996,
+          "delta": 4423,
+          "cold": 4309,
+          "lean": 4309,
+          "withRefetch": 6484
+        }
+      ],
+      "minSavingPct": 21.9
+    },
+    {
+      "kind": "background",
+      "manual": 2474,
+      "base": 4859,
+      "delta": 3664,
+      "lean": 3375,
+      "cold": 3375,
+      "savedPct": 7.9,
+      "extraPct": 36.4,
+      "sharePct": 26.7,
+      "withRefetch": 5252,
+      "pct": 24.6,
+      "vsManualPct": 48.1,
+      "refetchVsBasePct": 8.1,
+      "samples": [
+        {
+          "fixture": 0,
+          "manual": 1738,
+          "base": 3703,
+          "delta": 2898,
+          "cold": 2625,
+          "lean": 2625,
+          "withRefetch": 4094
+        },
+        {
+          "fixture": 1,
+          "manual": 2106,
+          "base": 4281,
+          "delta": 3284,
+          "cold": 3001,
+          "lean": 3001,
+          "withRefetch": 4675
+        },
+        {
+          "fixture": 2,
+          "manual": 2474,
+          "base": 4859,
+          "delta": 3664,
+          "cold": 3375,
+          "lean": 3375,
+          "withRefetch": 5252
+        },
+        {
+          "fixture": 3,
+          "manual": 2842,
+          "base": 5437,
+          "delta": 4054,
+          "cold": 3771,
+          "lean": 3771,
+          "withRefetch": 5828
+        },
+        {
+          "fixture": 4,
+          "manual": 3210,
+          "base": 6027,
+          "delta": 4448,
+          "cold": 4166,
+          "lean": 4166,
+          "withRefetch": 6419
+        }
+      ],
+      "minSavingPct": 21.7
+    }
+  ],
+  "previous_run_aggregates_not_paired": [
+    {
+      "kind": "quick",
+      "manual": 80,
+      "base": 611,
+      "delta": 611,
+      "withRefetch": 611,
+      "pct": 0,
+      "vsManualPct": 663.8,
+      "refetchVsBasePct": 0,
+      "minSavingPct": 0
+    },
+    {
+      "kind": "long",
+      "manual": 2474,
+      "base": 4686,
+      "delta": 3493,
+      "withRefetch": 5087,
+      "pct": 25.5,
+      "vsManualPct": 41.2,
+      "refetchVsBasePct": 8.6,
+      "minSavingPct": 23.3
+    },
+    {
+      "kind": "two-pass",
+      "manual": 2528,
+      "base": 8073,
+      "delta": 5687,
+      "withRefetch": 8845,
+      "pct": 29.6,
+      "vsManualPct": 125,
+      "refetchVsBasePct": 9.6,
+      "minSavingPct": 26.3
+    },
+    {
+      "kind": "late-image-marker",
+      "manual": 2510,
+      "base": 4889,
+      "delta": 3698,
+      "withRefetch": 5395,
+      "pct": 24.4,
+      "vsManualPct": 47.3,
+      "refetchVsBasePct": 10.3,
+      "minSavingPct": 21.9
+    },
+    {
+      "kind": "background",
+      "manual": 2474,
+      "base": 4895,
+      "delta": 3698,
+      "withRefetch": 5288,
+      "pct": 24.5,
+      "vsManualPct": 49.5,
+      "refetchVsBasePct": 8,
+      "minSavingPct": 21.7
+    }
+  ],
+  "historical_screenshot_not_paired": [
+    {
+      "case": "quick",
+      "manual": 136,
+      "envoy": 747
+    },
+    {
+      "case": "image_code_review",
+      "manual": 6546,
+      "envoy": 8158
+    }
+  ],
+  "single_reply_example_not_full_task": {
+    "body": 632,
+    "compact": 1150,
+    "first_lean": 1020,
+    "final_lean_replayed": 1032,
+    "omitted_evidence_bytes": 8065
+  }
+}

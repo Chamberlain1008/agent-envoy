@@ -1,0 +1,177 @@
+import {randomUUID} from 'node:crypto';
+import {Pair} from './pair.mjs';
+import {Registry,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
+
+const absent=(profile,list)=>roles.filter(role=>!list[role]?.some(x=>x.id===profile[role]));
+const ready=(profile,list)=>ensure(!absent(profile,list).length,'STALE_CHAT');
+
+// A single authority for ALL membership changes. The web API has no message
+// operation, and /call never accepts a pairing ID as a routing instruction.
+export class Desk{
+  revision=randomUUID();
+  change=0;
+  listeners=new Set();
+  changed(){
+    this.change++;
+    for(const wake of this.listeners)wake();
+  }
+  pairs=new Map();
+  constructor(dir,list,notify,enqueue,queueConsult,available,queueReview){
+    this.registry=new Registry(dir);
+    this.list=list;
+    this.make=binding=>{
+      const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview});
+      pair.available=available;
+      pair.onChange=()=>this.changed();
+      return pair;
+    };
+    for(const g of this.registry.groups)this.pairs.set(g.id,this.make(g));
+  }
+  get active(){return [...this.pairs.values()].some(p=>p.active)}
+  get restorable(){return this.registry.recent.filter(id=>!this.pairs.get(id)?.active)}
+  diagnostics(){
+    const active=[...this.pairs.values()].filter(p=>p.active);
+    const verified=active.filter(p=>p.probe?.verified).length;
+    return {status:'ONLINE',active:!!active.length,activeCount:active.length,verifiedCount:verified,
+      verified:active.length>0&&verified===active.length,hosts:[...new Set(active.flatMap(p=>[...p.hosts]))]};
+  }
+  status(){
+    return {version:2,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
+      const p=this.pairs.get(g.id);
+      let queue=[],queueError=false;
+      try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}
+      return {id:g.id,name:g.name,codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,pairCode:p.active?p.revision.slice(-8):undefined,
+        events:p.events,queue,queueError,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
+    })};
+  }
+  set(a){
+    ensure(a&&a.revision===this.revision,'STALE_PANEL');
+    const {groups,recent}=this.registry;
+    const g=groups.find(row=>row.id===a.id);
+    const p=this.pairs.get(a.id);
+    const remember=new Set(recent);
+    const save=next=>{
+      this.registry.commit(next,[...remember]);
+      this.revision=randomUUID();this.changed();
+    };
+    if(a.action==='create'||a.action==='update'){
+      ensure(a.action==='create'?a.id===undefined:!!g,'BAD_GROUP');
+      ensure(!p?.active,'PAUSE_FIRST');
+      ensure(a.start===undefined||typeof a.start==='boolean','BAD_ACTION');
+      const entry=configuration(a,g);
+      const next=g?groups.map(row=>row===g?entry:row):[...groups,entry];
+      validateProfiles(next);
+      const list=this.list();
+      validateSelection(entry,list,g);
+      const replace=g&&g.key!==entry.key;
+      if(replace){
+        ensure(!p.pumping&&!p.busy,'BUSY');
+        ensure(!p.tasks?.rows().length,'UNFINISHED_TASKS');
+        remember.delete(g.id);
+      }
+      if(a.start)ready(entry,list);
+      const pair=g&&!replace?p:this.make(entry);
+      const prepared=a.start?pair.prepare():null;
+      if(prepared)remember.add(entry.id);
+      save(next);
+      pair.pair=entry;pair.helpers=entry.helpers;
+      this.pairs.set(entry.id,pair);
+      if(prepared)pair.activate(prepared);
+      return {...this.status(),selected:entry.id};
+    }
+    if(a.action==='restore'||a.action==='restore_available'){
+      const items=this.restorable;
+      ensure(items.length>0,'NOTHING_TO_RESTORE');
+      const list=this.list();
+      // A failed catalog read or storage error is never a partial success.
+      ensure(roles.every(role=>Array.isArray(list[role])),'UNAVAILABLE');
+      const prepared=[],skipped=[];
+      for(const id of items){
+        const pair=this.pairs.get(id),missing=absent(pair.pair,list);
+        if(missing.length){
+          ensure(a.action==='restore_available','STALE_CHAT');
+          skipped.push({id,missing});
+          continue;
+        }
+        prepared.push([pair,pair.prepare()]);
+      }
+      if(prepared.length)save(groups);
+      for(const [pair,config] of prepared)pair.activate(config);
+      return {...this.status(),restored:prepared.length,skipped};
+    }
+    ensure(g&&p,'BAD_GROUP');
+    switch(a.action){
+      case 'start':{
+        ensure(!p.active,'PAUSE_FIRST');
+        ready(g,this.list());
+        const prep=p.prepare();
+        remember.add(g.id);save(groups);p.activate(prep);
+        break;
+      }
+      case 'defer_returns':
+        ensure(p.active,'PAIR_PAUSED');
+        ensure(typeof a.enabled==='boolean','BAD_ACTION');
+        // Changing this during a slow room read is safe. The pump rechecks
+        // immediately before reserving the native notification. Never recall
+        // or repeat a notification that has already reached the native queue.
+        p.deferReturns=a.enabled;
+        this.revision=randomUUID();
+        p.record(a.enabled?'returns_deferred':'returns_resumed','codex');
+        p.schedule();break;
+      case 'reverse':
+        ensure(p.active,'PAIR_PAUSED');
+        ensure(!p.busy,'BUSY');
+        p.reverse.toggle(a.enabled);
+        this.revision=randomUUID();this.changed();break;
+      case 'skip_restore':
+        ensure(!p.active&&remember.delete(g.id),'NOTHING_TO_RESTORE');
+        save(groups);break;
+      case 'pause':
+        ensure(p.active,'PAIR_PAUSED');
+        ensure(!p.busy,'BUSY');
+        remember.delete(g.id);save(groups);p.pause();break;
+      case 'remove':
+        ensure(!p.active,'PAUSE_FIRST');
+        ensure(!p.pumping&&!p.busy,'BUSY');
+        ensure(!p.tasks?.rows().length,'UNFINISHED_TASKS');
+        remember.delete(g.id);save(groups.filter(row=>row!==g));this.pairs.delete(g.id);
+        break;
+      case 'rename':
+      case 'helpers':{
+        const rename=a.action==='rename';
+        ensure(rename||!p.busy,'BUSY');
+        const entry=rename?{...g,name:typeof a.name==='string'?a.name.trim():''}:
+          {...g,helpers:{codex:a.helpers?.codex,agy:a.helpers?.agy}};
+        const next=groups.map(row=>row===g?entry:row);
+        validateProfiles(next);
+        if(!rename)validateSelection(entry,this.list(),g);
+        save(next);
+        p.pair=entry;p.helpers=entry.helpers;
+        if(!rename){p.internal.sweep();p.record('helpers')}
+        break;
+      }
+      case 'cancel':{
+        ensure(!p.busy&&validId(a.job_id),'BUSY');
+        const item=p.tasks?.rows().find(r=>r.id===a.job_id);
+        ensure(item&&item.state===a.state&&item.changed===a.changed,'STALE_JOB');
+        ensure(p.tasks.move(item,'cancelled'),'STALE_JOB');
+        this.revision=randomUUID();p.record('cancelled','codex');p.schedule();break;
+      }
+      default:throw Error('BAD_ACTION');
+    }
+    return this.status();
+  }
+  async handle(request,signal){
+    const {id,role,op}=request;
+    const group=membership(this.registry.groups,role,id);
+    const pair=this.pairs.get(group?.id);
+    if(!pair){
+      if(op==='doctor')return {status:!validId(id)?'NO_THREAD_ID':'NOT_MAIN',role};
+      throw Error(op==='note'?'INVALID_TICKET':'NOT_MAIN');
+    }
+    const rev=pair.revision;
+    const result=await pair.handle(request,signal);
+    if(pair.active&&pair.revision===rev&&id===group[role]&&!result.isError)pair.hosts.add(role);
+    return result;
+  }
+}

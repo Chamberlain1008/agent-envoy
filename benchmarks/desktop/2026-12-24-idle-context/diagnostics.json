@@ -1,0 +1,27 @@
+{
+  "usage": {
+    "incremental": 0,
+    "omittedBytes": 0,
+    "conflicts": 0,
+    "returnedEvidenceBytes": 0,
+    "expiredImages": 0,
+    "turnReadBytes": 14964,
+    "turnReuseBytes": 6096,
+    "turnPeakBytes": 2091,
+    "turnReads": 9,
+    "turnReplies": 15,
+    "idleSignals": 15,
+    "idleWaitMs": 103135,
+    "idleWaits": 14,
+    "turnReuse": 6
+  },
+  "estimate": {
+    "status": "ESTIMATE",
+    "windows": 13,
+    "excluded": 2,
+    "input": 165278,
+    "output": 4347,
+    "cacheRead": 2735820,
+    "peakInput": 100901
+  }
+}

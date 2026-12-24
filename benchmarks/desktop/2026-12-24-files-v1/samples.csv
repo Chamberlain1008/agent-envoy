@@ -1,0 +1,14 @@
+key,version,manual,sender,peer,manualNotice,read_result,prior_reply,wake,tools,with_wake,answer,room_ms,send_ms,wait_ms,delivery,actual,actual_notification_estimate
+old1,before,1346,1205,924,0,642,false,161,2129,2290,142,69916,289,69711,notified,true,161
+old2,before,502,850,838,0,521,false,143,1688,1831,161,22103,157,22027,notified,true,143
+new1,before,1346,1194,915,0,642,false,158,2109,2267,142,,,,,false,
+new2,before,480,840,818,111,518,false,140,1658,1798,150,,,,,false,
+auto1,before,1348,1202,927,0,644,false,161,2129,2290,143,,,,,false,
+auto2,before,482,840,831,0,522,false,143,1671,1814,151,,,,,false,
+old1,work,1346,1205,941,0,642,false,91,2146,2237,142,,,,,false,
+old2,work,502,850,682,0,348,true,90,1532,1622,161,,,,,false,
+new1,work,1346,1194,932,0,642,false,88,2126,2214,142,19716,150,19646,notified,true,88
+new2,work,480,840,662,111,345,true,87,1502,1589,150,172598,76,74486,manual,true,111
+auto1,work,1348,1202,950,0,644,false,91,2152,2243,143,21759,178,21672,notified,true,91
+auto2,work,482,840,680,0,348,true,90,1520,1610,151,13566,204,13454,notified,true,90
+file1,work,,1521,1102,0,441,false,93,2623,2716,516,51420,200,51323,notified,true,93

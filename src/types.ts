@@ -1,4 +1,4 @@
-export type TransportName = "feishu" | "github";
+export type TransportName = "feishu" | "github" | "local";
 
 export type EnvoyMode =
   | "read_only"
@@ -21,7 +21,17 @@ export interface GitHubRoomUri {
   issueNumber: number;
 }
 
-export type RoomUriParts = FeishuRoomUri | GitHubRoomUri;
+export interface LocalRoomUri {
+  transport: "local";
+  roomId: string;
+}
+
+export interface LocalBinding {
+  opener: string;
+  expectedPeer: string;
+}
+
+export type RoomUriParts = FeishuRoomUri | GitHubRoomUri | LocalRoomUri;
 
 export interface EnvoyHeader {
   round: number;
@@ -66,6 +76,7 @@ export interface ParsedRoomMessage {
 }
 
 export interface RoomReadResult {
+  localBinding?: LocalBinding;
   roomUri: string;
   transport: TransportName;
   selfIdentity?: string;
@@ -80,6 +91,7 @@ export interface RoomReadResult {
   latestMode: EnvoyMode | null;
   nextTurn: string | null;
   messages: ParsedRoomMessage[];
+  omittedMessageCount?: number;
 }
 
 export interface OpenTransportInput {
@@ -125,6 +137,7 @@ export interface SendTransportResult {
 }
 
 export interface ReadTransportResult {
+  localBinding?: LocalBinding;
   selfIdentity?: string;
   messages: RawRoomMessage[];
 }
@@ -147,10 +160,18 @@ export type CommandRunner = (
   options?: CommandOptions,
 ) => Promise<CommandResult>;
 
+export interface ReadTransportOptions {
+  selfHandle?: string;
+  deadline?: number;
+  // Created by a single wait call, never shared with other calls or writes.
+  waitCache?: { root?: { roomKey: string; self: string; message: RawRoomMessage } };
+}
+
 export interface EnvoyTransport {
   readonly name: TransportName;
-  doctor(): Promise<DoctorResult>;
+  doctor(selfHandle?: string): Promise<DoctorResult>;
   open(input: OpenTransportInput): Promise<OpenTransportResult>;
   send(input: SendTransportInput): Promise<SendTransportResult>;
-  read(room: RoomUriParts): Promise<ReadTransportResult>;
+  waitForChange?(room: RoomUriParts, maxWaitMs: number, afterCount?: number): Promise<void>;
+  read(room: RoomUriParts, options?: ReadTransportOptions): Promise<ReadTransportResult>;
 }

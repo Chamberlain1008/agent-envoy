@@ -17,11 +17,11 @@ function printHelp(): void {
   process.stdout.write(`lark-agent-envoy v${PACKAGE_VERSION}
 
 Stop being a meat proxy. Zero-server MCP for two developers' AI agents to
-collaborate via Feishu (lark-cli) or GitHub Issues (gh).
+collaborate via Feishu (lark-cli), GitHub Issues (gh), or a private local directory.
 
 Usage:
   lark-agent-envoy mcp                                 Start MCP stdio server
-  lark-agent-envoy doctor [feishu|github|all] [--json] Check CLI & auth readiness
+  lark-agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness
   lark-agent-envoy install-skill [--target <dir>] [--agent antigravity|claude|codex] [--dry-run]
   lark-agent-envoy redact-check [--strict-emails]      Scan stdin for secrets/PII
   lark-agent-envoy --version                           Print version
@@ -61,8 +61,8 @@ async function cmdDoctor(args: string[]): Promise<void> {
   const asJson = args.includes("--json");
   const pos = args.find((a) => !a.startsWith("-"));
   const transport = (pos ?? "all") as TransportName | "all";
-  if (!["feishu", "github", "all"].includes(transport)) {
-    throw new Error(`Invalid transport "${transport}". Use feishu, github, or all.`);
+  if (!["feishu", "github", "local", "all"].includes(transport)) {
+    throw new Error(`Invalid transport "${transport}". Use feishu, github, local, or all.`);
   }
   const engine = new EnvoyEngine();
   const res = await engine.doctor(transport);

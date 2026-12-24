@@ -1,4 +1,4 @@
-import { larkCliCandidates, resolveBinary, runCommand } from "../exec.js";
+import { larkCliCandidates, TransportCli, runCommand } from "../exec.js";
 import { feishuNext, formatEnvelope, formatRoomUri, parseEnvelope } from "../protocol.js";
 import type {
   CommandRunner,
@@ -7,6 +7,7 @@ import type {
   OpenTransportInput,
   OpenTransportResult,
   RawRoomMessage,
+  ReadTransportOptions,
   ReadTransportResult,
   RoomUriParts,
   SendTransportInput,
@@ -170,23 +171,15 @@ function formatLarkError(prefix: string, env: LarkEnvelope | null, stderr: strin
 export class FeishuTransport implements EnvoyTransport {
   readonly name = "feishu" as const;
   private readonly runner: CommandRunner;
-  private readonly binOverride?: string;
+  private readonly cli: TransportCli;
 
   constructor(options: { runner?: CommandRunner; binary?: string } = {}) {
-    this.runner = options.runner ?? runCommand;
-    this.binOverride = options.binary;
-  }
-
-  private async getBinary(): Promise<string | null> {
-    if (this.binOverride) {
-      const probe = await this.runner(this.binOverride, ["--version"], { timeoutMs: 5_000 });
-      return probe.exitCode === 127 ? null : this.binOverride;
-    }
-    return resolveBinary("lark-cli", larkCliCandidates(), this.runner);
+    this.cli = new TransportCli("lark-cli", larkCliCandidates, options.runner ?? runCommand, options.binary);
+    this.runner = this.cli.run;
   }
 
   async doctor(): Promise<DoctorResult> {
-    const cliPath = await this.getBinary();
+    const cliPath = await this.cli.binary();
     const installSteps = [
       "Install official lark-cli following https://github.com/larksuite/cli",
       "Verify installation with: lark-cli --version",
@@ -299,8 +292,8 @@ export class FeishuTransport implements EnvoyTransport {
     };
   }
 
-  private async resolveSelf(cliPath: string): Promise<{ openId?: string; name?: string }> {
-    const res = await this.runner(
+  private async resolveSelf(cliPath: string, run = this.runner): Promise<{ openId?: string; name?: string }> {
+    const res = await run(
       cliPath,
       ["contact", "+search-user", "--user-ids", "me", "--as", "user", "--format", "json"],
       { timeoutMs: 10_000 },
@@ -438,7 +431,7 @@ export class FeishuTransport implements EnvoyTransport {
   }
 
   async open(input: OpenTransportInput): Promise<OpenTransportResult> {
-    const cliPath = await this.getBinary();
+    const cliPath = await this.cli.binary();
     if (!cliPath) {
       throw new Error(
         "SETUP_REQUIRED: lark-cli is not installed. Run envoy_doctor first and ask your user for consent before installing.",
@@ -597,6 +590,13 @@ export class FeishuTransport implements EnvoyTransport {
       warnings.push("Could not update per-chat nickname (optional).");
     }
 
+    // Lock, mute and nickname calls can take several seconds. Bind the
+    // first post to the original two people again after those calls.
+    await this.verifyChatScope(cliPath, chatId, {
+      selfOpenId: self.openId, peerOpenId: scope.peer ?? peerOpenId,
+      allowMultiMember: input.target.startsWith("oc_") && input.allowMultiMember,
+    });
+
     const sendRes = await this.runner(
       cliPath,
       [
@@ -648,7 +648,7 @@ export class FeishuTransport implements EnvoyTransport {
     if (input.room.transport !== "feishu") {
       throw new Error(`FeishuTransport received non-feishu room URI.`);
     }
-    const cliPath = await this.getBinary();
+    const cliPath = await this.cli.binary();
     if (!cliPath) {
       throw new Error(
         "SETUP_REQUIRED: lark-cli is not installed. Run envoy_doctor first and ask your user for consent before installing.",
@@ -701,19 +701,20 @@ export class FeishuTransport implements EnvoyTransport {
     };
   }
 
-  async read(room: RoomUriParts): Promise<ReadTransportResult> {
+  async read(room: RoomUriParts, options: ReadTransportOptions = {}): Promise<ReadTransportResult> {
     if (room.transport !== "feishu") {
       throw new Error(`FeishuTransport received non-feishu room URI.`);
     }
-    const cliPath = await this.getBinary();
+    const run = this.cli.reader(options.deadline);
+    const cliPath = await this.cli.binary(options.deadline);
     if (!cliPath) {
       throw new Error(
         "SETUP_REQUIRED: lark-cli is not installed. Run envoy_doctor first and ask your user for consent before installing.",
       );
     }
 
-    const self = await this.resolveSelf(cliPath);
-    const listRes = await this.runner(
+    const self = await this.resolveSelf(cliPath, run);
+    const listRes = await run(
       cliPath,
       [
         "im",
@@ -743,9 +744,17 @@ export class FeishuTransport implements EnvoyTransport {
       if (normalized) byId.set(normalized.id, normalized);
     }
 
+    const cache = options.waitCache;
+    const roomKey = formatRoomUri(room);
+    if (cache?.root && (cache.root.self !== self.openId || cache.root.roomKey !== roomKey)) {
+      delete cache.root;
+    }
+    if (!byId.has(room.rootMessageId) && cache?.root) {
+      byId.set(room.rootMessageId, cache.root.message);
+    }
     // Ensure root post is always included even if thread reply listing omits it.
     if (!byId.has(room.rootMessageId)) {
-      const rootRes = await this.runner(
+      const rootRes = await run(
         cliPath,
         [
           "im",
@@ -769,7 +778,9 @@ export class FeishuTransport implements EnvoyTransport {
       }
     }
 
-    if (!byId.has(room.rootMessageId)) throw new Error("Missing Feishu root message.");
+    const root = byId.get(room.rootMessageId);
+    if (!root) throw new Error("Missing Feishu root message.");
+    if (cache && self.openId) cache.root = { roomKey, self: self.openId, message: root };
     const messages = Array.from(byId.values()).sort((a, b) => {
       if (a.isRoot && !b.isRoot) return -1;
       if (!a.isRoot && b.isRoot) return 1;

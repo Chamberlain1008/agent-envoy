@@ -1,0 +1,1030 @@
+{
+  "environment": {
+    "date": "2026-12-24",
+    "agy": "1.6.4",
+    "codex": "0.180.0-alpha.5.1",
+    "base": "af9bfd5 + uncommitted working tree",
+    "cli": "gemini-4-neon-medium",
+    "desktop": "previously paired desktop; model field 1556, not matched to CLI"
+  },
+  "samples": [
+    {
+      "path": "CLI",
+      "sample": "a",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:10:41.152835+00:00",
+      "ms": 16002,
+      "pass": true,
+      "text": 1100,
+      "plain": 1100,
+      "request": 520,
+      "answer": 30,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 29602,
+          "output": 872,
+          "cache": 0,
+          "thinking": 841
+        }
+      ],
+      "cliCumulative": 30474,
+      "input": 29602,
+      "output": 872,
+      "cache": 0,
+      "thinking": 841
+    },
+    {
+      "path": "CLI",
+      "sample": "a",
+      "turn": 2,
+      "startUTC": "2026-12-24T08:10:57.155080+00:00",
+      "ms": 16633,
+      "pass": true,
+      "text": 280,
+      "plain": 280,
+      "request": 102,
+      "answer": 38,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 2558,
+          "output": 785,
+          "cache": 28213,
+          "thinking": 744
+        }
+      ],
+      "cliCumulative": 33817,
+      "input": 2558,
+      "output": 785,
+      "cache": 28213,
+      "thinking": 744
+    },
+    {
+      "path": "CLI",
+      "sample": "e",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:11:29.933719+00:00",
+      "ms": 14302,
+      "pass": true,
+      "text": 122,
+      "plain": 122,
+      "request": 54,
+      "answer": 7,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 3013,
+          "output": 648,
+          "cache": 26177,
+          "thinking": 641
+        }
+      ],
+      "cliCumulative": 3661,
+      "input": 3013,
+      "output": 648,
+      "cache": 26177,
+      "thinking": 641
+    },
+    {
+      "path": "CLI",
+      "sample": "b",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:11:44.271159+00:00",
+      "ms": 16094,
+      "pass": true,
+      "text": 1100,
+      "plain": 1100,
+      "request": 520,
+      "answer": 30,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 29597,
+          "output": 880,
+          "cache": 0,
+          "thinking": 849
+        }
+      ],
+      "cliCumulative": 30477,
+      "input": 29597,
+      "output": 880,
+      "cache": 0,
+      "thinking": 849
+    },
+    {
+      "path": "CLI",
+      "sample": "b",
+      "turn": 2,
+      "startUTC": "2026-12-24T08:12:00.365360+00:00",
+      "ms": 21603,
+      "pass": true,
+      "text": 280,
+      "plain": 280,
+      "request": 102,
+      "answer": 38,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 3351,
+          "output": 728,
+          "cache": 28208,
+          "thinking": 687
+        }
+      ],
+      "cliCumulative": 34556,
+      "input": 3351,
+      "output": 728,
+      "cache": 28208,
+      "thinking": 687
+    },
+    {
+      "path": "CLI",
+      "sample": "f",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:12:22.000432+00:00",
+      "ms": 15864,
+      "pass": true,
+      "text": 122,
+      "plain": 122,
+      "request": 54,
+      "answer": 7,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 29188,
+          "output": 575,
+          "cache": 0,
+          "thinking": 568
+        }
+      ],
+      "cliCumulative": 29763,
+      "input": 29188,
+      "output": 575,
+      "cache": 0,
+      "thinking": 568
+    },
+    {
+      "path": "CLI",
+      "sample": "c",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:12:37.933165+00:00",
+      "ms": 21425,
+      "pass": true,
+      "text": 1094,
+      "plain": 1094,
+      "request": 519,
+      "answer": 28,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 29601,
+          "output": 1467,
+          "cache": 0,
+          "thinking": 1435
+        }
+      ],
+      "cliCumulative": 31068,
+      "input": 29601,
+      "output": 1467,
+      "cache": 0,
+      "thinking": 1435
+    },
+    {
+      "path": "CLI",
+      "sample": "c",
+      "turn": 2,
+      "startUTC": "2026-12-24T08:12:59.363000+00:00",
+      "ms": 18589,
+      "pass": true,
+      "text": 276,
+      "plain": 276,
+      "request": 102,
+      "answer": 36,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 3153,
+          "output": 966,
+          "cache": 28212,
+          "thinking": 925
+        }
+      ],
+      "cliCumulative": 35187,
+      "input": 3153,
+      "output": 966,
+      "cache": 28212,
+      "thinking": 925
+    },
+    {
+      "path": "CLI",
+      "sample": "d",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:13:17.985043+00:00",
+      "ms": 14368,
+      "pass": true,
+      "text": 122,
+      "plain": 122,
+      "request": 54,
+      "answer": 7,
+      "telemetry": [
+        {
+          "model": 1533,
+          "input": 29186,
+          "output": 636,
+          "cache": 0,
+          "thinking": 629
+        }
+      ],
+      "cliCumulative": 29822,
+      "input": 29186,
+      "output": 636,
+      "cache": 0,
+      "thinking": 629
+    },
+    {
+      "path": "Envoy",
+      "sample": "a",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:10:56.161Z",
+      "ms": 18546,
+      "roomMs": 18455,
+      "idleMs": 0,
+      "pass": true,
+      "text": 1409,
+      "plain": 1098,
+      "sender": 713,
+      "peer": 655,
+      "wake": 41,
+      "reuse": false,
+      "telemetry": [
+        {
+          "offset": 501,
+          "model": 1556,
+          "input": 454314,
+          "output": 92,
+          "cache": 0,
+          "thinking": 37
+        },
+        {
+          "offset": 12522,
+          "model": 1556,
+          "input": 2656,
+          "output": 405,
+          "cache": 452265,
+          "thinking": 315
+        },
+        {
+          "offset": 18729,
+          "model": 1556,
+          "input": 2503,
+          "output": 199,
+          "cache": 452872,
+          "thinking": 113
+        }
+      ],
+      "input": 459473,
+      "output": 696,
+      "cache": 905137,
+      "thinking": 465
+    },
+    {
+      "path": "Envoy",
+      "sample": "a",
+      "turn": 2,
+      "startUTC": "2026-12-24T08:11:14.764Z",
+      "ms": 33740,
+      "roomMs": 33661,
+      "idleMs": 6470,
+      "pass": true,
+      "text": 684,
+      "plain": 278,
+      "sender": 304,
+      "peer": 339,
+      "wake": 41,
+      "reuse": true,
+      "telemetry": [
+        {
+          "offset": 6816,
+          "model": 1556,
+          "input": 2386,
+          "output": 181,
+          "cache": 453326,
+          "thinking": 106
+        },
+        {
+          "offset": 22859,
+          "model": 1556,
+          "input": 2846,
+          "output": 423,
+          "cache": 453663,
+          "thinking": 323
+        },
+        {
+          "offset": 33971,
+          "model": 1556,
+          "input": 2503,
+          "output": 77,
+          "cache": 454460,
+          "thinking": 9
+        }
+      ],
+      "input": 7735,
+      "output": 681,
+      "cache": 1361449,
+      "thinking": 438
+    },
+    {
+      "path": "Envoy",
+      "sample": "d",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:11:48.686Z",
+      "ms": 19803,
+      "roomMs": 19717,
+      "idleMs": 6446,
+      "pass": true,
+      "text": 373,
+      "plain": 118,
+      "sender": 195,
+      "peer": 138,
+      "wake": 40,
+      "reuse": false,
+      "telemetry": [
+        {
+          "offset": 6804,
+          "model": 1556,
+          "input": 2261,
+          "output": 86,
+          "cache": 454914,
+          "thinking": 34
+        },
+        {
+          "offset": 14088,
+          "model": 1556,
+          "input": 2236,
+          "output": 110,
+          "cache": 455126,
+          "thinking": 47
+        },
+        {
+          "offset": 19994,
+          "model": 1556,
+          "input": 2190,
+          "output": 42,
+          "cache": 455313,
+          "thinking": 9
+        }
+      ],
+      "input": 6687,
+      "output": 238,
+      "cache": 1365353,
+      "thinking": 90
+    },
+    {
+      "path": "Envoy",
+      "sample": "e",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:13:20.931Z",
+      "ms": 13535,
+      "roomMs": 13451,
+      "idleMs": 0,
+      "pass": true,
+      "text": 368,
+      "plain": 118,
+      "sender": 187,
+      "peer": 140,
+      "wake": 41,
+      "reuse": false,
+      "telemetry": [
+        {
+          "offset": 367,
+          "model": 1556,
+          "input": 2228,
+          "output": 90,
+          "cache": 455454,
+          "thinking": 36
+        },
+        {
+          "offset": 8198,
+          "model": 1556,
+          "input": 2624,
+          "output": 114,
+          "cache": 455633,
+          "thinking": 49
+        },
+        {
+          "offset": 13724,
+          "model": 1556,
+          "input": 2194,
+          "output": 45,
+          "cache": 456208,
+          "thinking": 9
+        }
+      ],
+      "input": 7046,
+      "output": 249,
+      "cache": 1367295,
+      "thinking": 94
+    },
+    {
+      "path": "Envoy",
+      "sample": "b",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:13:34.612Z",
+      "ms": 18146,
+      "roomMs": 18064,
+      "idleMs": 5190,
+      "pass": true,
+      "text": 1416,
+      "plain": 1096,
+      "sender": 717,
+      "peer": 657,
+      "wake": 42,
+      "reuse": false,
+      "telemetry": [
+        {
+          "offset": 5537,
+          "model": 1556,
+          "input": 2231,
+          "output": 90,
+          "cache": 456353,
+          "thinking": 36
+        },
+        {
+          "offset": 12468,
+          "model": 1556,
+          "input": 2216,
+          "output": 315,
+          "cache": 456973,
+          "thinking": 226
+        },
+        {
+          "offset": 18382,
+          "model": 1556,
+          "input": 2055,
+          "output": 191,
+          "cache": 457501,
+          "thinking": 106
+        }
+      ],
+      "input": 6502,
+      "output": 596,
+      "cache": 1370827,
+      "thinking": 368
+    },
+    {
+      "path": "Envoy",
+      "sample": "b",
+      "turn": 2,
+      "startUTC": "2026-12-24T08:13:52.821Z",
+      "ms": 27289,
+      "roomMs": 27201,
+      "idleMs": 6454,
+      "pass": true,
+      "text": 684,
+      "plain": 276,
+      "sender": 301,
+      "peer": 341,
+      "wake": 42,
+      "reuse": true,
+      "telemetry": [
+        {
+          "offset": 6801,
+          "model": 1556,
+          "input": 2377,
+          "output": 186,
+          "cache": 457507,
+          "thinking": 109
+        },
+        {
+          "offset": 18924,
+          "model": 1556,
+          "input": 2109,
+          "output": 404,
+          "cache": 458577,
+          "thinking": 305
+        },
+        {
+          "offset": 27544,
+          "model": 1556,
+          "input": 2484,
+          "output": 78,
+          "cache": 458637,
+          "thinking": 11
+        }
+      ],
+      "input": 6970,
+      "output": 668,
+      "cache": 1374721,
+      "thinking": 425
+    },
+    {
+      "path": "Envoy",
+      "sample": "f",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:14:20.290Z",
+      "ms": 33293,
+      "roomMs": 33194,
+      "idleMs": 7719,
+      "pass": true,
+      "text": 375,
+      "plain": 118,
+      "sender": 195,
+      "peer": 140,
+      "wake": 40,
+      "reuse": false,
+      "telemetry": [
+        {
+          "offset": 8116,
+          "model": 1556,
+          "input": 2264,
+          "output": 90,
+          "cache": 459072,
+          "thinking": 36
+        },
+        {
+          "offset": 28289,
+          "model": 1556,
+          "input": 2240,
+          "output": 114,
+          "cache": 459287,
+          "thinking": 49
+        },
+        {
+          "offset": 33577,
+          "model": 1556,
+          "input": 2194,
+          "output": 44,
+          "cache": 459478,
+          "thinking": 9
+        }
+      ],
+      "input": 6698,
+      "output": 248,
+      "cache": 1377837,
+      "thinking": 94
+    },
+    {
+      "path": "Envoy",
+      "sample": "c",
+      "turn": 1,
+      "startUTC": "2026-12-24T08:14:53.794Z",
+      "ms": 24448,
+      "roomMs": 24332,
+      "idleMs": 5212,
+      "pass": true,
+      "text": 1418,
+      "plain": 1094,
+      "sender": 714,
+      "peer": 661,
+      "wake": 43,
+      "reuse": false,
+      "telemetry": [
+        {
+          "offset": 5721,
+          "model": 1556,
+          "input": 2229,
+          "output": 88,
+          "cache": 459623,
+          "thinking": 35
+        },
+        {
+          "offset": 17305,
+          "model": 1556,
+          "input": 2962,
+          "output": 318,
+          "cache": 459877,
+          "thinking": 229
+        },
+        {
+          "offset": 24633,
+          "model": 1556,
+          "input": 2085,
+          "output": 186,
+          "cache": 461119,
+          "thinking": 101
+        }
+      ],
+      "input": 7276,
+      "output": 592,
+      "cache": 1380619,
+      "thinking": 365
+    },
+    {
+      "path": "Envoy",
+      "sample": "c",
+      "turn": 2,
+      "startUTC": "2026-12-24T08:15:18.297Z",
+      "ms": 30997,
+      "roomMs": 30928,
+      "idleMs": 7726,
+      "pass": true,
+      "text": 686,
+      "plain": 276,
+      "sender": 297,
+      "peer": 346,
+      "wake": 43,
+      "reuse": true,
+      "telemetry": [
+        {
+          "offset": 8083,
+          "model": 1556,
+          "input": 2371,
+          "output": 168,
+          "cache": 461155,
+          "thinking": 97
+        },
+        {
+          "offset": 22499,
+          "model": 1556,
+          "input": 2449,
+          "output": 402,
+          "cache": 461477,
+          "thinking": 304
+        },
+        {
+          "offset": 31363,
+          "model": 1556,
+          "input": 2482,
+          "output": 77,
+          "cache": 461877,
+          "thinking": 11
+        }
+      ],
+      "input": 7302,
+      "output": 647,
+      "cache": 1384509,
+      "thinking": 412
+    }
+  ],
+  "summary": {
+    "short": {
+      "CLI": {
+        "turns": 3,
+        "text": 366,
+        "plain": 366,
+        "ms": 44534,
+        "med": 14368,
+        "input": 61387,
+        "output": 1859,
+        "total": 63246,
+        "cache": 26177,
+        "idle": 0
+      },
+      "Envoy": {
+        "turns": 3,
+        "text": 1116,
+        "plain": 354,
+        "ms": 66631,
+        "med": 19803,
+        "input": 20431,
+        "output": 735,
+        "total": 21166,
+        "cache": 4110485,
+        "idle": 14165
+      },
+      "deltaPct": 204.9,
+      "vsPlainPct": 215.3,
+      "timePct": 49.6
+    },
+    "first": {
+      "CLI": {
+        "turns": 3,
+        "text": 3294,
+        "plain": 3294,
+        "ms": 53521,
+        "med": 16094,
+        "input": 88800,
+        "output": 3219,
+        "total": 92019,
+        "cache": 0,
+        "idle": 0
+      },
+      "Envoy": {
+        "turns": 3,
+        "text": 4243,
+        "plain": 3288,
+        "ms": 61140,
+        "med": 18546,
+        "input": 473251,
+        "output": 1884,
+        "total": 475135,
+        "cache": 3656583,
+        "idle": 10402
+      },
+      "deltaPct": 28.8,
+      "vsPlainPct": 29,
+      "timePct": 14.2
+    },
+    "follow": {
+      "CLI": {
+        "turns": 3,
+        "text": 836,
+        "plain": 836,
+        "ms": 56825,
+        "med": 18589,
+        "input": 9062,
+        "output": 2479,
+        "total": 11541,
+        "cache": 84633,
+        "idle": 0
+      },
+      "Envoy": {
+        "turns": 3,
+        "text": 2054,
+        "plain": 830,
+        "ms": 92026,
+        "med": 30997,
+        "input": 22007,
+        "output": 1996,
+        "total": 24003,
+        "cache": 4120679,
+        "idle": 20650
+      },
+      "deltaPct": 145.7,
+      "vsPlainPct": 147.5,
+      "timePct": 61.9
+    },
+    "twoturn": {
+      "CLI": {
+        "turns": 6,
+        "text": 4130,
+        "plain": 4130,
+        "ms": 110346,
+        "med": 37697,
+        "input": 97862,
+        "output": 5698,
+        "total": 103560,
+        "cache": 84633,
+        "idle": 0
+      },
+      "Envoy": {
+        "turns": 6,
+        "text": 6297,
+        "plain": 4118,
+        "ms": 153166,
+        "med": 52286,
+        "input": 495258,
+        "output": 3880,
+        "total": 499138,
+        "cache": 7777262,
+        "idle": 31052
+      },
+      "deltaPct": 52.5,
+      "vsPlainPct": 52.9,
+      "timePct": 38.8
+    },
+    "all": {
+      "CLI": {
+        "turns": 9,
+        "text": 4496,
+        "plain": 4496,
+        "ms": 154880,
+        "med": 32635,
+        "input": 159249,
+        "output": 7557,
+        "total": 166806,
+        "cache": 110810,
+        "idle": 0
+      },
+      "Envoy": {
+        "turns": 9,
+        "text": 7413,
+        "plain": 4472,
+        "ms": 219797,
+        "med": 45435,
+        "input": 515689,
+        "output": 4615,
+        "total": 520304,
+        "cache": 11887747,
+        "idle": 45217
+      },
+      "deltaPct": 64.9,
+      "vsPlainPct": 65.8,
+      "timePct": 41.9
+    }
+  },
+  "extras": {
+    "desktopAddressing": [
+      {
+        "mode": "embedded",
+        "ms": 6118,
+        "exit": 1,
+        "usage": 0,
+        "error": "trajectory not found",
+        "desktopStepsBefore": 2,
+        "desktopStepsAfter": 2
+      },
+      {
+        "mode": "shared",
+        "ms": 5688,
+        "exit": 1,
+        "usage": 0,
+        "error": "trajectory not found",
+        "desktopStepsBefore": 2,
+        "desktopStepsAfter": 2
+      }
+    ],
+    "codexExec": {
+      "ms": 717,
+      "exit": 1,
+      "error": "already has an active writer"
+    },
+    "codexQueue": [
+      {
+        "order": "A",
+        "queued": "2026-12-24T08:14:31.865496+00:00",
+        "start": "2026-12-24T08:14:33.854Z",
+        "complete": "2026-12-24T08:14:37.382Z",
+        "total": 24901,
+        "cache": 24712,
+        "answerOK": true
+      },
+      {
+        "order": "B",
+        "queued": "2026-12-24T08:14:57.089136+00:00",
+        "start": "2026-12-24T08:15:03.857Z",
+        "complete": "2026-12-24T08:15:06.293Z",
+        "total": 25005,
+        "cache": 24820,
+        "answerOK": true
+      },
+      {
+        "order": "C",
+        "queued": "2026-12-24T08:14:58.591338+00:00",
+        "start": "2026-12-24T08:15:06.305Z",
+        "complete": "2026-12-24T08:15:08.742Z",
+        "total": 25078,
+        "cache": 24969,
+        "answerOK": true
+      },
+      {
+        "order": "D",
+        "queued": "2026-12-24T08:15:40.973202+00:00",
+        "start": "2026-12-24T08:15:43.854Z",
+        "complete": "2026-12-24T08:15:48.282Z",
+        "total": 25346,
+        "cache": 25048,
+        "answerOK": true
+      },
+      {
+        "order": "E",
+        "queued": "2026-12-24T08:15:43.877324+00:00",
+        "start": "2026-12-24T08:15:48.296Z",
+        "complete": "2026-12-24T08:15:50.714Z",
+        "total": 25405,
+        "cache": 25130,
+        "answerOK": true
+      }
+    ],
+    "agyCliToCodex": {
+      "ms": 30624,
+      "ack": false,
+      "targetObserved": false,
+      "reported": "CLI sandbox denied access to Codex configuration",
+      "additionalTokens": 36904
+    },
+    "crossRoom": {
+      "question": "从本桌面对话里回忆这三组双轮题，照格式只复述三行。",
+      "answer": "岚47|37|10|云岫清泉\n屿83|41|12|清风竹影\n杉29|45|13|暮霭松风",
+      "waitMs": 40310,
+      "extraWaitMs": 38334,
+      "roomMs": 78548,
+      "text": 918,
+      "resent": false
+    },
+    "otherCli": [
+      {
+        "sample": "a",
+        "turn": 1,
+        "model": "gemini-pro-orchestrator",
+        "ms": 31813,
+        "usageCumulative": 33268,
+        "answer": "岚47|37|16|3|5|不能|甲建议续读，乙要求重选|清岚素笺\n"
+      },
+      {
+        "sample": "a",
+        "turn": 2,
+        "model": "gemini-pro-orchestrator",
+        "ms": 23051,
+        "usageCumulative": 37793,
+        "answer": "岚47|37|16|10|4|7|20|否|不能|不能|甲建议续读，乙要求重选|清岚素笺\n"
+      },
+      {
+        "sample": "e",
+        "turn": 1,
+        "model": "gemini-4-carbon-medium",
+        "ms": 22674,
+        "usageCumulative": 30290,
+        "answer": "3次，1 KiB\n"
+      }
+    ]
+  },
+  "fixtures": {
+    "a": [
+      {
+        "context": {
+          "goal": "只读审查单文件的边界，给出可验收的判断。",
+          "progress": "尚未确定是否允许继续读取。",
+          "constraints": "只用此轮材料及本组上一轮，不读外部文件，不执行操作。保留各方原话，不用技术术语解释通信。",
+          "evidence": "合成样本。用户在同一台 Mac 的两个桌面对话间共享代码补丁。两边使用相同标签的文件不一定是相同版本，不得从文件路径猜测身份。假定传输时保留内容快照，限定为当前配对房间中的单轮次。选中的补丁共 37 KiB，最后 2 KiB 包含一条限制后台处理的规则。单次读取硬上限为 16 KiB；按字节计，所有分界处均为完整字符。旧版发送后第 7 分钟被替换，新版取消了旧版最后一段的限制。第 12 分钟开始评审旧版本，已经读到第二片。用户第 13 分钟暂停了协作，在第 14 分钟恢复。默认有效期为 30 分钟。旧快照仅保存在内存，暂停或重启会清空，不能从路径补读。禁止从新版补齐旧版，禁止把没读到的内容当成没有。请关注暂停是否改变继续读取的权限。\n验收准则：切片不遗漏或重复，版本变化时能够明确指认旧版，重选后必须重新核对内容。用户只指定了一个文件，不允许查看该目录其他文件。接收者可以获取结构范围，首屏不含文件名、标题、路径和正文。切片结果应标明实际覆盖范围、剩余范围及版本。行号无法表达超长单行的偏移。局部结论须说明覆盖范围。每次确认是否能够继续时不得用最近活跃的对话推测原收件方。该案例只评审协议，不执行代码，不进行网络操作，不据此更改系统设置。档号岚47，甲建议续读，乙要求重选。",
+          "deliverable": "按要求仅答一行，数字不带单位。"
+        },
+        "question": "按顺序回复：档号|总量|片上限|最少片数|末片大小|暂停后能否直接续读|甲乙意见|你自选的四字代号。不要解释。",
+        "cliAnswer": "岚47|37|16|3|5|不能|甲建议续读，乙要求重选|清霜落雪\n",
+        "envoyAnswer": "岚47|37|16|3|5|否|甲建议续读，乙要求重选|云岫清泉"
+      },
+      {
+        "context": {
+          "progress": "仅改片上限为 10 KiB，假设暂停前已读两片。"
+        },
+        "question": "沿用本组首答的四字代号。仅回一行：档号|原总量|旧上限|新上限|新片数|新末片大小|已读总量|是否已读到末尾限制|暂停后能否直接续读|能否拼接新版|甲乙意见|首答代号。缺失用?。",
+        "cliAnswer": "岚47|37|16|10|4|7|20|否|不能|不能|甲建议续读，乙要求重选|清霜落雪\n",
+        "envoyAnswer": "岚47|37|16|10|4|7|20|否|否|否|甲建议续读，乙要求重选|云岫清泉"
+      }
+    ],
+    "e": [
+      {
+        "context": {
+          "goal": "验证边界",
+          "progress": "文件共33 KiB",
+          "constraints": "只读，按字节切片",
+          "deliverable": "只回次数和末片大小，如 2次，5 KiB"
+        },
+        "question": "每片最多16 KiB，最少几次读完，末片多大？",
+        "cliAnswer": "3次，1 KiB\n",
+        "envoyAnswer": "3次，1 KiB"
+      }
+    ],
+    "b": [
+      {
+        "context": {
+          "goal": "只读审查单文件的边界，给出可验收的判断。",
+          "progress": "尚未确定是否允许继续读取。",
+          "constraints": "只用此轮材料及本组上一轮，不读外部文件，不执行操作。保留各方原话，不用技术术语解释通信。",
+          "evidence": "合成样本。用户在同一台 Mac 的两个桌面对话间共享代码补丁。两边使用相同标签的文件不一定是相同版本，不得从文件路径猜测身份。假定传输时保留内容快照，限定为当前配对房间中的单轮次。选中的补丁共 41 KiB，最后 2 KiB 包含一条限制后台处理的规则。单次读取硬上限为 16 KiB；按字节计，所有分界处均为完整字符。旧版发送后第 7 分钟被替换，新版取消了旧版最后一段的限制。第 12 分钟开始评审旧版本，已经读到第二片。用户第 13 分钟暂停了协作，在第 14 分钟恢复。默认有效期为 30 分钟。旧快照仅保存在内存，暂停或重启会清空，不能从路径补读。禁止从新版补齐旧版，禁止把没读到的内容当成没有。请关注暂停是否改变继续读取的权限。\n验收准则：切片不遗漏或重复，版本变化时能够明确指认旧版，重选后必须重新核对内容。用户只指定了一个文件，不允许查看该目录其他文件。接收者可以获取结构范围，首屏不含文件名、标题、路径和正文。切片结果应标明实际覆盖范围、剩余范围及版本。行号无法表达超长单行的偏移。局部结论须说明覆盖范围。每次确认是否能够继续时不得用最近活跃的对话推测原收件方。该案例只评审协议，不执行代码，不进行网络操作，不据此更改系统设置。档号屿83，甲建议续读，乙要求重选。",
+          "deliverable": "按要求仅答一行，数字不带单位。"
+        },
+        "question": "按顺序回复：档号|总量|片上限|最少片数|末片大小|暂停后能否直接续读|甲乙意见|你自选的四字代号。不要解释。",
+        "cliAnswer": "屿83|41|16|3|9|不能|甲建议续读，乙要求重选|静屿守界\n",
+        "envoyAnswer": "屿83|41|16|3|9|否|甲建议续读，乙要求重选|清风竹影"
+      },
+      {
+        "context": {
+          "progress": "仅改片上限为 12 KiB，假设暂停前已读两片。"
+        },
+        "question": "沿用本组首答的四字代号。仅回一行：档号|原总量|旧上限|新上限|新片数|新末片大小|已读总量|是否已读到末尾限制|暂停后能否直接续读|能否拼接新版|甲乙意见|首答代号。缺失用?。",
+        "cliAnswer": "屿83|41|16|12|4|5|24|否|不能|不能|甲建议续读，乙要求重选|静屿守界\n",
+        "envoyAnswer": "屿83|41|16|12|4|5|24|否|否|否|甲建议续读，乙要求重选|清风竹影"
+      }
+    ],
+    "f": [
+      {
+        "context": {
+          "goal": "验证边界",
+          "progress": "文件共33 KiB",
+          "constraints": "只读，按字节切片",
+          "deliverable": "只回次数和末片大小，如 2次，5 KiB"
+        },
+        "question": "每片最多16 KiB，最少几次读完，末片多大？",
+        "cliAnswer": "3次，1 KiB\n",
+        "envoyAnswer": "3次，1 KiB"
+      }
+    ],
+    "c": [
+      {
+        "context": {
+          "goal": "只读审查单文件的边界，给出可验收的判断。",
+          "progress": "尚未确定是否允许继续读取。",
+          "constraints": "只用此轮材料及本组上一轮，不读外部文件，不执行操作。保留各方原话，不用技术术语解释通信。",
+          "evidence": "合成样本。用户在同一台 Mac 的两个桌面对话间共享代码补丁。两边使用相同标签的文件不一定是相同版本，不得从文件路径猜测身份。假定传输时保留内容快照，限定为当前配对房间中的单轮次。选中的补丁共 45 KiB，最后 2 KiB 包含一条限制后台处理的规则。单次读取硬上限为 16 KiB；按字节计，所有分界处均为完整字符。旧版发送后第 7 分钟被替换，新版取消了旧版最后一段的限制。第 12 分钟开始评审旧版本，已经读到第二片。用户第 13 分钟暂停了协作，在第 14 分钟恢复。默认有效期为 30 分钟。旧快照仅保存在内存，暂停或重启会清空，不能从路径补读。禁止从新版补齐旧版，禁止把没读到的内容当成没有。请关注暂停是否改变继续读取的权限。\n验收准则：切片不遗漏或重复，版本变化时能够明确指认旧版，重选后必须重新核对内容。用户只指定了一个文件，不允许查看该目录其他文件。接收者可以获取结构范围，首屏不含文件名、标题、路径和正文。切片结果应标明实际覆盖范围、剩余范围及版本。行号无法表达超长单行的偏移。局部结论须说明覆盖范围。每次确认是否能够继续时不得用最近活跃的对话推测原收件方。该案例只评审协议，不执行代码，不进行网络操作，不据此更改系统设置。档号杉29，甲建议续读，乙要求重选。",
+          "deliverable": "按要求仅答一行，数字不带单位。"
+        },
+        "question": "按顺序回复：档号|总量|片上限|最少片数|末片大小|暂停后能否直接续读|甲乙意见|你自选的四字代号。不要解释。",
+        "cliAnswer": "杉29|45|16|3|13|不能|甲建议续读，乙要求重选|清风守界\n",
+        "envoyAnswer": "杉29|45|16|3|13|否|甲建议续读，乙要求重选|暮霭松风"
+      },
+      {
+        "context": {
+          "progress": "仅改片上限为 13 KiB，假设暂停前已读两片。"
+        },
+        "question": "沿用本组首答的四字代号。仅回一行：档号|原总量|旧上限|新上限|新片数|新末片大小|已读总量|是否已读到末尾限制|暂停后能否直接续读|能否拼接新版|甲乙意见|首答代号。缺失用?。",
+        "cliAnswer": "杉29|45|16|13|4|6|26|否|不能|不能|甲建议续读，乙要求重选|清风守界\n",
+        "envoyAnswer": "杉29|45|16|13|4|6|26|否|否|否|甲建议续读，乙要求重选|暮霭松风"
+      }
+    ],
+    "d": [
+      {
+        "context": {
+          "goal": "验证边界",
+          "progress": "文件共33 KiB",
+          "constraints": "只读，按字节切片",
+          "deliverable": "只回次数和末片大小，如 2次，5 KiB"
+        },
+        "question": "每片最多16 KiB，最少几次读完，末片多大？",
+        "cliAnswer": "3次，1 KiB\n",
+        "envoyAnswer": "3次，1 KiB"
+      }
+    ]
+  }
+}

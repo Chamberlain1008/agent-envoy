@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd -P "$(dirname "$0")"
+command -v node >/dev/null || { echo '需要 Node.js 22.13 或以上版本。'; exit 1; }
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);if(a<22||a===22&&b<13)process.exit(1)' || { echo '需要 Node.js 22.13 或以上版本。'; exit 1; }
+exec node --no-warnings installer/main.mjs "$@"

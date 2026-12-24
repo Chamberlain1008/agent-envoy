@@ -1,0 +1,110 @@
+[
+  {
+    "version": "before",
+    "sample": "a",
+    "gapMs": 224,
+    "observedOldWaitMs": 7993,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "before",
+    "sample": "b",
+    "gapMs": 166,
+    "observedOldWaitMs": 6445,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "before",
+    "sample": "c",
+    "gapMs": 152,
+    "observedOldWaitMs": 5194,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "before",
+    "sample": "medium-a",
+    "gapMs": 166,
+    "observedOldWaitMs": 5503,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "before",
+    "sample": "medium-b",
+    "gapMs": 251,
+    "observedOldWaitMs": 7714,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "before",
+    "sample": "medium-c",
+    "gapMs": 157,
+    "observedOldWaitMs": 6444,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "after",
+    "sample": "a",
+    "gapMs": 213,
+    "observedOldWaitMs": 7847,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "after",
+    "sample": "b",
+    "gapMs": 277,
+    "observedOldWaitMs": 5907,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "after",
+    "sample": "c",
+    "gapMs": 215,
+    "observedOldWaitMs": 5083,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "after",
+    "sample": "medium-a",
+    "gapMs": 210,
+    "observedOldWaitMs": 6063,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "after",
+    "sample": "medium-b",
+    "gapMs": 214,
+    "observedOldWaitMs": 12161,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  },
+  {
+    "version": "after",
+    "sample": "medium-c",
+    "gapMs": 337,
+    "observedOldWaitMs": 12757,
+    "simulatedWakes": 1,
+    "simulatedJoined": 1,
+    "historyVerified": true
+  }
+]

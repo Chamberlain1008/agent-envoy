@@ -1,0 +1,16 @@
+group,source,round,auto,result,answered,idle_ms,room_ms,turn_gap_ms,tool_ms,sender,manual,peer,notice,file,total,answer,evidence_skipped,prior_answer_skipped,old_split,old_combined
+base,pre,1,true,PEER_TURN_ARRIVED,true,0,30096,,30171,1205,1350,944,91,0,2240,144,0,0,,
+base,pre,3,false,manual,false,0,,4545,64,246,,,,,246,,,,,
+review,v1,1,true,DONE,true,0,84784,,84873,1979,,1621,95,5256,8951,1070,0,0,,
+a,v1,1,true,PEER_TURN_ARRIVED,true,0,18503,,18588,834,1346,927,72,0,1833,142,0,0,,
+a,v1,3,false,wake_timeout,false,12008,,125,12136,284,,,,,284,,,,,
+b,final,1,true,PEER_TURN_ARRIVED,true,0,14197,,14298,839,1348,939,75,0,1853,143,0,0,2230,1886
+b,final,3,true,DONE,true,9034,45740,200,46075,406,482,669,74,0,1149,151,1477,2,1592,1153
+c,final,1,true,PEER_TURN_ARRIVED,true,7726,20209,,20286,844,1346,939,75,0,1858,142,0,0,2231,1885
+c,final,3,true,DONE,true,11503,24522,158,24689,405,480,669,74,0,1148,150,1477,2,1595,1152
+d,final,1,true,PEER_TURN_ARRIVED,true,6471,20658,,20757,845,1346,944,76,0,1865,142,0,0,2238,1892
+d,final,3,true,DONE,true,10237,22945,92,23036,407,480,674,75,0,1156,150,1477,2,1603,1160
+e,final,1,true,PEER_TURN_ARRIVED,true,0,15460,,15547,963,1606,1065,74,0,2102,289,0,0,,
+e,final,3,true,DONE,true,0,17391,88828,17517,510,702,1411,73,0,1994,279,0,0,,
+f,final,1,true,DONE,true,6456,28361,,28452,301,286,379,91,0,771,60,0,0,,
+g,final,1,true,DONE,true,1432,16444,,16531,1386,2300,1453,87,0,2926,65,0,0,,

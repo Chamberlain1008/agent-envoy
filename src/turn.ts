@@ -10,11 +10,14 @@ export function isParticipant(state: RoomReadResult, id?: string) {
 
 // Check both replayed history and proposed sends, including decisions during a pause.
 export function canJoin(state: RoomReadResult, id: string) {
+  const binding = state.localBinding;
+  if (state.transport === "local" && binding && binding.expectedPeer !== "peer"
+    && id !== binding.opener && id !== binding.expectedPeer) return false;
   if (isParticipant(state, id)) return true;
   if (state.participants.length === 2) return false;
   const next = state.nextTurn;
-  return state.transport !== "github" || !next || ["peer", "human", "done"].includes(next)
-    || sameIdentity("github", next, id);
+  return state.transport === "feishu" || !next || ["peer", "human", "done"].includes(next)
+    || sameIdentity(state.transport, next, id);
 }
 
 function outOfTurn(state: RoomReadResult, author: string) {

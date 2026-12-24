@@ -1,0 +1,1 @@
+{"name":"envoy-local-install","private":true,"version":"0.1.0","type":"module","dependencies":{"smol-toml":"1.5.2"}}

@@ -1,0 +1,107 @@
+import {loadFile,fileWire} from './files.mjs';
+import {loadImage} from './image-source.mjs';
+import {imageWire} from './images.mjs';
+import {createHash} from 'node:crypto';
+import {WIRE} from './limits.mjs';
+import {generation,committed} from './deployment.mjs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { request } from 'node:http';
+import {projectWrite,readVisible} from './lean.mjs';
+import { handoff } from './handoff.mjs';
+import {consultAndWait} from './quick.mjs';
+import { uuid } from './catalog.mjs';
+export const base=join(homedir(),'.local','state','envoy-pair');
+export const socketPath=join(base,generation?'bridge-'+generation+'.sock':'bridge.sock');
+export function caller(role,meta={},env=process.env){
+  if(!meta||typeof meta!=='object'||Array.isArray(meta))return;
+  if(role==='agy'){
+    const id=meta['antigravity.google/root_conversation_id'];
+    return typeof id==='string'&&uuid.test(id)?id:undefined;
+  }
+  if(role!=='codex')return;
+  const ids=[meta.threadId,meta['openai.com/threadId'],meta['openai.com/thread_id'],meta['codex/threadId'],meta['codex/thread_id'],meta['codexThreadId'],env.CODEX_THREAD_ID].filter(id=>id!==undefined);
+  if(ids.some(id=>typeof id!=='string'||!uuid.test(id)))return;
+  return new Set(ids).size===1?ids[0]:undefined;
+}
+// The installer only needs the panel's aggregate health, never a chat identity.
+export function panelHealth(path=socketPath){
+  return rpc('diagnostic',undefined,{op:'health'},path);
+}
+export async function call(role,id,args,path=socketPath){
+  if(typeof id!=='string'||!uuid.test(id))return {status:'NO_THREAD_ID',role,isError:true};
+  // Internal callers historically receive the complete room when they omit
+  // detail. Only the CLI and MCP choose lean as their presentation default.
+  if(args.resume_round!==undefined&&args.op!=='read')return {isError:true,status:'BAD_CONTEXT_OPTIONS'};
+  if(args.detail===undefined&&args.prior_context===undefined&&args.prior_reply===undefined&&args.resume_round===undefined)args={...args,detail:args.known_context===undefined?'full':'compact'};
+  if((args.prior_context!==undefined||args.prior_reply!==undefined)&&args.op!=='read')return {isError:true,status:'BAD_CONTEXT_OPTIONS'};
+  if(args.file_data!==undefined||args.file_kind!==undefined)return {isError:true,status:'INVALID_FILE'};
+  if(args.upload!==undefined)return {isError:true,status:'INVALID_IMAGE'};
+  const plain=payload=>rpc(role,id,payload,path);
+  let exchange=plain;
+  if(args.file!==undefined){
+    if(args.image!==undefined||args.notify_codex!==undefined||!['handoff','open','send'].includes(args.op)||
+       typeof args.content!=='string'||!args.content.trim())return {isError:true,status:'BAD_FILE_REQUEST'};
+    const info=await plain({op:'doctor'});
+    if(info.status!=='READY')return {isError:true,status:info.status};
+    if(!info.files||!info.scope)return {isError:true,status:'RELOAD_REQUIRED'};
+    if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};
+    const {file,...rest}=args;
+    let data;
+    try{data=await loadFile(base,file)}catch(e){
+      return {isError:true,status:['FILE_BLOCKED','FILE_CHANGED','FILE_SIZE','INVALID_FILE_NAME','PRIVATE_DIRECTORY_REQUIRED'].includes(e.message)?e.message:'INVALID_FILE',
+        instruction:'Nothing sent. Check approved UTF-8 text, private staging, size and sensitive data.'};
+    }
+    const {tag,...upload}=data;
+    args={...rest,content:rest.content+'\n[Envoy file '+tag+' · use verified attachments only]'};
+    exchange=payload=>{
+      if(payload.scope!==undefined&&payload.scope!==info.scope)return {isError:true,status:'SESSION_CHANGED'};
+      return plain({...payload,scope:info.scope,...(['open','send'].includes(payload.op)?upload:{})});
+    };
+  }
+  if(args.image!==undefined){
+    if(!['handoff','send','open'].includes(args.op)||typeof args.content!=='string'||!args.content.trim())
+      return {isError:true,status:'BAD_IMAGE_REQUEST'};
+    const info=await plain({op:'doctor'});
+    if(info.status!=='READY')return {isError:true,status:info.status};
+    if(!info.images||!info.scope)return {isError:true,status:'RELOAD_REQUIRED'};
+    if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};
+    let upload;
+    try{upload=await loadImage(base,args.image)}
+    catch(e){return {isError:true,status:['IMAGE_TOO_LARGE','IMAGE_DIMENSIONS','INVALID_IMAGE_NAME','PRIVATE_DIRECTORY_REQUIRED'].includes(e.message)?e.message:'INVALID_IMAGE',
+      instruction:'Check the approved outbox file, type and size. No message was sent.'}}
+    const tag=createHash('sha256').update(upload).digest('hex').slice(0,16);
+    const {image,...rest}=args;
+    args={...rest,content:args.content+'\n[Envoy image '+tag+' · use verified attachments only]'};
+    exchange=payload=>{
+      if(!['send','open'].includes(payload.op))return plain(payload);
+      if(payload.scope!==undefined&&payload.scope!==info.scope)return {isError:true,status:'SESSION_CHANGED'};
+      return plain({...payload,scope:info.scope,upload});
+    };
+  }
+  if(args.op==='handoff'||(args.op==='open'&&args.context!==undefined))return projectWrite(await handoff(args,exchange),args);
+  if(args.op==='consult'&&args.wait_reply_sec!==undefined)return consultAndWait(args,exchange);
+  if(['read','wait'].includes(args.op)||args.op==='tasks'&&args.action==='claim')return readVisible(args,exchange);
+  const result=await exchange(args);
+  // These are bridge-internal compare-and-set values. Expose only the short
+  // pairing code and whether the feature is usable, never an opaque gate.
+  if(args.op==='doctor'&&result){
+    if(result.reviewGate)result.can_notify_codex=true;
+    delete result.reviewGate;delete result.scope;
+  }
+  return args.op==='send'?projectWrite(result,args):result;
+}
+function rpc(role,id,args,path){
+  if(!committed())return Promise.resolve({status:'INSTALL_INCOMPLETE',isError:true});
+  const image=args.upload!==undefined,file=args.file_data!==undefined;
+  const body=JSON.stringify({...args,role,id,generation});
+  if(Buffer.byteLength(body)>(file?fileWire:image?imageWire:WIRE))return Promise.resolve({status:'TOO_LARGE',isError:true});
+  return new Promise((resolve,reject)=>{
+    const req=request({socketPath:path,path:file?'/file':image?'/image':'/call',method:'POST',timeout:96000},res=>{
+      let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);
+      res.on('end',()=>{try{resolve(JSON.parse(body))}catch{reject(Error('INVALID_RESPONSE'))}});
+    });
+    req.on('timeout',()=>req.destroy());req.on('error',()=>reject(Error('PANEL_OFFLINE')));
+    req.end(body);
+  });
+}

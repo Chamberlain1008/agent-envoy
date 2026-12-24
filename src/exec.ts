@@ -88,3 +88,57 @@ export function ghCliCandidates(): string[] {
     join(home, ".local", "bin", "gh"),
   ];
 }
+
+// A wait deadline is shared by all subprocesses of one poll, including probes.
+export class ReadDeadlineExceeded extends Error {}
+
+function bounded(run: CommandRunner, deadline?: number): CommandRunner {
+  if (deadline === undefined) return run;
+  return async (path, args, options = {}) => {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new ReadDeadlineExceeded("Wait deadline reached");
+    const result = await run(path, args, {
+      ...options, timeoutMs: Math.min(left, options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    if (result.exitCode !== 0 && Date.now() >= deadline) {
+      throw new ReadDeadlineExceeded("Wait deadline reached");
+    }
+    return result;
+  };
+}
+
+/** Cache successful executable discovery only. Never replay a possible write. */
+export class TransportCli {
+  private cachedBinary: string | null = null;
+  constructor(
+    private readonly name: string,
+    private readonly candidates: () => string[],
+    private readonly execute: CommandRunner,
+    private readonly override?: string,
+  ) {}
+
+  async binary(deadline?: number): Promise<string | null> {
+    if (this.cachedBinary) return this.cachedBinary;
+    const path = await resolveBinary(this.override || this.name,
+      this.override ? [] : this.candidates(), bounded(this.execute, deadline));
+    if (path) this.cachedBinary = path;
+    return path;
+  }
+
+  readonly run: CommandRunner = async (path, args, options) => {
+    const result = await this.execute(path, args, options);
+    if (result.exitCode === 127 && this.cachedBinary === path) this.cachedBinary = null;
+    return result;
+  };
+
+  // Only used in transport.read, never halfway through a send/open.
+  reader(deadline?: number): CommandRunner {
+    const run = bounded(this.run, deadline);
+    return async (path, args, options) => {
+      const result = await run(this.cachedBinary ?? path, args, options);
+      if (result.exitCode !== 127) return result;
+      const fresh = await this.binary(deadline);
+      return fresh ? run(fresh, args, options) : result;
+    };
+  }
+}

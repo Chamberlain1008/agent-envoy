@@ -1,4 +1,4 @@
-import { ghCliCandidates, resolveBinary, runCommand } from "../exec.js";
+import { ghCliCandidates, TransportCli, runCommand } from "../exec.js";
 import { formatRoomUri, sameIdentity } from "../protocol.js";
 import type {
   CommandRunner,
@@ -7,6 +7,7 @@ import type {
   OpenTransportInput,
   OpenTransportResult,
   RawRoomMessage,
+  ReadTransportOptions,
   ReadTransportResult,
   RoomUriParts,
   SendTransportInput,
@@ -34,23 +35,15 @@ interface GhIssueView {
 export class GitHubTransport implements EnvoyTransport {
   readonly name = "github" as const;
   private readonly runner: CommandRunner;
-  private readonly binOverride?: string;
+  private readonly cli: TransportCli;
 
   constructor(options: { runner?: CommandRunner; binary?: string } = {}) {
-    this.runner = options.runner ?? runCommand;
-    this.binOverride = options.binary;
-  }
-
-  private async getBinary(): Promise<string | null> {
-    if (this.binOverride) {
-      const probe = await this.runner(this.binOverride, ["--version"], { timeoutMs: 5_000 });
-      return probe.exitCode === 127 ? null : this.binOverride;
-    }
-    return resolveBinary("gh", ghCliCandidates(), this.runner);
+    this.cli = new TransportCli("gh", ghCliCandidates, options.runner ?? runCommand, options.binary);
+    this.runner = this.cli.run;
   }
 
   async doctor(): Promise<DoctorResult> {
-    const cliPath = await this.getBinary();
+    const cliPath = await this.cli.binary();
     const installSteps = [
       "macOS: brew install gh",
       "Other OS: https://cli.github.com/",
@@ -102,8 +95,8 @@ export class GitHubTransport implements EnvoyTransport {
     };
   }
 
-  private async getSelfLogin(cliPath: string): Promise<string | undefined> {
-    const res = await this.runner(cliPath, ["api", "user", "--jq", ".login"], {
+  private async getSelfLogin(cliPath: string, run = this.runner): Promise<string | undefined> {
+    const res = await run(cliPath, ["api", "user", "--jq", ".login"], {
       timeoutMs: 10_000,
     });
     if (res.exitCode !== 0) return undefined;
@@ -125,8 +118,8 @@ export class GitHubTransport implements EnvoyTransport {
     throw new Error("PRIVATE_REPO_REQUIRED: public or unverified repository. No write attempted.");
   }
 
-  private async comments(cli: string, repo: string, number: number) {
-    const res = await this.runner(cli, [
+  private async comments(cli: string, repo: string, number: number, run = this.runner) {
+    const res = await run(cli, [
       "api", "repos/" + repo + "/issues/" + number + "/comments?per_page=100",
       "--paginate", "--slurp",
     ], { timeoutMs: 20_000 });
@@ -143,7 +136,7 @@ export class GitHubTransport implements EnvoyTransport {
   }
 
   async open(input: OpenTransportInput): Promise<OpenTransportResult> {
-    const cliPath = await this.getBinary();
+    const cliPath = await this.cli.binary();
     if (!cliPath) {
       throw new Error(
         "SETUP_REQUIRED: gh CLI is not installed. Run envoy_doctor first and ask your user for consent before installing.",
@@ -195,7 +188,7 @@ export class GitHubTransport implements EnvoyTransport {
     if (input.room.transport !== "github") {
       throw new Error("GitHubTransport received non-github room URI.");
     }
-    const cliPath = await this.getBinary();
+    const cliPath = await this.cli.binary();
     if (!cliPath) {
       throw new Error(
         "SETUP_REQUIRED: gh CLI is not installed. Run envoy_doctor first and ask your user for consent before installing.",
@@ -223,19 +216,20 @@ export class GitHubTransport implements EnvoyTransport {
     throw new Error("Comment unconfirmed. Re-read the issue before retrying.");
   }
 
-  async read(room: RoomUriParts): Promise<ReadTransportResult> {
+  async read(room: RoomUriParts, options: ReadTransportOptions = {}): Promise<ReadTransportResult> {
     if (room.transport !== "github") {
       throw new Error("GitHubTransport received non-github room URI.");
     }
-    const cliPath = await this.getBinary();
+    const run = this.cli.reader(options.deadline);
+    const cliPath = await this.cli.binary(options.deadline);
     if (!cliPath) {
       throw new Error(
         "SETUP_REQUIRED: gh CLI is not installed. Run envoy_doctor first and ask your user for consent before installing.",
       );
     }
     const fullRepo = `${room.owner}/${room.repo}`;
-    const selfIdentity = await this.getSelfLogin(cliPath);
-    const res = await this.runner(
+    const selfIdentity = await this.getSelfLogin(cliPath, run);
+    const res = await run(
       cliPath,
       [
         "issue",
@@ -255,7 +249,7 @@ export class GitHubTransport implements EnvoyTransport {
     }
 
     const issue = JSON.parse(res.stdout) as GhIssueView;
-    issue.comments = await this.comments(cliPath, fullRepo, room.issueNumber);
+    issue.comments = await this.comments(cliPath, fullRepo, room.issueNumber, run);
     const messages: RawRoomMessage[] = [
       {
         id: `issue-${issue.number ?? room.issueNumber}`,

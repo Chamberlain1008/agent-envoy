@@ -1,0 +1,280 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID as uuid} from 'node:crypto';
+import {once} from 'node:events';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {Desk} from './desk.mjs';
+import {servers} from './panel.mjs';
+import {call} from './client.mjs';
+
+async function setup(t){
+  const dir=mkdtempSync(join(tmpdir(),'envoy-pan-'));
+  const cards=()=>Array.from({length:6},(_,i)=>({title:'example '+i,id:uuid(),busy:false}));
+  const codex=cards(),agy=cards();
+  const posts=[];
+  const fake=async(...args)=>{posts.push(args);return true};
+  const d=new Desk(dir,()=>({codex,agy}),fake,fake,fake,undefined,fake);
+  const {web,rpc}=servers(d,0),path=join(dir,'panel.sock');
+  web.listen(0,'127.0.0.1');await once(web,'listening');
+  rpc.listen(path);await once(rpc,'listening');
+  t.after(()=>{
+    web.closeAllConnections();web.close();rpc.close();
+    for(const p of d.pairs.values()){clearTimeout(p.timer);clearTimeout(p.reverse.pending?.timer);p.internal.clear()}
+    rmSync(dir,{recursive:true,force:true});
+  });
+  const origin='http://127.0.0.1:'+web.address().port;
+  const page=await (await fetch(origin)).text();
+  const headers={'x-envoy-panel':page.match(/name="session" content="([a-f0-9]+)"/)[1],'Content-Type':'application/json',Origin:origin};
+  const post=(args,options={})=>fetch(origin+'/pair',{headers:{...headers,...options},method:'POST',
+    body:JSON.stringify({revision:d.revision,...args})});
+  const get=(tag,signal)=>fetch(origin+'/status',{headers:tag?{...headers,'If-None-Match':tag}:headers,signal});
+  const make=i=>({action:'create',codex:codex[i].id,agy:agy[i].id,name:'组合 '+i,start:true});
+  const c=(i,args)=>call('codex',codex[i].id,args,path),g=(i,args)=>call('agy',agy[i].id,args,path);
+  return {d,c,g,post,get,make,origin,headers,codex,agy,posts};
+}
+test('status wait is event-driven, closes on disconnect, atomic snapshots, stale second tab blocked',async t=>{
+  const {d,post,get,make,origin,headers}=await setup(t);
+  const response=await get(),initial=await response.json(),tag=response.headers.get('etag');
+  assert.equal(initial.groups.length,0);
+  for(const asset of ['app.js','ui.mjs','view.mjs','style.css']){
+    const res=await fetch(origin+'/'+asset);
+    assert.equal(res.status,200);assert.match(res.headers.get('content-type'),asset.endsWith('.css')?/css/:/javascript/);
+    assert.ok((await res.text()).length>500);
+  }
+  assert.equal((await fetch(origin+'/status')).status,403);
+  assert.equal((await post(make(0),{Origin:'https://foreign.invalid'})).status,403);
+  assert.equal((await fetch(origin+'/list',{headers: {...headers,'X-Envoy-Panel':'bad'}})).status,403);
+  const next=get(tag,AbortSignal.timeout(3000));
+  const created=await (await post(make(0))).json(),other=await next;
+  assert.notEqual(other.headers.get('etag'),tag);
+  const refresh=await other.json();
+  assert.equal(refresh.groups[0].active,true);assert.equal(refresh.revision,created.revision);
+  const stale=await post({...make(1),revision:initial.revision});
+  assert.equal(stale.status,409);assert.equal((await stale.json()).status,'STALE_PANEL');
+  assert.equal((await post({...make(1),codex:make(0).codex})).status,409);
+  assert.equal((await post({action:'open',content:'no web messages'})).status,409);
+  assert.equal(d.listeners.size,0);
+  const ctrl=new AbortController(),idle=get(other.headers.get('etag'),ctrl.signal);
+  for(let i=0;i<120&&d.listeners.size===0;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(d.listeners.size,1);
+  ctrl.abort();await assert.rejects(idle,/abort/i);
+  for(let i=0;i<120&&d.listeners.size;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(d.listeners.size,0);
+});
+test('two paired clients: compact default requested, audit view intact, isolated and redacted metadata',async t=>{
+  const {post,get,make,c,g,codex,agy,posts,d}=await setup(t);
+  for(const i of [0,1])assert.equal((await post({...make(i),helpers:{agy:[agy[i+2].id],codex:[codex[i+2].id]}})).status,200);
+  assert.equal((await c(2,{op:'doctor'})).status,'HELPER');
+  assert.equal((await c(3,{op:'open',content:'no',topic:'bad'})).status,'NOT_MAIN');
+  const req={op:'handoff',content:'isolated question',topic:'sample',context:{goal:'review',constraints:'read only',progress:'v1',deliverable:'risks',evidence:'private example'}};
+  const pair=await Promise.all([c(0,req),c(1,req)]);
+  assert.equal(pair[0].wake,'notified');assert.equal(pair[1].wake,'notified');
+  const room_uri=pair[0].roomUri;
+  assert.ok((await g(1,{op:'read',room_uri})).isError);
+  const a=await g(0,{op:'read',room_uri,detail:'compact'});
+  assert.equal(a.handoff.fields.evidence,'private example');assert.equal(a.messages.length,0);
+  assert.equal((await g(0,{op:'read',room_uri,detail:'full'})).messages.length,1);
+  const watch=c(0,{op:'wait',room_uri,detail:'compact',after_round:1,timeout_sec:5});
+  await g(0,{op:'send',room_uri,expected_round:1,mode:'done',next_turn:'done',content:'a reply'});
+  const r=await watch;
+  assert.equal(r.status,'DONE');assert.equal(r.room.detail,'compact');assert.equal(r.room.messages.at(-1).body,'a reply');
+  const {ticket}=await c(1,{op:'consult',target:codex[3].id,content:'no transport echo'});
+  assert.equal((await c(2,{op:'note',ticket})).status,'INVALID_TICKET');
+  assert.equal((await c(3,{op:'note',ticket})).untrustedQuestion,'no transport echo');
+  assert.equal((await c(3,{op:'note',ticket,content:'reply once'})).status,'INTERNAL_ONLY');
+  const web=await (await get()).text();
+  for(const word of [ticket,room_uri,'no transport echo','private example','isolated question','reply once','a reply',d.registry.groups[0].key])
+    assert.ok(!web.includes(word));
+  assert.equal(posts.length,3);assert.equal(posts[2][0],codex[3].id);
+  assert.deepEqual((await c(0,{op:'health'})).hosts.sort(),['agy','codex']);
+  assert.ok(!JSON.stringify(posts).includes('private example'));
+});
+
+test('idle conditional heartbeat has no payload, silent changes cannot return stale data',async t=>{
+  const {d,get,post,make}=await setup(t);
+  const {panelStatus}=await import('./panel.mjs');
+  const response=await get(),tag=response.headers.get('etag');
+  await response.text();
+  const idle=()=>new Promise(resolve=>{
+    const res={setHeader(){},writeHead(n){this.status=n},once(){},off(){},end(body){resolve([this.status,body])}};
+    panelStatus({headers:{'if-none-match':tag}},res,d,3);
+  });
+  assert.deepEqual(await idle(),[304,undefined]);
+  await (await post(make(0))).text();
+  const [code,body]=await idle();
+  assert.equal(code,200);assert.equal(JSON.parse(body).groups.length,1);
+  assert.equal(d.listeners.size,0);
+});
+
+test('panel switches only its selected group, reports progress and never exposes request data',async t=>{
+  const {d,post,get,make,c,g,posts}=await setup(t);
+  for(const i of [0,1])await post(make(i));
+  const [{id,pairCode}]=d.status().groups,rev=d.revision;
+  const toggle={action:'reverse',id,enabled:true};
+  assert.equal((await post(toggle,{Origin:'https://foreign.invalid'})).status,403);
+  assert.equal((await post(toggle)).status,200);
+  assert.equal((await post({...toggle,revision:rev})).status,409);
+  const state=await get(),tag=state.headers.get('etag');
+  assert.deepEqual((await state.json()).groups.map(x=>x.reverse.enabled),[true,false]);
+  const open=await g(0,{op:'handoff',notify_codex:true,pair_code:pairCode,topic:'private',content:'scoped subject',
+    context:{goal:'goal',progress:'progress',constraints:'limits',deliverable:'result'}});
+  const ticket=posts[0][1];
+  const receipt=await c(0,{op:'review',ticket});
+  const display=await (await get(tag)).text();
+  for(const item of [ticket,receipt.lease,open.roomUri,'scoped subject','private',d.pairs.get(id).reverse.gate])
+    assert.ok(!display.includes(item));
+  assert.ok(JSON.parse(display).groups[0].reverse.pending.claimedAt);
+  assert.equal((await post({...toggle,enabled:false})).status,200);
+  assert.equal((await c(0,{op:'review',ticket,lease:receipt.lease,content:'late'})).status,'INVALID_TICKET');
+  assert.equal((await post({action:'pause',id})).status,200);
+  assert.equal((await post(toggle)).status,409);
+});
+
+test('one-call internal helper uses a scoped short ID, receives only own answer and blocks ambiguous codes',async t=>{
+  const {d,post,make,c,g,posts,codex,agy}=await setup(t);
+  const saved=await (await post({...make(0),helpers:{codex:[codex[2].id],agy:[agy[2].id]}})).json();
+  const group=saved.groups[0],p=d.pairs.get(group.id);
+  for(const [call,cards] of [[c,codex],[g,agy]]){
+    const ask={op:'consult',helper_code:cards[2].id.slice(-8),content:'ask once',wait_reply_sec:5,pair_code:group.pairCode};
+    assert.equal((await call(0,{...ask,pair_code:undefined})).status,'INVALID_COLLEAGUE');
+    assert.equal((await call(0,{...ask,target:cards[2].id})).status,'INVALID_COLLEAGUE');
+    assert.equal((await call(0,{...ask,wait_reply_sec:500})).status,'BAD_WAIT');
+    assert.equal((await call(0,{...ask,helper_code:cards[3].id.slice(-8)})).status,'INVALID_COLLEAGUE');
+    let posted;
+    const notified=new Promise(r=>posted=r);
+    const signal=()=>{posted();return true};
+    p.notify=signal;p.internal.queue=signal;
+    const recv=call(0,ask);
+    assert.equal(await Promise.race([notified,recv]),undefined);
+    const [contact]=await call(0,{op:'contacts'});
+    const [{ticket}]=contact.pending;
+    assert.equal((await call(2,{op:'note',ticket})).untrustedQuestion,ask.content);
+    assert.equal((await call(2,{op:'note',ticket,content:'internal reply'})).status,'INTERNAL_ONLY');
+    const got=await recv;
+    assert.equal(got.status,'REPLIED');assert.equal(got.untrustedReply,'internal reply');
+    assert.ok(!JSON.stringify(got).includes(ticket));
+    assert.equal((await call(0,{op:'contacts'}))[0].pending,undefined);
+  }
+  assert.equal(posts.length,0);
+  const both=[codex[2].id,codex[1].id.slice(0,-8)+codex[2].id.slice(-8)];
+  p.helpers.codex=both;
+  assert.equal((await c(0,{op:'consult',helper_code:both[0].slice(-8),content:'ambiguous',pair_code:group.pairCode})).status,'INVALID_COLLEAGUE');
+});
+
+test('late replies over RPC: timeout, exact per-group recovery, no new notifications, restart and read invalidation',async t=>{
+  const {d,c,g,post,get,make,posts,codex}=await setup(t);
+  for(const i of [0,1])await post({...make(i),helpers:{codex:[codex[i+2].id],agy:[]}});
+  const {id,pairCode:pair_code}=d.status().groups[0];
+  const p=d.pairs.get(id);
+  const base={op:'handoff',pair_code,topic:'hidden subject',max_rounds:2,wait_reply_sec:5,
+    context:{goal:'hidden purpose',progress:'first',constraints:'only read',deliverable:'advice'}};
+  const one=await c(0,{...base,content:'first private question'});
+  assert.equal(one.reply_status,'WAITING');assert.ok(one.receipt_id);
+  // Simulate a second elapsed wait to exercise reverse ordering without another timer.
+  const slow=p.engine.wait;
+  p.engine.wait=async a=>({status:'WAITING_FOR_PEER',waitedForRoundAfter:a.afterRound,room:await p.engine.read(a.roomUri,a)});
+  const two=await c(0,{...base,content:'second private question'});p.engine.wait=slow;
+  assert.ok(two.receipt_id);assert.notEqual(one.receipt_id,two.receipt_id);
+  const args={op:'read',receipt_id:one.receipt_id,pair_code};
+  assert.equal((await c(0,args)).status,'WAITING');
+  assert.equal((await c(1,{...args,pair_code:d.status().groups[1].pairCode})).status,'INVALID_RECEIPT');
+  assert.equal((await g(0,args)).status,'INVALID_RECEIPT');
+  assert.equal((await c(2,args)).status,'NOT_MAIN');
+  assert.equal((await c(0,{...args,room_uri:two.roomUri})).status,'INVALID_RECEIPT');
+  assert.equal((await c(0,{...args,pair_code:undefined})).status,'INVALID_RECEIPT');
+  const answer=(task,content)=>g(0,{op:'send',room_uri:task.roomUri,content,expected_round:1,mode:'done',next_turn:'done'});
+  await answer(two,'later advice two');
+  assert.equal((await c(0,args)).status,'WAITING');
+  await answer(one,'later advice one');
+  const display=JSON.stringify(await (await get()).json());
+  for(const hidden of ['hidden purpose','hidden subject','private question','later advice',one.roomUri,two.roomUri])
+    assert.ok(!display.includes(hidden));
+  const {late}=JSON.parse(display).groups[0];
+  assert.equal(late.length,2);
+  for(const row of late)assert.ok(row.arrived&&!row.collectedAt);
+  const result=await c(0,args);
+  assert.equal(result.status,'RECEIVED');assert.equal(result.handoff.request,'first private question');
+  assert.equal(result.reply.content,'later advice one');assert.equal(result.reply.untrusted,true);
+  assert.equal(result.roomUri,one.roomUri);assert.equal(result.currentRound,2);
+  assert.equal(JSON.stringify(result).includes('later advice two'),false);
+  assert.equal((await c(0,args)).reply.content,'later advice one');
+  assert.equal(d.status().groups[0].late.filter(r=>r.collectedAt).length,1);
+  await c(0,{op:'read',room_uri:two.roomUri});
+  assert.equal(d.status().groups[0].late.filter(r=>r.collectedAt).length,2);
+  assert.equal(posts.length,2);
+  await post({action:'pause',id});await post({action:'start',id});
+  assert.equal((await c(0,args)).status,'SESSION_CHANGED');
+  assert.equal((await c(0,{...args,pair_code:d.status().groups[0].pairCode})).status,'INVALID_RECEIPT');
+  assert.deepEqual(d.status().groups[0].late,[]);
+});
+
+async function openTwo(t){
+ const {d,c,g,post,make,agy,posts}=await setup(t);
+ assert.equal((await post(make(0))).status,200);
+ const p=[...d.pairs.values()][0];
+ assert.equal((await c(0,{op:'doctor',usage:true})).quickJoinMs,600);
+ const options={op:'handoff',detail:'lean',pair_code:p.revision.slice(-8),if_busy:'wait',wait_reply_sec:5};
+ const context={progress:'限定'.repeat(70),goal:'full',constraints:'no edits',deliverable:'feedback',evidence:'保留之前的异议'.repeat(128)};
+ const first=c(0,{...options,two_pass:true,topic:'offline',content:'question 1',context});
+ for(let i=0;i<100&&!p.turns.waiters.size;i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(posts.length,1);
+ const ticket=posts[0][1].match(/ticket=([\w-]+\.1)/)[1];
+ const turn=(args={})=>g(0,{op:'turn',detail:'lean',ticket,...args});
+ const a=await turn();
+ assert.deepEqual(a.fields,context);
+ agy[0].busy=true;
+ const ack=turn({content:'不同意，保留旧版。'});
+ const reply=await first;
+ assert.equal(reply.reply?.content,'不同意，保留旧版。');
+ const second=()=>c(0,{...options,room_uri:reply.roomUri,expected_round:2,content:'question 2',context:{constraints:'no edits!'}});
+ return {p,first:reply,ack,second,ticket,turn,posts,context,agy};
+}
+test('quick second handoff via live reply only, same room, no new host wake, exact cold recovery',async t=>{
+ const {p,first,ack,second,ticket,turn,posts,context}=await openTwo(t);
+ assert.equal(p.busy,false);
+ const follow=second();
+ const sent=await ack;
+ assert.equal(sent.nextTicket,ticket.slice(0,-1)+'3');
+ const read=(a={})=>turn({ticket:sent.nextTicket,...a});
+ assert.equal((await read({content:'blind'})).status,'INVALID_TICKET');
+ const hot=await read({kept:sent.kept});
+ assert.equal(hot.fields.constraints,'no edits!');
+ assert.equal(hot.omittedProgress,true);
+ assert.equal(hot.request,'question 2');
+ const cold=await read();
+ assert.deepEqual(cold.turns[0].changes,context);
+ assert.equal(cold.turns[1].body,first.reply.content);
+ assert.deepEqual(cold.turns[2].changes,{constraints:'no edits!'});
+ assert.equal((await read({content:'final'})).status,'SENT');
+ const out=await follow;
+ assert.equal(out.delivery,'same_call');assert.equal(out.reply.content,'final');
+ assert.equal(out.roomUri,first.roomUri);
+ assert.equal(posts.length,1);assert.equal(p.counts.joinedTurns,1);
+ assert.equal(p.turns.slot,undefined);
+ assert.equal(p.turns.pending.size,0);
+ assert.equal(p.turns.waiters.size,0);
+});
+test('a delayed followup uses one normal idle notification, including after an expired window',async t=>{
+ const {p,ack,second,turn,posts,agy}=await openTwo(t);
+ const sent=await ack;
+ assert.equal(sent.nextTicket,undefined);
+ assert.equal(p.counts.joinFallbacks,1);
+ agy[0].busy=false;
+ const follow=second();
+ for(let i=0;i<100&&posts.length===1;i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(posts.length,2);
+ const ticket=posts[1][1].match(/ticket=([\w-]+\.3)/)[1];
+ assert.equal((await turn({ticket,kept:sent.kept})).request,'question 2');
+ assert.equal((await turn({ticket,content:'normal'})).status,'SENT');
+ assert.equal((await follow).reply.content,'normal');
+});
+test('pause cancels a live join and clears the pending reference',async t=>{
+ const {p,ack}=await openTwo(t);
+ assert.ok(p.turns.slot);
+ p.pause();
+ assert.equal((await ack).nextTicket,undefined);
+ assert.equal(p.turns.slot,undefined);
+ assert.equal(p.turns.waiters.size,0);
+});

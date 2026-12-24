@@ -407,6 +407,7 @@ describe("stateless conflict recovery", () => {
       const { engine } = setup([start, msg(2, "bob", next, mode), { ...start, id: "late" }]);
       const result = await engine.wait({ roomUri, afterRound: status === "DONE" ? 2 : 1 });
       assert.equal(result.status, status);
+      assert.ok("room" in result);
       assert.deepEqual(result.room.activeSelfConflictIds, ["late"]);
     });
   }

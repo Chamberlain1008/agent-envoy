@@ -1,0 +1,68 @@
+{
+  "desktop/turn.mjs": {
+    "baseline": null,
+    "final": "a127296838b55e00b169ff79f6a667531c8377b846b94d374aec0708d021440f"
+  },
+  "desktop/pair.mjs": {
+    "baseline": "c10693b814124a5c426da8f3eee5b864f59f80037e87c030ab9389dadd671415",
+    "final": "7fc426b643fd84c09f12955ef9c8f4177d81ff0a1e138d4f5ae34eb1a7a61bae"
+  },
+  "desktop/lean.mjs": {
+    "baseline": "f7741ea271ea648c4f483529279eff52da40d36467b640085a06f5218f48d47b",
+    "final": "cfdf0c76d655436be26e4a5b2fcb9c74d70f6c0b7385b27f297fb2596438b12c"
+  },
+  "desktop/handoff.mjs": {
+    "baseline": "18d4393c6b9bbe5e86b9f90e1ea082857153a61bffb012b543d4925fe08017fa",
+    "final": "14f049f2ef6dc05334ac03dace7363cbc911f5d91143db9d39cff2254518d23f"
+  },
+  "desktop/mcp.mjs": {
+    "baseline": "97e4ee7d4d8b62a6a4822d1a4a55fbd621861c7da73649194068e285404ac7bd",
+    "final": "f217b7c761ecc714428f9b384529bbc27032d6ef2b76aaf3746bebbe7de235bc"
+  },
+  "desktop/lean.test.mjs": {
+    "baseline": "51711c59e905eb0052f27288bca2f9dd4c19a2bc7a1cf34e4e5d3e8e138f36ed",
+    "final": "91257809b36691da76f01616a2558c915b6d776390b0d86004cf629eb114ed41"
+  },
+  "desktop/tasks.test.mjs": {
+    "baseline": "688b24caa9b4b124acb0a217ec9df6cb0c471a31e69750c36b97b7d2ab8e770a",
+    "final": "d3a66d3cb7954359bbc46ecd6c58793a64133472baa7706119b2cdc4fc925fac"
+  },
+  "desktop/installer/build.mjs": {
+    "baseline": "3ddf0609c48764bd486a06a82f8f024306c9da66c716156710c6cd3c53d9fa94",
+    "final": "d35f6650916c874e83f87278048c4d8d30596cf7e832e88859f07be29cdff672"
+  },
+  "desktop/installer/main.mjs": {
+    "baseline": "4fed0e7751dfbb2674049d075709f80a047dc0c1df77495a2e42b4d3d926a614",
+    "final": "e8c645f13c925ba58f04679c13dd48eb9243f8161c62b778b12780ec7c60483a"
+  },
+  "README.md": {
+    "baseline": "6c69bb95810577734995a4608a576a4df07067bb4ff2c9cb3ae0bb1c302b0dc2",
+    "final": "577428116e29e0126bf32b82c7df4d5de1d10f562ca308a488c20136ee7e34d4"
+  },
+  "SKILL.md": {
+    "baseline": "8268164ea1547f9a5961ca257f0df8ae8df1b8cfed5b11096dc67d1cc567a564",
+    "final": "edfa8fa73f44e1eec46c3b31cf8ce848412447825d4d1b1c6b39ee0c3c60a4c1"
+  },
+  "README.zh-CN.md": {
+    "baseline": "34d0b92c47d1e1fb381d54c4b49c19871129562a54f25b1b539425fb0b566b45",
+    "final": "7c78c15498a52c13040a9c0d8e0ad61a57a43f006ea34784fc943d07070038a5"
+  },
+  "src/guide.ts": {
+    "baseline": "85dff8fc7e529493a23ce26733f49cc9b63e5b825ee7067db3a14cf73e6081aa",
+    "final": "b37f3e331af35332377ec6ea7f8d2c78aef06e9a4e74c5c0a4b939464965e857"
+  },
+  "dist/guide.js": {
+    "baseline": "9fb9ea39853bfe33ef5aa95df0c71882c99e9854b573db3245c639fe29352974",
+    "final": "4e56cf3f5956ed88de44bbcff79e5a832d38fe573ef0f257ad82fa0a2c47278b"
+  },
+  "desktop/README.md": {
+    "baseline": "c0c271bfc5f7cce856021bf080f20c8017f540fb1ba3b3740e6e06baf0eb5f55",
+    "final": "d099c2e909cb9b8c96384620ec9430f39818d611148fb72b7ce98aaf15800eb8"
+  },
+  "desktop/installer/README.md": {
+    "baseline": "8a1aa2d76a154de259bad1a05ba8a5b8d593c63bc9f21c4387df7d45ec7c99d1",
+    "final": "b66b2eff90a1f953cd79fbb5a4839aa8f0986f791dffb7d1cb767bc7bfe5d514"
+  },
+  "review-1": "4a7fe2e3fd5c8256043f9192be15474189bb8fd439b2965d64fc1df0fa131142",
+  "review-2": "e38c86bac72c5726ffda7242b23022295814904cdc665e9cd9e49c5f78ee15d2"
+}
