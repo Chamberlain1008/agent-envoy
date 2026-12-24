@@ -77,6 +77,15 @@ test('MCP local image handoff, native image response, reply, identity and sessio
  assert.equal((await c('handoff',{...req,image:'alias.png'})).status,'INVALID_IMAGE');
  assert.equal((await c('handoff',{...req,pair_code:'ffffffff'===pair.revision.slice(-8)?'00000000':'ffffffff'})).status,'SESSION_CHANGED');
  assert.equal(notices.length,0);
+ writeFileSync(join(outbox,'after.png'),sample());
+ const batch=await c('handoff',{...req,image:[image,'after.png']});
+ assert.equal(batch.status,'OPENED',JSON.stringify(batch).slice(0,200));
+ const pairRead=await g('read',{room_uri:batch.roomUri});
+ assert.deepEqual(pairRead.attachments.map(x=>x.slot),[1,2]);
+ assert.equal(pairRead.attachmentWarning,undefined);
+ for(const x of pairRead.attachments)assert.equal((await g('get_attachment',{room_uri:batch.roomUri,attachment_id:x.id})).status,'IMAGE');
+ assert.equal((await c('handoff',{...req,image:[image,'alias.png']})).status,'INVALID_IMAGE');
+ assert.equal(notices.length,1);
  const sent=await c('handoff',req);
  assert.equal(sent.status,'OPENED',JSON.stringify(sent).slice(0,230));
  const room_uri=sent.roomUri;

@@ -1,12 +1,12 @@
 // Images travel only over the private socket. Neither paths nor image bytes
 // belong in room text, queues, notifications or the panel web API.
 import {crc32} from 'node:zlib';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {WIRE} from './limits.mjs';
 
 const MiB=1024*1024;
 export const maxImage=4*MiB;
-export const imageWire=4*Math.ceil(maxImage/3)+WIRE;
+export const imageWire=8*Math.ceil(maxImage/3)+8+WIRE;
 const signature=Buffer.from('89504e470d0a1a0a','hex');
 const fail=()=>{throw Error('INVALID_IMAGE')};
 export function dimensions(w,h){
@@ -42,7 +42,9 @@ export function raster(buf){
 }
 export function checkUpload(data){
   const {upload,...rest}=data;
-  if(!['open','send'].includes(data.op)||typeof upload!=='string'||upload.length>4*Math.ceil(maxImage/3))fail();
+  const items=Array.isArray(upload)?upload:[upload];
+  if(!['open','send'].includes(data.op)||items.length<1||items.length>2||
+     items.some(x=>typeof x!=='string'||x.length>4*Math.ceil(maxImage/3)))fail();
   if(Buffer.byteLength(JSON.stringify(rest))>WIRE)throw Error('TOO_LARGE');
 }
 export class Images{
@@ -52,9 +54,18 @@ export class Images{
     if(a.upload===undefined)return;
     checkUpload({...a,op});
     if(!a.scope)throw Error('SESSION_CHANGED');
+    if(Array.isArray(a.upload)){
+      const parts=a.upload.map(upload=>this.prepare({...a,upload},op));
+      if(new Set(parts.map(x=>x.tag)).size!==parts.length)throw Error('DUPLICATE_ATTACHMENT');
+      if(this.#items.size+parts.length>16||[...this.#items.values(),...parts].reduce((s,x)=>s+x.bytes.length,0)>16*MiB)
+        throw Error('IMAGE_CAPACITY');
+      return parts;
+    }
     const raw=Buffer.from(a.upload,'base64');
     if(raw.toString('base64')!==a.upload)fail();
     const png=raster(raw);
+    png.tag=createHash('sha256').update(a.upload).digest('hex').slice(0,16);
+    if(a.content!==undefined&&!a.content.includes('[Envoy image '+png.tag+' · use verified attachments only]'))fail();
     for(const [id,x] of this.#items)if(x.ref.expires<=Date.now()){
       clearTimeout(x.timer);this.#items.delete(id);
     }
@@ -64,8 +75,16 @@ export class Images{
   }
   bind(png,result,from){
     if(!png)return;
+    if(Array.isArray(png)){
+      result.attachments=png.map((x,i)=>{
+        const out={roomUri:result.roomUri,round:result.round};
+        x.slot=i+1;
+        this.bind(x,out,from);return out.attachments[0];
+      });
+      return;
+    }
     const id=randomUUID(),ttl=30*60*1000;
-    const ref={id,room_uri:result.roomUri,round:result.round,from,width:png.width,height:png.height,
+    const ref={id,room_uri:result.roomUri,round:result.round,from,tag:png.tag,...(png.slot?{slot:png.slot}:{}),width:png.width,height:png.height,
       mimeType:'image/png',expires:Date.now()+ttl};
     const timer=setTimeout(()=>this.#items.delete(id),ttl);
     timer.unref();
@@ -84,5 +103,5 @@ export class Images{
 
 export const missing='Missing image. It may have expired or been cleared by pause/restart. Never infer pixels from text.';
 export const missingImage=(room,attached)=>room.messages?.some(m=>m.accepted&&
-  /\[Envoy image [a-f0-9]{16} · use verified attachments only\]/.test(m.body)&&
-  !attached.some(x=>x.round===m.header?.round&&x.from===m.authorId));
+  [...m.body.matchAll(/\[Envoy image ([a-f0-9]{16}) · use verified attachments only\]/g)]
+    .some(([,tag])=>!attached.some(x=>x.tag===tag&&x.round===m.header?.round&&x.from===m.authorId)));

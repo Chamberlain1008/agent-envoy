@@ -64,6 +64,31 @@ test('real MCP file version, boundaries, room, roles, warnings and no implicit d
  writeFileSync(path,content,{mode:0o600});
  const req={file,topic:'fixture',content:'review',context:{goal:'test',progress:'open',constraints:'read only',deliverable:'answer'}};
  assert.equal((await c('handoff',{...req,image:'qa.png'})).status,'BAD_FILE_REQUEST');
+ const put=(name,body)=>writeFileSync(join(outbox,name),body,{mode:0o600});
+ put('table.csv','a,b\r\n"c,\r\nd","x""y"\r\ne,f');
+ put('data.json','["x",{"id":9007199254740993,"n":[1,2]}]');
+ put('bad.json','{"t":}');
+ put('s.json','{"api\\u005fkey":"abcdefg"}');
+ assert.equal((await c('handoff',{...req,file:['data.json','bad.json']})).status,'INVALID_JSON_FILE');
+ assert.equal((await c('handoff',{...req,file:['data.json','s.json']})).status,'FILE_BLOCKED');
+ put('hidden.csv','"password",flag\nsample,ok');
+ assert.equal((await c('handoff',{...req,file:'hidden.csv'})).status,'FILE_BLOCKED');
+ assert.equal(notices.length,0);
+ put('object.json','{"name":"A, B","list":[2,3]}');
+ const batch=await c('handoff',{...req,file:['table.csv','data.json','object.json',file]});
+ assert.equal(batch.status,'OPENED',JSON.stringify(batch).slice(0,220));
+ const list=(await g('read',{room_uri:batch.roomUri})).attachments;
+ assert.deepEqual(list.map(x=>[x.slot,x.format]),[[1,'csv'],[2,'json'],[3,'json'],[4,'md']]);
+ const ref=x=>({attachment_id:x.id,sha256:x.sha256});
+ const from=(x,opts)=>g('read_file',{room_uri:batch.roomUri,...ref(x),...opts});
+ assert.equal((await from(list[0],{record:2})).text,'"c,\r\nd","x""y"\r\n');
+ assert.equal((await from(list[2],{record:2})).text,'"list":[2,3]');
+ const part=await from(list[1],{record:2,limit:6});
+ const tail=await from(list[1],{record:2,offset:part.next});
+ assert.equal(part.text+tail.text,'{"id":9007199254740993,"n":[1,2]}');
+ assert.equal(tail.next,null);
+ assert.equal((await from(list[0],{record:4})).status,'INVALID_RANGE');
+ assert.equal((await from(list[1],{record:2,offset:1})).status,'INVALID_RANGE');
  const sent=await c('handoff',req);
  assert.equal(sent.status,'OPENED');
  const room_uri=sent.roomUri;
@@ -88,6 +113,14 @@ test('real MCP file version, boundaries, room, roles, warnings and no implicit d
  await g('send',{room_uri,expected_round:1,content:'checked'});
  const updated=await c('handoff',{file,room_uri,expected_round:2,content:'next'});
  assert.notEqual(updated.attachments[0].sha256,m.sha256);
+ const report=await c('doctor',{usage:true,room_uri});
+ assert.equal(report.taskUsage.throughRound,3);
+ assert.ok(report.taskUsage.timing.fileBytes>m.size);
+ assert.ok(report.taskUsage.timing.failedCalls>=6);
+ assert.ok(!JSON.stringify(report).includes('秘密尾标'));
+ const diff=await g('read_file',{room_uri,...ref(updated.attachments[0]),prior:ref(m)});
+ assert.deepEqual([diff.status,diff.start,diff.end,diff.oldEnd],['FILE_CHANGE',0,11,m.size]);
+ assert.equal((await g('read_file',{room_uri,...ref(updated.attachments[0]),prior:ref(list[0])})).status,'FILE_UNAVAILABLE');
  assert.equal((await g('read_file',q)).text,a.text);
  pair.pause();pair.set({action:'start',revision:pair.revision,codex,agy});
  assert.equal((await g('read_file',q)).status,'FILE_UNAVAILABLE');
@@ -101,4 +134,22 @@ test('file version tags must match the exact manifest and uploads are exclusive'
  for(const change of [{kind:'image'},{sha256:'0'.repeat(64)},{round:3},{from:'agy'}])
    assert.equal(missingFile({messages:[msg]},[{...m,...change}]),true);
  assert.throws(()=>checkFile({op:'open',file_data:'YQ==',file_kind:'md',upload:'YQ=='}),/INVALID_FILE/);
+});
+
+test('version ranges preserve UTF-8 boundaries and distinguish deletion from an empty change',()=>{
+ const files=new Files(),out={roomUri:'test',round:0};
+ const save=s=>{
+   out.round++;
+   files.bind({bytes:Buffer.from(s),meta:{kind:'file',format:'txt',sha256:'hash'+out.round}},out,'codex');
+   const r=out.attachments[0];
+   return {attachment_id:r.id,sha256:r.sha256};
+ };
+ const a=save('甲行尾'),b=save('甲街尾'),c=save('甲尾'),d=save('甲尾');
+ const compare=(prior,current)=>files.read({room_uri:'test',...current,prior});
+ const bounds=r=>[r.start,r.oldEnd,r.end];
+ assert.deepEqual(bounds(compare(a,b)),[3,6,6]);
+ assert.deepEqual(bounds(compare(b,c)),[3,6,3]);
+ assert.deepEqual(bounds(compare(c,d)),[6,6,6]);
+ assert.throws(()=>compare(d,b),/FILE_VERSION_MISMATCH/);
+ files.clear();
 });

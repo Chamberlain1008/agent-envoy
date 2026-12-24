@@ -20,6 +20,15 @@ const bump=(s,k,n=1)=>{s[k]=(s[k]??0)+n};
 export class TextTurns{
   pending=new Map();
   waiters=new Map();
+  // A durable append may become visible before send releases its lock.
+  // Fence only that response, never the subsequent 600ms join window.
+  async settle(uri){
+    const write=this.writing;
+    if(!write||write.uri!==uri)return;
+    let timer;
+    try{await Promise.race([write.done,new Promise(resolve=>{timer=setTimeout(resolve,250)})])}
+    finally{clearTimeout(timer)}
+  }
   clear(){
     this.slot?.finish();
     for(const release of this.waiters.values())release();
@@ -123,6 +132,8 @@ export class TextTurns{
           return {status:'BUSY',isError:true,instruction:'Not written. Wait for idle. Do not poll.'};
         }
         const canJoin=more&&n===1&&this.waiters.has(uri);
+        const write=canJoin?Promise.withResolvers():null;
+        if(write)this.writing={uri,done:write.promise};
         let result;
         try{
           result=await call({op:'send',expected_round:n,content,
@@ -132,6 +143,10 @@ export class TextTurns{
             return {...result,instruction:'Not written. Remove sensitive data before replying.'};
           }
         }finally{
+          if(write){
+            if(this.writing?.done===write.promise)this.writing=undefined;
+            write.resolve();
+          }
           if(!item.read)this.pending.delete(ticket);
         }
         if(result.status!=='SENT'||result.round!==n+1||result.roomUri!==uri||
@@ -139,7 +154,7 @@ export class TextTurns{
           result.hints?.length||result.anomalies?.length||result.attachmentWarning||result.contextWarning)return result;
         if(pair.windows&&item.readAt&&pair.active&&pair.revision===rev){
           if(item.joined)bump(pair.counts,'joinedReplies');
-          pair.windows.push({begin:item.begin,read:item.readAt,end:Date.now(),joined:!!item.joined});
+          pair.windows.push({uri,begin:item.begin,read:item.readAt,end:Date.now(),joined:!!item.joined});
           if(pair.windows.length>32)pair.windows.shift();
         }
         const ack={status:'SENT',round:n+1};

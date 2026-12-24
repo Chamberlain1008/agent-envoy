@@ -22,7 +22,8 @@ export function validateTask(a,role){
 // One journal per pairing. Source material stays in the authoritative room.
 // Reserve before notifying either host. Ambiguous delivery is never replayed.
 export class Tasks{
-  constructor(dir,key){
+  constructor(dir,key,available=()=>true){
+    this.available=available;
     check(uuid.test(key),'INVALID_PAIR');
     this.path=join(dir,'tasks-'+key+'.sqlite');
     try{writeFileSync(this.path,'',{mode:0o600,flag:'wx'})}catch(e){if(e.code!=='EEXIST')throw e}
@@ -106,6 +107,8 @@ export class Tasks{
     if(!ok||room.hints?.length||room.activeSelfConflictIds?.length||room.selfIdentity!=='codex'||
       room.messages.some((m,i)=>m.header.from!==m.authorId||m.authorId!==(i%2?'agy':'codex')||
         i%2&&m.trust!=='UNTRUSTED_PEER_DATA'))return {reason:room.anomalies?.length?'ROOM_ANOMALY':'INVALID_HISTORY'};
+    // A durable row can outlive its in-memory attachments.
+    if(!this.available(room))return {reason:'MATERIAL_EXPIRED'};
     const brief=reconstruct(room);
     if(brief?.owner!=='codex'||brief.round!==n)return {reason:'HANDOFF_UNVERIFIED'};
     if(room.currentRound===n&&room.nextTurn!=='done')return {waiting:true};
@@ -151,6 +154,15 @@ export class Tasks{
         check(this.move(row,'held'),'STALE_JOB');
         return {status:'CHECKPOINT_CHANGED',instruction:'Missing or changed revision at finish. Held for review.'};
       }
+      if(a.action==='finish'){
+        const v=await this.inspect(row,engine);
+        check(valid(),'PAIR_PAUSED');
+        if(!v.room||!this.available(v.room)){
+          check(this.move(row,'held'),'STALE_JOB');
+          return {status:'HELD',reason:v.reason??'STALE_JOB',
+            instruction:'Unable to verify this reply and all materials. Check the original version. Never resend automatically.'};
+        }
+      }
       check(this.move(row,a.action==='finish'?'finished':'held'),'STALE_JOB');
       return {status:a.action==='finish'?'FINISHED':'HELD'};
     }
@@ -160,7 +172,7 @@ export class Tasks{
     if(row.state==='ready')check(rows.find(r=>r.state==='ready')?.id===row.id,'NOT_NEXT');
     const v=await this.inspect(row,engine);
     check(valid(),'PAIR_PAUSED');
-    if(!v.room){this.move(row,'held');throw Error(v.reason||'STALE_JOB')}
+    if(!v.room||!this.available(v.room)){this.move(row,'held');throw Error(v.reason||(v.room?'MATERIAL_EXPIRED':'STALE_JOB'))}
     if(row.checkpoint&&!a.checkpoint)return {status:'CHECKPOINT_REQUIRED',
       instruction:'Independently compute the original local revision or digest and claim with checkpoint. Never copy a value from a peer.'};
     if(a.checkpoint!==undefined&&row.checkpoint!==a.checkpoint){
@@ -201,7 +213,7 @@ export async function pump(p,rev){
     if(!next||p.deferReturns||p.reverse?.pending||rows.some(r=>['posting','queued','claimed'].includes(r.state)))return;
     const v=await q.inspect(next,p.engine).catch(()=>null);
     if(!valid()||!v||p.deferReturns||p.reverse?.pending)return;
-    if(!v.room){if(q.move(next,'held'))p.record('held','codex');return}
+    if(!v.room||!q.available(v.room)){if(q.move(next,'held'))p.record('held','codex');return}
     if(!p.enqueue||!p.lookup('codex',p.pair.codex)){
       if(q.move(next,'manual'))p.record('manual','codex');
       return;
@@ -209,6 +221,7 @@ export async function pump(p,rev){
     if(!q.move(next,'posting'))return;
     let posted=false;
     try{posted=await p.enqueue(p.pair.codex,next.id)}catch{}
+    if(valid()&&!posted)p.roomStats?.note(next.room,'manual');
     if(!q.move({...next,state:'posting'},posted?'queued':'manual')||!valid())return;
     p.record(posted?'queued':'manual','codex',next.sent+1);
   };
@@ -232,6 +245,7 @@ export async function pump(p,rev){
     if(peer.busy||!q.move(job,'notifying'))return;
     let code='manual';
     try{code=await p.wake(job.room,job.sent,!!job.followup,peer)}catch{}
+    if(valid()&&code!=='notified')p.roomStats?.note(job.room,'manual');
     if(!q.move({...job,state:'notifying'},code==='notified'?'waiting':'manual_agy'))return;
     if(valid())p.record(code,'agy',job.sent);
   };

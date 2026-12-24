@@ -56,6 +56,8 @@ const send=(id,msg)=>new Promise(resolve=>{
     });
 });
 const recovery={
+  MATERIAL_EXPIRED:'Task held. Check the intended version and ask for reselection. Never automatically resend.',
+  DUPLICATE_ATTACHMENT:'No message sent. Select distinct approved versions.',
   FILE_UNAVAILABLE:'Hold. Ask for explicit reselection of the intended version.',
   FILE_VERSION_MISMATCH:'Stop and verify the original manifest. Do not combine versions.',
   LIMIT_TOO_SMALL:'Keep the exact offset and increase the byte limit to at least 4 for one UTF-8 code point.',

@@ -37,6 +37,11 @@ export async function call(role,id,args,path=socketPath){
   if((args.prior_context!==undefined||args.prior_reply!==undefined)&&args.op!=='read')return {isError:true,status:'BAD_CONTEXT_OPTIONS'};
   if(args.file_data!==undefined||args.file_kind!==undefined)return {isError:true,status:'INVALID_FILE'};
   if(args.upload!==undefined)return {isError:true,status:'INVALID_IMAGE'};
+  const batch=Array.isArray(args.file)||Array.isArray(args.image);
+  const names=Array.isArray(args.file)?args.file:args.image;
+  if(batch&&(!Array.isArray(names)||!names.length||names.length>(args.file!==undefined?4:2)||
+    names.some(v=>typeof v!=='string')||new Set(names).size!==names.length))
+    return {isError:true,status:'BAD_ATTACHMENT_BATCH'};
   const plain=payload=>rpc(role,id,payload,path);
   let exchange=plain;
   if(args.file!==undefined){
@@ -44,16 +49,17 @@ export async function call(role,id,args,path=socketPath){
        typeof args.content!=='string'||!args.content.trim())return {isError:true,status:'BAD_FILE_REQUEST'};
     const info=await plain({op:'doctor'});
     if(info.status!=='READY')return {isError:true,status:info.status};
-    if(!info.files||!info.scope)return {isError:true,status:'RELOAD_REQUIRED'};
+    if(!info.files||!info.scope||((batch||/\.(csv|json)$/i.test(args.file))&&!info.attachmentBatch))return {isError:true,status:'RELOAD_REQUIRED'};
     if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};
     const {file,...rest}=args;
     let data;
-    try{data=await loadFile(base,file)}catch(e){
-      return {isError:true,status:['FILE_BLOCKED','FILE_CHANGED','FILE_SIZE','INVALID_FILE_NAME','PRIVATE_DIRECTORY_REQUIRED'].includes(e.message)?e.message:'INVALID_FILE',
+    try{data=[];for(const name of [file].flat())data.push(await loadFile(base,name))}catch(e){
+      return {isError:true,status:['INVALID_JSON_FILE','FILE_BLOCKED','FILE_CHANGED','FILE_SIZE','INVALID_FILE_NAME','PRIVATE_DIRECTORY_REQUIRED'].includes(e.message)?e.message:'INVALID_FILE',
         instruction:'Nothing sent. Check approved UTF-8 text, private staging, size and sensitive data.'};
     }
-    const {tag,...upload}=data;
-    args={...rest,content:rest.content+'\n[Envoy file '+tag+' · use verified attachments only]'};
+    const upload=batch?{file_data:data.map(d=>d.file_data),file_kind:data.map(d=>d.file_kind)}:
+      {file_data:data[0].file_data,file_kind:data[0].file_kind};
+    args={...rest,content:rest.content+data.map(d=>'\n[Envoy file '+d.tag+' · use verified attachments only]').join('')};
     exchange=payload=>{
       if(payload.scope!==undefined&&payload.scope!==info.scope)return {isError:true,status:'SESSION_CHANGED'};
       return plain({...payload,scope:info.scope,...(['open','send'].includes(payload.op)?upload:{})});
@@ -64,15 +70,16 @@ export async function call(role,id,args,path=socketPath){
       return {isError:true,status:'BAD_IMAGE_REQUEST'};
     const info=await plain({op:'doctor'});
     if(info.status!=='READY')return {isError:true,status:info.status};
-    if(!info.images||!info.scope)return {isError:true,status:'RELOAD_REQUIRED'};
+    if(!info.images||!info.scope||(batch&&!info.attachmentBatch))return {isError:true,status:'RELOAD_REQUIRED'};
     if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};
     let upload;
-    try{upload=await loadImage(base,args.image)}
+    try{upload=[];for(const name of [args.image].flat())upload.push(await loadImage(base,name))}
     catch(e){return {isError:true,status:['IMAGE_TOO_LARGE','IMAGE_DIMENSIONS','INVALID_IMAGE_NAME','PRIVATE_DIRECTORY_REQUIRED'].includes(e.message)?e.message:'INVALID_IMAGE',
       instruction:'Check the approved outbox file, type and size. No message was sent.'}}
-    const tag=createHash('sha256').update(upload).digest('hex').slice(0,16);
+    const tags=upload.map(x=>createHash('sha256').update(x).digest('hex').slice(0,16));
+    if(!batch)upload=upload[0];
     const {image,...rest}=args;
-    args={...rest,content:args.content+'\n[Envoy image '+tag+' · use verified attachments only]'};
+    args={...rest,content:rest.content+tags.map(tag=>'\n[Envoy image '+tag+' · use verified attachments only]').join('')};
     exchange=payload=>{
       if(!['send','open'].includes(payload.op))return plain(payload);
       if(payload.scope!==undefined&&payload.scope!==info.scope)return {isError:true,status:'SESSION_CHANGED'};

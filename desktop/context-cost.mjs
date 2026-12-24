@@ -55,7 +55,7 @@ function decode(m,ms){
   return {ms,model,input,output,cache};
 }
 
-export function estimate(id,windows,home=homedir()){
+export function estimate(id,windows,home=homedir(),roomUri){
   const missing={status:'UNAVAILABLE'};
   if(!uuid.test(id)||!windows.length)return missing;
   let db;
@@ -66,7 +66,8 @@ export function estimate(id,windows,home=homedir()){
     db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=50');
     // No text, payloads, prompts, response bodies, or other chats.
     const data=db.prepare('SELECT CASE WHEN length(metadata) BETWEEN 1 AND 4096 THEN metadata END AS m FROM steps WHERE step_type=15 ORDER BY idx DESC LIMIT 128').all();
-    const good=windows.filter(w=>[w.begin,w.read,w.end].every(Number.isSafeInteger)&&w.begin<w.read&&w.read<w.end);
+    const chosen=roomUri===undefined?windows:windows.filter(w=>w.uri===roomUri);
+    const good=chosen.filter(w=>[w.begin,w.read,w.end].every(Number.isSafeInteger)&&w.begin<w.read&&w.read<w.end);
     const eligible=good.filter(w=>!windows.some(v=>v!==w&&
       Math.min(v.begin,v.read,v.end)<=w.end&&Math.max(v.begin,v.read,v.end)>=w.begin));
     if(!eligible.length)return missing;
@@ -86,7 +87,7 @@ export function estimate(id,windows,home=homedir()){
       try{parsed.push(decode(meta,ms))}catch{parsed.push({ms,invalid:true})}
       if(bound<earliest)break;
     }
-    const summary={status:'ESTIMATE',windows:0,excluded:windows.length-eligible.length,input:0,output:0,cacheRead:0,peakInput:0};
+    const summary={status:'ESTIMATE',windows:0,excluded:chosen.length-eligible.length,input:0,output:0,cacheRead:0,peakInput:0};
     const cache={steps:0,withRead:0,allWarmWindows:0,joinedWindows:0,joinedWithRead:0};
     for(const {begin,read,end,joined} of eligible){
       const steps=parsed.filter(x=>begin<=x.ms&&x.ms<=end);

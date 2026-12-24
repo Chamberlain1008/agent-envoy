@@ -210,7 +210,7 @@ test('late replies over RPC: timeout, exact per-group recovery, no new notificat
   assert.deepEqual(d.status().groups[0].late,[]);
 });
 
-async function openTwo(t){
+async function openTwo(t,slowFinalize=false){
  const {d,c,g,post,make,agy,posts}=await setup(t);
  assert.equal((await post(make(0))).status,200);
  const p=[...d.pairs.values()][0];
@@ -225,6 +225,14 @@ async function openTwo(t){
  const a=await turn();
  assert.deepEqual(a.fields,context);
  agy[0].busy=true;
+ if(slowFinalize){
+   const send=p.engine.send.bind(p.engine);
+   p.engine.send=async args=>{
+     const result=await send(args);
+     if(args.expectedRound===1)await new Promise(resolve=>setTimeout(resolve,80));
+     return result;
+   };
+ }
  const ack=turn({content:'不同意，保留旧版。'});
  const reply=await first;
  assert.equal(reply.reply?.content,'不同意，保留旧版。');
@@ -255,6 +263,15 @@ test('quick second handoff via live reply only, same room, no new host wake, exa
  assert.equal(p.turns.slot,undefined);
  assert.equal(p.turns.pending.size,0);
  assert.equal(p.turns.waiters.size,0);
+});
+test('a visible first reply waits for its own write lock, not for the join window',async t=>{
+ const {p,ack,posts}=await openTwo(t,true);
+ assert.equal(p.busy,false);
+ assert.ok(p.turns.slot);
+ assert.equal(p.turns.writing,undefined);
+ p.pause();
+ assert.equal((await ack).nextTicket,undefined);
+ assert.equal(posts.length,1);
 });
 test('a delayed followup uses one normal idle notification, including after an expired window',async t=>{
  const {p,ack,second,turn,posts,agy}=await openTwo(t);

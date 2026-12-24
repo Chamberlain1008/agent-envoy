@@ -15,8 +15,12 @@ for(const file of ['package.json','package-lock.json']){
   copy(file,dest);copy(join(source,file),tool);
 }
 ci(dest);ci(tool);
+const meter=join(dest,'desktop/meter');
+fs.mkdirSync(meter);
+for(const f of ['package.json','package-lock.json','tokens.mjs'])copy(join('desktop/meter',f),meter);
+ci(meter);
 execFileSync(process.execPath,['node_modules/typescript/bin/tsc','--outDir',join(dest,'dist')],{stdio:'inherit'});
-for(const f of ['context-cost.mjs','turn.mjs','files.mjs','lean.mjs','incremental.mjs','images.mjs','image-source.mjs','limits.mjs','receipts.mjs','quick.mjs','reverse.mjs','consult.mjs','profiles.mjs','desk.mjs','tasks.mjs','codex-queue.mjs','app.js','ui.mjs','view.mjs','index.html','style.css','catalog.mjs','client.mjs','codex.mjs','deployment.mjs','handoff.mjs','mcp.mjs','pair.mjs','panel.mjs','README.md'])
+for(const f of ['room-stats.mjs','context-cost.mjs','turn.mjs','files.mjs','lean.mjs','incremental.mjs','images.mjs','image-source.mjs','limits.mjs','receipts.mjs','quick.mjs','reverse.mjs','consult.mjs','profiles.mjs','desk.mjs','tasks.mjs','codex-queue.mjs','app.js','ui.mjs','view.mjs','index.html','style.css','catalog.mjs','client.mjs','codex.mjs','deployment.mjs','handoff.mjs','mcp.mjs','pair.mjs','panel.mjs','README.md'])
   copy(join('desktop',f),join(dest,'desktop'));
 for(const f of ['config.mjs','integrity.mjs','icons.mjs','manage.mjs','main.mjs'])copy(join(source,f),tool);
 copy('LICENSE',out);
@@ -29,7 +33,7 @@ const signer=process.env.ENVOY_RELEASE_KEY_FILE;
 const privateKey=signer?createPrivateKey(fs.readFileSync(signer)):generateKeyPairSync('ed25519').privateKey;
 if(privateKey.asymmetricKeyType!=='ed25519')throw Error('Release key must be Ed25519');
 const pub=createPublicKey(privateKey).export({type:'spki',format:'pem'});
-const manifest=JSON.stringify({version:'0.2.0-local.11',localTest:!signer,payload:tree(dest),installer:tree(tool),entry:hash(fs.readFileSync(join(out,'envoy-desktop')))},null,2);
+const manifest=JSON.stringify({version:'0.2.0-local.12',localTest:!signer,payload:tree(dest),installer:tree(tool),entry:hash(fs.readFileSync(join(out,'envoy-desktop')))},null,2);
 fs.writeFileSync(join(out,'manifest.json'),manifest);
 fs.writeFileSync(join(out,'public.pem'),pub);
 fs.writeFileSync(join(out,'manifest.sig'),sign(null,Buffer.from(manifest),privateKey));

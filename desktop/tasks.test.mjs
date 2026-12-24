@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -462,4 +462,54 @@ test('idle hints coalesce activity, retain missed-event fallback and release on 
  assert.equal(await already.next(1),false);already.dispose();
  const fallback=idleHints(undefined,new AbortController().signal);
  assert.equal(await fallback.next(5),false);fallback.dispose();
+});
+
+async function withFile(f){
+ const bytes=Buffer.from('bounded evidence');
+ const tag=createHash('sha256').update(bytes).digest('hex').slice(0,16);
+ return handoff({background:true,topic:'A',context:ctx,
+   content:'Review [Envoy file '+tag+' · use verified attachments only]'},
+   x=>f.c(x.op==='open'?{...x,scope:f.p.revision,file_kind:'txt',file_data:bytes.toString('base64')}:x));
+}
+test('restart with missing material never wakes a reviewer, independent text can still return',async t=>{
+ const f=make(t),old=await withFile(f);
+ f.pause();f.restart();f.start();await f.run();
+ assert.equal(f.sent.length,0);
+ assert.equal((await f.task('list',old)).tasks[0].state,'held');
+ const next=await f.open();
+ await f.run();await f.reply(next);await f.run();
+ assert.deepEqual(f.posts,[[f.codex,next.job_id]]);
+ await assert.rejects(f.task('claim',old,{recheck:true}),/CLAIM_BUSY|MATERIAL_EXPIRED/);
+});
+test('lost attachment after reply, before claim and after claim never authorizes completion',async t=>{
+ for(const stage of ['ready','queued','claimed']){
+   const f=make(t),job=await withFile(f);
+   await f.run();await f.reply(job);
+   if(stage!=='ready')await f.run();
+   const lease=stage==='claimed'?(await f.task('claim',job)).lease:null;
+   f.pause();f.restart();f.start();await f.run();
+   if(stage==='ready')assert.equal(f.posts.length,0);
+   if(stage==='queued')await assert.rejects(f.task('claim',job),/MATERIAL_EXPIRED/);
+   if(lease)assert.equal((await f.task('finish',job,{lease})).status,'HELD');
+   assert.equal((await f.task('list',job)).tasks[0].state,'held');
+   await assert.rejects(f.task('claim',job,{recheck:true}),/MATERIAL_EXPIRED/);
+ }
+});
+test('task usage is scoped and optional, does not disclose text or revive counters on restart',async t=>{
+ const f=make(t),j=await f.open();
+ await f.run();await f.reply(j);
+ const q={op:'doctor',usage:true,room_uri:j.roomUri};
+ await assert.rejects(f.g(q),/BAD_USAGE_REQUEST/);
+ await assert.rejects(f.c({...q,usage:false}),/BAD_USAGE_REQUEST/);
+ assert.equal((await f.c({op:'doctor',usage:true})).taskUsage,undefined);
+ const {taskUsage:r}=await f.c(q);
+ assert.equal(r.messageTokens.status,'ESTIMATE');
+ assert.equal(r.messageTokens.byRound.length,2);
+ assert.equal(r.timing.replyMs.length,1);
+ assert.equal(r.messageTokens.total,r.messageTokens.byRound.reduce((a,b)=>a+b));
+ assert.ok(!JSON.stringify(r).includes('advice'));
+ f.pause();f.start();
+ const {taskUsage:p}=await f.c(q);
+ assert.equal(p.timing.status,'UNAVAILABLE');
+ assert.deepEqual(p.messageTokens,r.messageTokens);
 });

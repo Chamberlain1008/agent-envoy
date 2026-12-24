@@ -52,3 +52,30 @@ test('no cache read and mixed-cache windows are distinct from missing telemetry'
  const r=estimate(id,[{begin:1000,read:2500,end:4000,joined:true},{begin:4100,read:5300,end:7000}],home);
  assert.deepEqual(r.cache,{steps:4,withRead:1,allWarmWindows:0,joinedWindows:1,joinedWithRead:1});
 });
+
+test('room filter never hides ambiguity from another room',t=>{
+ const home=mkdtempSync(join(tmpdir(),'envoy-scope-')),id=randomUUID();
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const root=join(home,'.gemini/antigravity/conversations',id+'.db');
+ mkdirSync(join(root,'..'),{recursive:true});
+ const db=new DatabaseSync(root);
+ db.exec('CREATE TABLE steps(idx INTEGER PRIMARY KEY,step_type,metadata)');
+ for(const ts of [2,3,5,6])db.prepare('INSERT INTO steps(step_type,metadata) VALUES(15,?)')
+   .run(Buffer.from([10,2,8,ts,74,8,8,6,16,80,24,13,40,16]));
+ db.close();
+ const a={uri:'A',begin:1000,read:2500,end:3700},b={uri:'B',begin:4000,read:5200,end:7000};
+ assert.equal(estimate(id,[a,b],home,'A').input,160);
+ assert.equal(estimate(id,[a,b],home,'C').status,'UNAVAILABLE');
+ assert.equal(estimate(id,[a,{...b,begin:3500}],home,'A').status,'UNAVAILABLE');
+});
+
+test('room diagnostics retain only 64 recent rooms and bound the counters by session',async()=>{
+ const {RoomStats}=await import('./room-stats.mjs');
+ const s=new RoomStats();
+ for(let i=0;i<65;i++)s.wrote({roomUri:String(i),round:1});
+ s.note('0','timeouts');s.note('1','timeouts');s.wrote({roomUri:'1',round:2});
+ assert.equal(s.report('0').status,'UNAVAILABLE');
+ assert.equal(s.report('1').timeouts,1);
+ assert.equal(s.report('1').replyMs.length,1);
+ assert.equal(s.report('2').timeouts,0);
+});

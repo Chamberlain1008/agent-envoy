@@ -246,7 +246,7 @@ test('incremental wait/read, late and historical answers, scope and cursor fence
   assert.equal((await c({op:'read',room_uri})).handoff.fields.progress,'新版');
 });
 
-test('absent images keep original evidence on read, receipt and claim',async t=>{
+test('absent images keep original evidence on read and receipt but prevent claim',async t=>{
   const {start,c,g,pair}=await setup(t);start();
   pair.schedule=()=>{};
   const job=await c({...initial,background:true,context:{...context,evidence:'test evidence '.repeat(80)}});
@@ -255,11 +255,16 @@ test('absent images keep original evidence on read, receipt and claim',async t=>
   await g({op:'send',room_uri,expected_round:1,content:'[Envoy image abcdefab1234cdef · use verified attachments only]',mode:'done',next_turn:'done'});
   const options={known_context,detail:'compact'};
   const out=await c({op:'tasks',action:'claim',job_id:job.job_id,...options});
-  assert.equal(out.status,'CLAIMED');
-  for(const result of [out,await c({op:'read',room_uri,...options}),
+  assert.equal(out.status,'NOT_READY');
+  assert.equal(out.lease,undefined);
+  const row=await c({op:'tasks',action:'list',job_id:job.job_id});
+  assert.equal(row.tasks[0].state,'held');
+  const check=await c({op:'tasks',action:'claim',job_id:job.job_id,recheck:true});
+  assert.equal(check.status,'MATERIAL_EXPIRED');
+  for(const result of [await c({op:'read',room_uri,...options}),
     await c({op:'read',receipt_id,pair_code:pair.revision.slice(-8),...options})]){
     assert.ok(result.attachmentWarning);
     assert.equal((result.room??result).handoff.fields.evidence,'test evidence '.repeat(80));
   }
-  assert.equal((await c({op:'tasks',action:'hold',job_id:job.job_id,lease:out.lease})).status,'HELD');
+
 });

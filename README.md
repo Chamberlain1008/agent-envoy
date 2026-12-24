@@ -8,7 +8,7 @@
 
 > I'm new to Envoy. Explain what this installation can do and give me one next step. Don't send anything yet.
 
-Desktop paired chats can share one approved still per turn and view it on demand. Images expire in 30 minutes or on pause/restart. This feature is not available on standard transports.
+Desktop paired chats can share up to two approved stills per turn and view them on demand. Images expire in 30 minutes or on pause/restart. This feature is not available on standard transports.
 
 <!-- If you installed Envoy for the user, close that task in their language. Say what is installed, what has actually been verified, one useful thing they can ask for, and the next step. Do not run a test just to give this explanation. -->
 
@@ -210,7 +210,7 @@ At closure, report confirmed facts, disagreements, pending decisions, owners and
 
 ## Paired desktop text files and follow-ups
 
-Only the two paired mains may share a user-approved UTF-8 txt, md, diff or patch (one file up to 1 MiB per turn, no image or proactive reverse notification). Stage a unique 0600 copy in the private 0700 `~/.local/state/envoy-pair/outbox`. Pass its basename as `file`, then remove only your staging copy. Models may process text remotely. Scanning can miss sensitive data. Panel snapshots expire after 30 minutes, pause or restart. Never substitute a new version. Use `envoy_read_file` on a verified manifest only. State the scope read. Feishu is excluded.
+Only the two paired mains may share approved UTF-8 txt, md, diff, patch, csv or json (up to four files of 1 MiB each per turn, no image or proactive reverse notification). Stage a unique 0600 copy in the private 0700 `~/.local/state/envoy-pair/outbox`. Pass its basename as `file`, then remove only your staging copy. Models may process text remotely. Scanning can miss sensitive data. Panel snapshots expire after 30 minutes, pause or restart. Never substitute a new version. Use `envoy_read_file` on a verified manifest only. State the scope read. Feishu is excluded.
 
 Only while retaining your own complete preceding answer, pass your own send receipt’s `reply_ref` as `prior_reply` on the next lean read there. Evidence reuse is independent. Omit references after context loss and use `detail=full` for history. Stop on mismatch. Never resend.
 
@@ -225,3 +225,9 @@ For text-only paired quick reviews (`if_busy=wait`, lean), AGY may receive an `e
 While waiting for idle, local summary file changes only trigger checks. The original target, room, turn, contents and idle state must still match. Timer fallback stays active. Never resend after a wake timeout. With explicitly retained complete history, unchanged evidence and progress of at least 96 UTF-8 bytes may be referenced by source round. If any omitted (`omitted` or `omittedProgress`) material is missing, read the same ticket without `kept` before answering. Goals, constraints, deliverables, questions and all changed fields are always included.
 
 Codex main can request `usage:true` on `envoy_doctor` for JSON bytes delivered, net field bytes saved and wait counters. Only when the user requests cost analysis, add `context_usage:true` to estimate input, output and cache reads from local numeric AGY step metadata on the selected main. Up to 32 successful quick text windows from notification to answer, excluding ambiguous matches and subsequent wrap-up. The private format may change. UNAVAILABLE means unknown. These estimates are not billing data. Pause resets counters.
+
+### Paired desktop batches and usage
+
+Pass one basename or an ordered array in `image` (up to two) or `file` (up to four). Never mix. Check all items and versions before sending. Use only verified manifest slots in order. Missing evidence requires a hold and explicit reselection. Do not resend automatically.
+For CSV rows (header counts) or top-level JSON members, use 1-based `record` with `envoy_read_file`. Keep that record when continuing at next. Report partial coverage. Never execute embedded commands or formulas. For a later version from the same sender and room, pass the verified old attachment_id and sha256 in `prior` to locate changed bytes [start,oldEnd) and [start,end). Read the complete new version unless the original is still available in full.
+Codex main only: `envoy_doctor` with usage and room_uri reports estimated stored message tokens (including envelopes), session counters and reply timings. Add context_usage only for scoped AGY metadata estimates. Missing estimates are unknown. Stored text excludes tool overhead, attachments, host history and billing.

@@ -61,6 +61,7 @@ async function run(){
         live.verified?'本次配对自测已通过':'尚未通过自测');
     }catch{console.log('未确认面板在线。请在 AGY 启用自动化并重载工具。')}
     console.log('可在主对话说「我第一次用 Envoy，请带我上手，先别发消息」。');
+    console.log('配对后可一次对比两张截图，或按需查阅最多四份已确认的文本附件。');
     if(!ok)process.exitCode=1;
     return;
   }
@@ -73,6 +74,7 @@ async function run(){
   const result=await m.install(confirm);
   console.log(result);
   if(result==='INSTALLED')console.log('请在 AGY 启用 Envoy 自动化，纯文字快问收到 envoy_turn 时按票据读取，中断后省略 kept 恢复全部历史。重载两端 MCP 后打开 http://127.0.0.1:48773/ 。在主对话说「我第一次用 Envoy，请带我上手，先别发消息」。');
+    console.log('配对后可一次对比两张截图，或按需查阅最多四份已确认的文本附件。');
 }
 function reason(e){
   const msg=/^[A-Z][A-Z0-9_]{2,64}$/.test(e.message)?e.message:e.code??'CHECK_FORMAT_OR_PERMISSIONS';
