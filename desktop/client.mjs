@@ -38,8 +38,12 @@ export async function call(role,id,args,path=socketPath){
   if(args.file_data!==undefined||args.file_kind!==undefined)return {isError:true,status:'INVALID_FILE'};
   if(args.upload!==undefined)return {isError:true,status:'INVALID_IMAGE'};
   const {full_res,...payload}=args;
-  if(full_res===true&&![args.image].flat().some(name=>typeof name==='string'&&name.trim()))
-    return {isError:true,status:'BAD_IMAGE_REQUEST'};
+  if(full_res!==undefined&&typeof full_res!=='boolean')return {isError:true,status:'BAD_IMAGE_REQUEST'};
+  if(full_res||args.image!==undefined){
+    const images=Array.isArray(args.image)?args.image:[args.image];
+    if(!images.length||!images.every(name=>typeof name==='string'&&name.trim()))
+      return {isError:true,status:'BAD_IMAGE_REQUEST'};
+  }
   args=payload;
   const batch=Array.isArray(args.file)||Array.isArray(args.image);
   const names=Array.isArray(args.file)?args.file:args.image;
@@ -51,7 +55,7 @@ export async function call(role,id,args,path=socketPath){
   if(args.file!==undefined){
     if(args.image!==undefined||args.notify_codex!==undefined||!['handoff','open','send'].includes(args.op)||
        typeof args.content!=='string'||!args.content.trim())return {isError:true,status:'BAD_FILE_REQUEST'};
-    const info=await plain({op:'doctor'});
+    const info=await plain({op:'doctor',includeContext:false});
     if(info.status!=='READY')return {isError:true,status:info.status};
     if(!info.files||!info.scope||((batch||/\.(csv|json)$/i.test(args.file))&&!info.attachmentBatch))return {isError:true,status:'RELOAD_REQUIRED'};
     if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};
@@ -72,7 +76,7 @@ export async function call(role,id,args,path=socketPath){
   if(args.image!==undefined){
     if(!['handoff','send','open'].includes(args.op)||typeof args.content!=='string'||!args.content.trim())
       return {isError:true,status:'BAD_IMAGE_REQUEST'};
-    const info=await plain({op:'doctor'});
+    const info=await plain({op:'doctor',includeContext:false});
     if(info.status!=='READY')return {isError:true,status:info.status};
     if(!info.images||!info.scope||(batch&&!info.attachmentBatch))return {isError:true,status:'RELOAD_REQUIRED'};
     if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};

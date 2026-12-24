@@ -26,7 +26,14 @@ test('doctor reports paired numeric context only and tolerates unavailable hosts
   const {pair,c,g,start,other}=fixture(t);start();
   const self={unit:'tokens',value:10,level:'light'},peer={unit:'steps',value:1000,level:'heavy'};
   pair.available=(role,id)=>({id,title:'private title',path:'/private/path',context:role==='agy'?peer:self});
+  const lookup=t.mock.method(pair,'lookup');
+  const preflight=await c('doctor',{includeContext:false});
+  assert.equal(preflight.status,'READY');
+  assert.equal(preflight.context,undefined);
+  assert.equal(preflight.contextHint,undefined);
+  assert.equal(lookup.mock.callCount(),0);
   const info=await c('doctor');
+  assert.equal(lookup.mock.callCount(),2);
   assert.deepEqual(info.context,{self,peer});
   assert.match(info.contextHint,/摘录/);
   assert.doesNotMatch(JSON.stringify(info),/private/);

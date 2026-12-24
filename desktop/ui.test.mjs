@@ -55,6 +55,18 @@ test('context bands, cold threshold and absent metrics',()=>{
   assert.equal(classifyContext('agy'),undefined);
   assert.equal(classifyContext('other',{steps:1}),undefined);
 });
+test('context normalizes host timestamps and omits ambiguous units and invalid clocks',()=>{
+  const now=1700000000000;
+  const base={unit:'steps',value:1,level:'light'};
+  const classify=(updatedAt,time=now)=>classifyContext('agy',{steps:1,updatedAt},time);
+  for(const raw of [1700000000,1700000000000,1700000000000000,1700000000000.9,
+    ' 2023-11-14T23:13:20.000123456+0100 ','2023-11-14 22:13:20Z'])
+    assert.deepEqual(classify(raw),{...base,cold:false,updatedAt:now});
+  for(const raw of [1,5,0,-1,1e9-1,1e10,1e12-1,1e14,1e15-1,Number.MAX_SAFE_INTEGER+1,NaN,Infinity,
+    '1','1700000000','2026-12-24 15:06:55','0001-01-01 00:00:00+00:00'])
+    assert.deepEqual(classify(raw),base);
+  assert.deepEqual(classify(now,NaN),base);
+});
 test('host checks omit titles on lookup, exclude child, archived and killed chats',t=>{
   const home=fs.mkdtempSync(join(tmpdir(),'catalog-check-'));
   t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
@@ -79,6 +91,7 @@ test('host checks omit titles on lookup, exclude child, archived and killed chat
   }
   assert.equal(available('codex','invalid',home),undefined);
   assert.ok(list.codex[0].title==='name with whitespace');
+  t.mock.method(Date,'now',()=>Date.UTC(2026,11,25));
   for(const [role,path,table,stamp,count,unit,value] of [
     ['codex','.codex/state_5.sqlite','threads','updated_at','tokens_used','tokens',5000000],
     ['agy','.gemini/antigravity/conversation_summaries.db','conversation_summaries','last_modified_time','step_count','steps',1000]
@@ -90,8 +103,16 @@ test('host checks omit titles on lookup, exclude child, archived and killed chat
       db.exec('ALTER TABLE '+table+' ADD COLUMN '+count+' INTEGER DEFAULT '+value);
       const expected={unit,value,level:'heavy'};
       assert.deepEqual(available(role,ids[0],home).context,expected);
-      db.exec('ALTER TABLE '+table+' ADD COLUMN '+stamp+' INTEGER DEFAULT '+(role==='agy'?1700000000000:1700000000));
-      const context={...expected,cold:true,updatedAt:1700000000000};
+      const updatedAt=role==='agy'?Date.UTC(2026,11,24,15,6,55,964):1700000000000;
+      if(role==='agy'){
+        db.exec('ALTER TABLE conversation_summaries ADD COLUMN last_modified_time TEXT');
+        const update=db.prepare('UPDATE conversation_summaries SET last_modified_time=? WHERE conversation_id=?');
+        update.run('2026-12-24 15:06:55.964343+00:00',ids[0]);
+        update.run('0001-01-01 00:00:00+00:00',ids[1]);
+        update.run('1',ids[2]);
+        for(const id of ids.slice(1,3))assert.deepEqual(available(role,id,home).context,expected);
+      }else db.exec('ALTER TABLE threads ADD COLUMN updated_at INTEGER DEFAULT 1700000000');
+      const context={...expected,cold:true,updatedAt};
       assert.deepEqual(catalog(home)[role][0].context,context);
       assert.deepEqual(available(role,ids[0],home).context,context);
     }finally{db.close()}

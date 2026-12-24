@@ -144,7 +144,7 @@ export async function readVisible(args,exchange){
     return failed('BAD_CONTEXT_OPTIONS');
   let scope;
   if(eligible){
-    const info=await exchange({op:'doctor'});
+    const info=await exchange({op:'doctor',includeContext:false});
     if(info.status!=='READY'||!info.scope)return failed(info.status==='READY'?'SESSION_CHANGED':info.status);
     if(wire.scope!==undefined&&wire.scope!==info.scope)return failed('SESSION_CHANGED');
     wire.scope=scope=info.scope;

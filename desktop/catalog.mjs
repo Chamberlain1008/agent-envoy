@@ -5,13 +5,29 @@ import {join} from 'node:path';
 
 export const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
+function parseTimestamp(raw){
+  if(typeof raw==='string'){
+    const text=raw.trim();
+    if(!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})$/i.test(text))return;
+    const iso=text.replace(' ','T').replace(/(\.\d{3})\d+/,'$1').replace(/([+-]\d{2})(\d{2})$/,'$1:$2');
+    const ms=Date.parse(iso);
+    if(Number.isSafeInteger(ms)&&ms>=1e12&&ms<1e14)return ms;
+    return;
+  }
+  if(!Number.isFinite(raw))return;
+  if(raw>=1e9&&raw<1e10)return Math.floor(raw*1000);
+  if(raw>=1e12&&raw<1e14)return Math.floor(raw);
+  if(raw>=1e15&&raw<=Number.MAX_SAFE_INTEGER)return Math.floor(raw/1000);
+}
+
 export function classifyContext(role,metrics,now=Date.now()){
   if(role!=='codex'&&role!=='agy')return;
   const codex=role==='codex',unit=codex?'tokens':'steps';
-  const value=metrics?.[unit],updatedAt=metrics?.updatedAt;
+  const value=metrics?.[unit];
   if(!Number.isSafeInteger(value)||value<0)return;
   const level=value<(codex?500_000:200)?'light':value<(codex?5_000_000:1000)?'medium':'heavy';
-  const hasTs=Number.isSafeInteger(updatedAt)&&updatedAt>0&&updatedAt<=8.64e15;
+  const updatedAt=parseTimestamp(metrics.updatedAt);
+  const hasTs=updatedAt!==undefined&&Number.isFinite(now);
   return {unit,value,level,...(hasTs?{cold:now-updatedAt>15*60*1000,updatedAt}:{})};
 }
 
@@ -31,9 +47,6 @@ function query(role,home,id){
       (columns.has(stamp)?', '+stamp+' AS updatedAt':''):'';
     const order=columns.has(stamp)?' ORDER BY '+stamp+' DESC':'';
     function entry(row){
-      // Host summaries can store Unix seconds or milliseconds.
-      const ts=row.updatedAt;
-      if(Number.isInteger(ts)&&ts>=1e9&&ts<1e10)row.updatedAt=ts*1000;
       const context=classifyContext(role,row);
       return {id:row.id,busy:row.busy!==0,...(context?{context}:{})};
     }

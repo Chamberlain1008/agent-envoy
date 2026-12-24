@@ -166,7 +166,7 @@ export async function handoff(args,exchange){
   let scope,reviewGate,role,quickMode,idle;
   if(args.pair_code!==undefined&&!/^[0-9a-f]{8}$/.test(args.pair_code))return error('SESSION_CHANGED');
   if(bg||twice||wait!==undefined||args.pair_code!==undefined){
-    const info=await exchange({op:'doctor'});
+    const info=await exchange({op:'doctor',includeContext:false});
     if(args.pair_code!==undefined&&(info.status!=='READY'||!info.scope||info.pair_code!==args.pair_code))
       return error('SESSION_CHANGED');
     if(wait!==undefined&&(info.status!=='READY'||!info.scope||!['codex','agy'].includes(info.role)))

@@ -30,8 +30,11 @@ function sample(width=240,height=240){
    chunk('tEXt',Buffer.from('Comment\0synthetic-private')),chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
 }
 test('full_res needs an image before any RPC',async()=>{
- for(const image of [undefined,null,'',' ',[],['']])
-   assert.deepEqual(await call('codex',randomUUID(),{op:'send',image,full_res:true},'/invalid'),
+ for(const full_res of ['true',1,null])
+   assert.deepEqual(await call('codex',randomUUID(),{op:'send',content:'check',image:'valid.png',full_res},'/invalid'),
+     {isError:true,status:'BAD_IMAGE_REQUEST'});
+ for(const image of [undefined,null,'',' ',[],[''],['valid.png',''],['valid.png','  '],['valid.png',1]])
+   assert.deepEqual(await call('codex',randomUUID(),{op:'send',content:'check',image,full_res:true},'/invalid'),
      {isError:true,status:'BAD_IMAGE_REQUEST'});
 });
 test('scaled PNG IHDR preserves aspect ratio and never enlarges',{skip:process.platform!=='darwin'},async t=>{
@@ -44,6 +47,7 @@ test('scaled PNG IHDR preserves aspect ratio and never enlarges',{skip:process.p
    return [width,height];
  };
  assert.deepEqual(await size(),[800,1600]);
+ assert.deepEqual(await size({fullRes:'true'}),[800,1600]);
  assert.deepEqual(await size({fullRes:true}),[1200,2400]);
  assert.deepEqual(await size({maxEdge:800}),[400,800]);
  for(const maxEdge of [0,-1,1.5,Infinity,NaN,'800',null])await assert.rejects(size({maxEdge}),/INVALID_MAX_EDGE/);
@@ -100,11 +104,14 @@ test('MCP local image handoff, native image response, reply, identity and sessio
  assert.equal((await c('handoff',{...req,image:'alias.png'})).status,'INVALID_IMAGE');
  assert.equal((await c('handoff',{...req,pair_code:'ffffffff'===pair.revision.slice(-8)?'00000000':'ffffffff'})).status,'SESSION_CHANGED');
  assert.equal(notices.length,0);
- writeFileSync(join(outbox,'after.png'),sample());
- const batch=await c('handoff',{...req,image:[image,'after.png']});
+ const context=t.mock.method(pair,'doctorContext');
+ writeFileSync(join(outbox,'before.png'),sample(1800,900));
+ writeFileSync(join(outbox,'after.png'),sample(1000,2000));
+ const batch=await c('handoff',{...req,image:['before.png','after.png'],full_res:true,pair_code:pair.revision.slice(-8)});
  assert.equal(batch.status,'OPENED',JSON.stringify(batch).slice(0,200));
  const pairRead=await g('read',{room_uri:batch.roomUri});
- assert.deepEqual(pairRead.attachments.map(x=>x.slot),[1,2]);
+ assert.equal(context.mock.callCount(),0);
+ assert.deepEqual(pairRead.attachments.map(x=>[x.slot,x.width,x.height]),[[1,1800,900],[2,1000,2000]]);
  assert.equal(pairRead.attachmentWarning,undefined);
  for(const x of pairRead.attachments)assert.equal((await g('get_attachment',{room_uri:batch.roomUri,attachment_id:x.id})).status,'IMAGE');
  assert.equal((await c('handoff',{...req,image:[image,'alias.png']})).status,'INVALID_IMAGE');
@@ -148,10 +155,12 @@ test('phone JPEG orientation applied before removing metadata',{skip:process.pla
  mkdirSync(join(dir,'outbox'),{mode:0o700});
  const png=join(dir,'input.png'),jpg=join(dir,'sample.jpg');
  writeFileSync(png,sample());
- execFileSync('/usr/bin/sips',['-z','60','120','-s','format','jpeg',png,'--out',jpg]);
- const raw=readFileSync(jpg);
  const exif=Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000','hex');
- writeFileSync(join(dir,'outbox','phone.jpg'),Buffer.concat([raw.subarray(0,2),exif,raw.subarray(2)]));
- const converted=raster(Buffer.from(await loadImage(dir,'phone.jpg'),'base64'));
- assert.deepEqual([converted.width,converted.height],[60,120]);
+ for(const [width,height,expected] of [[120,60,[60,120]],[2400,1200,[800,1600]]]){
+   execFileSync('/usr/bin/sips',['-z',String(height),String(width),'-s','format','jpeg',png,'--out',jpg]);
+   const raw=readFileSync(jpg);
+   writeFileSync(join(dir,'outbox','phone.jpg'),Buffer.concat([raw.subarray(0,2),exif,raw.subarray(2)]));
+   const converted=raster(Buffer.from(await loadImage(dir,'phone.jpg'),'base64'));
+   assert.deepEqual([converted.width,converted.height],expected);
+ }
 });

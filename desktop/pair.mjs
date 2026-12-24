@@ -319,7 +319,7 @@ export class Pair {
         this.auth(role,id,rev);
         taskUsage={throughRound:history.currentRound,messageTokens,timing};
       }
-      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...this.doctorContext(role),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
+      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:this.doctorContext(role)),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
         ...(role==='codex'?{quickBusy:true,idleWait:true,...(a.usage===true?{quickJoinMs:joinMs}:{})}:{}),
         ...(role==='codex'&&a.usage===true&&a.context_usage===true?
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),

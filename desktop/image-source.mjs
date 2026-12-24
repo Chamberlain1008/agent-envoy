@@ -41,7 +41,7 @@ export async function loadImage(base,name,{fullRes=false,maxEdge=defaultMaxImage
     const width=Number(stdout.match(/pixelWidth:\s*(\d+)/)?.[1]);
     const height=Number(stdout.match(/pixelHeight:\s*(\d+)/)?.[1]);
     dimensions(width,height);
-    const resize=!fullRes&&Math.max(width,height)>maxEdge?['-Z',String(maxEdge)]:[];
+    const resize=fullRes!==true&&Math.max(width,height)>maxEdge?['-Z',String(maxEdge)]:[];
     const color=['-m','/System/Library/ColorSync/Profiles/sRGB Profile.icc'];
     await sips([...color,...orient(raw),...resize,'-s','format','png',input,'--out',output]);
     return raster(await snapshot(output,maxImage+1024*1024)).bytes.toString('base64');
