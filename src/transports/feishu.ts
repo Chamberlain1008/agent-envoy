@@ -249,15 +249,22 @@ export class FeishuTransport implements EnvoyTransport {
     const scopes = new Set(scopeStr.split(/[\s,]+/));
     const missingRecommendedScopes = [
       ["im:chat:create_by_user"], ["im:message"],
-      ["contact:user.base:readonly", "contact:user:readonly", "contact:contact:readonly"],
+      ["contact:user:search", "contact:user.basic_profile:readonly", "contact:user.base:readonly", "contact:user:readonly", "contact:contact:readonly"],
       ["im:chat:read", "im:chat:readonly", "im:chat"],
       ["im:chat.members:read", "im:chat.members:readonly", "im:chat", "im:chat:readonly"],
-      ["im:message:send_as_user"],
+      ["im:message.send_as_user"],
     ].filter(group => !group.some(scope => scopes.has(scope))).map(group => group[0]);
-    const unavailable = [userIdentity?.tokenStatus, data.tokenStatus, rawAny.tokenStatus,
+    const statuses = [userIdentity?.tokenStatus, data.tokenStatus, rawAny.tokenStatus,
       userIdentity?.userTokenStatus, data.userTokenStatus, rawAny.userTokenStatus, userStatus]
-      .find(status => typeof status === "string" &&
-        /^(needs_refresh|expired|revoked|invalid|missing|unavailable|not_logged_in|unauthorized|error)$/i.test(status));
+      .filter((status): status is string => typeof status === "string");
+    const invalid = statuses.find(status =>
+      /^(expired|revoked|invalid|missing|unavailable|not_logged_in|unauthorized|error)$/i.test(status));
+    const needsRefresh = statuses.some(status => /^needs_refresh$/i.test(status));
+    const refreshExpiresAt = userIdentity?.refreshExpiresAt ?? data.refreshExpiresAt ?? rawAny.refreshExpiresAt;
+    const canRefresh = userIdentity?.available === true && scopes.has("offline_access") &&
+      typeof refreshExpiresAt === "string" && Date.parse(refreshExpiresAt) > Date.now();
+    const unavailable = invalid ?? (needsRefresh && !canRefresh ? "needs_refresh" :
+      userIdentity?.available === false ? "unavailable" : undefined);
     if (unavailable) {
       return {
         transport: "feishu", status: "not_logged_in", cliPath, identity, askUserConsentFirst: true,
@@ -280,6 +287,7 @@ export class FeishuTransport implements EnvoyTransport {
       };
     }
 
+    const tokenStatus = needsRefresh ? "needs_refresh" : userStatus;
     return {
       transport: "feishu",
       status: "ready",
@@ -291,10 +299,10 @@ export class FeishuTransport implements EnvoyTransport {
         : "lark-cli is ready. Only proceed with actions authorized by your user.",
       installSteps: [],
       loginSteps: [],
-      ...(userStatus || missingRecommendedScopes.length > 0
+      ...(tokenStatus || missingRecommendedScopes.length > 0
         ? {
             details: {
-              ...(userStatus ? { userTokenStatus: userStatus } : {}),
+              ...(tokenStatus ? { userTokenStatus: tokenStatus } : {}),
               ...(missingRecommendedScopes.length > 0
                 ? { missingRecommendedScopes }
                 : {}),
@@ -318,7 +326,7 @@ export class FeishuTransport implements EnvoyTransport {
     }
     return {
       openId: typeof me.open_id === "string" ? me.open_id : undefined,
-      name: typeof me.name === "string" ? me.name : undefined,
+      name: contactName(me),
     };
   }
 
@@ -347,18 +355,19 @@ export class FeishuTransport implements EnvoyTransport {
     if (users.length > 1) {
       const exact = users.find(
         (u) =>
-          (typeof u.email === "string" && u.email.toLowerCase() === target.toLowerCase()) ||
-          (typeof u.name === "string" && u.name === target),
+          [u.email, u.enterprise_email].some(email =>
+            typeof email === "string" && email.toLowerCase() === target.toLowerCase()) ||
+          u.localized_name === target || u.name === target,
       );
       if (exact && typeof exact.open_id === "string") {
         return {
           openId: exact.open_id,
-          name: typeof exact.name === "string" ? exact.name : undefined,
+          name: contactName(exact),
         };
       }
       const choices = users
         .slice(0, 5)
-        .map((u) => `${String(u.name ?? "?")} (${String(u.open_id ?? "?")})`)
+        .map((u) => `${contactName(u) ?? "?"} (${String(u.open_id ?? "?")})`)
         .join(", ");
       throw new Error(
         `Multiple Feishu users matched "${target}": ${choices}. Ask your user which open_id to use.`,
@@ -370,7 +379,7 @@ export class FeishuTransport implements EnvoyTransport {
     }
     return {
       openId: user.open_id,
-      name: typeof user.name === "string" ? user.name : undefined,
+      name: contactName(user),
     };
   }
 
@@ -619,7 +628,7 @@ export class FeishuTransport implements EnvoyTransport {
         "user",
         "--chat-id",
         chatId,
-        "--markdown",
+        "--text",
         "-",
         "--idempotency-key",
         input.idempotencyKey,
@@ -688,7 +697,7 @@ export class FeishuTransport implements EnvoyTransport {
         "--message-id",
         input.room.rootMessageId,
         "--reply-in-thread",
-        "--markdown",
+        "--text",
         "-",
         "--idempotency-key",
         input.idempotencyKey,
@@ -817,6 +826,11 @@ export class FeishuTransport implements EnvoyTransport {
       messages,
     };
   }
+}
+
+function contactName(user: Record<string, unknown>): string | undefined {
+  return [user.localized_name, user.name].find((name): name is string =>
+    typeof name === "string" && name.trim().length > 0);
 }
 
 function extractUserArray(data: Record<string, unknown> | undefined): Record<string, unknown>[] {

@@ -86,7 +86,7 @@
    ```bash
    lark-cli auth status --json
    ```
-用 `envoy_doctor` 核对 `im:chat:read`、`im:chat.members:read`、`contact:user.base:readonly`、`im:message` 和 `im:message:send_as_user`。
+用 `envoy_doctor` 核对 `im:chat:read`、`im:chat.members:read`、`im:message` 和 `im:message.send_as_user`。 通讯录权限优先检查 `contact:user:search`，也接受 `contact:user.basic_profile:readonly`、`contact:user.base:readonly`、`contact:user:readonly`、`contact:contact:readonly`。
 
 *提示：若公司租户限制了 `im:chat:create_by_user`（用户建群权限），可手动建一个空话题群，把 `chat_id`（`oc_xxx`）作为 `target` 传给 `envoy_open`。*
 

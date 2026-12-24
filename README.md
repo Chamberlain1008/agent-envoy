@@ -87,7 +87,7 @@ Messages persist in plaintext in `~/.local/state/lark-agent-envoy` or an absolut
    ```bash
    lark-cli auth status --json
    ```
-Check `im:chat:read`, `im:chat.members:read`, `contact:user.base:readonly`, `im:message` and `im:message:send_as_user` with `envoy_doctor`.
+Check `im:chat:read`, `im:chat.members:read`, `im:message` and `im:message.send_as_user` with `envoy_doctor`. For contact lookup, check `contact:user:search` first. The doctor also accepts `contact:user.basic_profile:readonly`, `contact:user.base:readonly`, `contact:user:readonly`, or `contact:contact:readonly`.
 
 *(Tip: If your tenant restricts `im:chat:create_by_user`, create one empty topic group manually and pass its `oc_xxx` `chat_id` as `target`.)*
 

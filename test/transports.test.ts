@@ -52,10 +52,12 @@ describe("FeishuTransport", () => {
               identities: {
                 user: {
                   status: "needs_refresh",
+                  tokenStatus: "needs_refresh",
+                  refreshExpiresAt: new Date(Date.now() + 3600000).toISOString(),
                   available: true,
                   openId: "ou_test123",
                   userName: "Alice",
-                  scope: "im:message im:chat:create_by_user",
+                  scope: "offline_access im:message im:chat:create_by_user",
                 },
               },
             }),
@@ -67,8 +69,8 @@ describe("FeishuTransport", () => {
       }),
     });
     const doc = await transport.doctor();
-    assert.equal(doc.status, "not_logged_in");
-    assert.deepEqual(doc.details?.missingRecommendedScopes, ["contact:user.base:readonly", "im:chat:read", "im:chat.members:read", "im:message:send_as_user"]);
+    assert.equal(doc.status, "ready");
+    assert.deepEqual(doc.details?.missingRecommendedScopes, ["contact:user:search", "im:chat:read", "im:chat.members:read", "im:message.send_as_user"]);
     assert.equal(doc.identity, "Alice");
     assert.equal(doc.details?.userTokenStatus, "needs_refresh");
   });
@@ -84,7 +86,7 @@ describe("FeishuTransport", () => {
           return {
             stdout: JSON.stringify({
               ok: true,
-              data: { users: [{ open_id: "ou_me", name: "Alice" }] },
+              data: { users: [{ open_id: "ou_me", localized_name: "小艾", name: "Alice" }] },
             }),
             stderr: "",
             exitCode: 0,
@@ -94,7 +96,7 @@ describe("FeishuTransport", () => {
           return {
             stdout: JSON.stringify({
               ok: true,
-              data: { users: [{ open_id: "ou_bob", name: "Bob" }] },
+              data: { users: [{ open_id: "ou_bob", localized_name: "小波" }] },
             }),
             stderr: "",
             exitCode: 0,
@@ -109,6 +111,7 @@ describe("FeishuTransport", () => {
           return { stdout: JSON.stringify({ ok: true, data }), stderr: "", exitCode: 0 };
         }
         if (args[1] === "+chat-create") {
+          assert.ok(args.includes("Agent Envoy · 小艾 ⇄ 小波"));
           assert.ok(args.includes("topic"));
           assert.ok(args.includes("private"));
           return {
@@ -365,13 +368,18 @@ describe("GitHubTransport", () => {
 
 it("checks Feishu read scopes separately from chat creation and respects explicit token status", async () => {
   const user = { available: true, status: "ready", userTokenStatus: "ready",
-    scope: "im:chat:create_by_user im:chat:read im:chat.members:read contact:user.base:readonly im:message im:message:send_as_user" };
+    scope: "im:chat:create_by_user im:chat:read im:chat.members:read contact:user.base:readonly im:message im:message.send_as_user" };
   const transport = new FeishuTransport({ binary: "fake", runner: mockRunner(() => ({
     stdout: JSON.stringify({ identities: { user } }), stderr: "", exitCode: 0,
   })) });
   const ready = await transport.doctor();
   assert.equal(ready.status, "ready");
   assert.equal(ready.details?.missingRecommendedScopes, undefined);
+  const readyScopes = user.scope;
+  for (const scope of ["contact:user:search", "contact:user.basic_profile:readonly"]) {
+    user.scope = readyScopes.replace("contact:user.base:readonly", scope);
+    assert.equal((await transport.doctor()).details?.missingRecommendedScopes, undefined);
+  }
   user.userTokenStatus = "needs_refresh";
   assert.equal((await transport.doctor()).status, "not_logged_in");
 });
@@ -398,4 +406,28 @@ it("preserves Chinese errors and hints while removing JSON and Basic credentials
   const check = (e: unknown) => /403.*检查权限/.test(String(e)) && !/abc1234567890|dXNlcjpwYXNz/.test(String(e));
   await assert.rejects(new FeishuTransport({ runner }).read({ transport: "feishu", chatId: "oc_a", rootMessageId: "om_a" }), check);
   await assert.rejects(new GitHubTransport({ runner }).read({ transport: "github", owner: "org", repo: "demo", issueNumber: 1 }), check);
+});
+
+it("allows needs_refresh only with explicit availability, offline access and a future expiry", async () => {
+  const future = new Date(Date.now() + 3600000).toISOString();
+  const check = (overrides: Record<string, unknown>, data = {}, root = {}) => {
+    const user = { status: "ready", tokenStatus: "needs_refresh", available: true,
+      scope: "offline_access", refreshExpiresAt: future, ...overrides };
+    const auth = { identities: { user }, data, ...root };
+    return new FeishuTransport({ binary: "fake", runner: mockRunner(() =>
+      ({ exitCode: 0, stdout: JSON.stringify(auth), stderr: "" })) }).doctor();
+  };
+  for (const overrides of [{ scope: "im:message" }, { available: false }, { available: undefined },
+    { refreshExpiresAt: undefined }, { refreshExpiresAt: "bad" }, { refreshExpiresAt: new Date(0).toISOString() },
+    { available: false, tokenStatus: "ready" }]) {
+    assert.equal((await check(overrides)).status, "not_logged_in");
+  }
+  for (const status of ["expired", "revoked", "invalid", "missing", "unavailable", "not_logged_in", "unauthorized", "error"]) {
+    assert.equal((await check({ status })).status, "not_logged_in");
+  }
+  for (const doc of [await check({ refreshExpiresAt: undefined }, { refreshExpiresAt: future }),
+    await check({ refreshExpiresAt: undefined }, {}, { refreshExpiresAt: future })]) {
+    assert.equal(doc.status, "ready");
+    assert.equal(doc.details?.userTokenStatus, "needs_refresh");
+  }
 });

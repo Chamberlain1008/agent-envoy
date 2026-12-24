@@ -1,3 +1,4 @@
+import { formatEnvelope } from "../src/protocol.js";
 import { EnvoyEngine } from "../src/engine.js";
 import { it } from "node:test";
 import assert from "node:assert/strict";
@@ -61,11 +62,13 @@ it("reconciles timed out comments by author and marker across pages", async () =
 
 const larkOpen = { ...opening, target: "ou_peer" };
 const larkReply = { ...opening, room: { transport: "feishu" as const, chatId: "oc_a", rootMessageId: "om_a" } };
-function chatMock(scenario: string) {
-  const mock = { scenario, writes: 0 };
-  const runner: CommandRunner = async (_, args) => {
+function chatMock(scenario: string, peers: Record<string, string>[] = []) {
+  const sent: { args: string[]; stdin?: string }[] = [];
+  const mock = { scenario, writes: 0, sent };
+  const runner: CommandRunner = async (_, args, opts) => {
     const s = mock.scenario;
     const data = (value: unknown) => ok({ ok: true, data: value });
+    if (args[0] === "contact" && args.includes("--query")) return data({ users: peers });
     if (args[0] === "contact") return data({ users: s === "missing" ? [] : [{ open_id: "ou_self" }] });
     switch (args[1]) {
       case "+chat-search": return data({ items: (s === "two" ? ["oc_a","oc_b"] : ["oc_a"])
@@ -79,7 +82,7 @@ function chatMock(scenario: string) {
       });
       case "+messages-mget": return data({ messages: [{ message_id: "om_a", chat_id: s === "mismatch" ? "oc_b" : "oc_a" }] });
       case "+messages-reply":
-      case "+messages-send": mock.writes++; return data({ message_id: "om_a" });
+      case "+messages-send": sent.push({ args, stdin: opts?.stdin }); mock.writes++; return data({ message_id: "om_a" });
       case "+chat-create": throw new Error("unexpected create");
       default: return data({});
     }
@@ -306,3 +309,30 @@ for (const operation of ["list", "view"]) {
     assert.equal(writes, 0);
   });
 }
+
+it("disambiguates both Feishu email and name fields and displays localized names", async () => {
+  const { lark } = chatMock("ok", [
+    { open_id: "ou_other", localized_name: "  ", name: "Other" },
+    { open_id: "ou_peer", localized_name: "小波", name: "Bob", email: "Bob@a.test", enterprise_email: "Bob@b.test" },
+  ]);
+  for (const target of ["小波", "Bob", "bob@A.test", "bob@B.test"]) {
+    assert.equal((await lark.open({ ...larkOpen, target })).peerIdentity, "小波");
+  }
+  await assert.rejects(lark.open({ ...larkOpen, target: "bob" }), /Other \(ou_other\), 小波 \(ou_peer\)/);
+});
+
+it("sends the exact bound Feishu envelope and multiline body as plain text on both commands", async () => {
+  const { mock, lark } = chatMock("ok");
+  const envelope = (round: number) => formatEnvelope({
+    round, maxRounds: 6, mode: "read_only", from: "ou_self", next: "ou_peer",
+  }, "# 标题\n\n## Detail\n*literal*  \nlast line");
+  await lark.open({ ...larkOpen, formattedBody: envelope(1) });
+  await lark.send({ ...larkReply, formattedBody: envelope(2), idempotencyKey: "demo-2" });
+  assert.deepEqual(mock.sent.map(({ args }) => args[1]), ["+messages-send", "+messages-reply"]);
+  for (const [index, { args, stdin }] of mock.sent.entries()) {
+    const start = args.indexOf("--text");
+    assert.deepEqual(args.slice(start, start + 4), ["--text", "-", "--idempotency-key", "demo-" + (index + 1)]);
+    assert.ok(!args.includes("--markdown"));
+    assert.equal(stdin, envelope(index + 1));
+  }
+});
