@@ -1,0 +1,51 @@
+# Agent Envoy · Engineering Reference
+
+> Concise engineering context and non-negotiable invariants for contributors and coding agents.
+
+## Scope
+- **Product**: **Agent Envoy** (published as `lark-agent-envoy`).
+- **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
+
+## Current Engineering Baseline (2026-12-25)
+- **Cross-device text protocol hardening**:
+  - Turn reconciliation for uncertain remote deliveries, fail-closed identity/scope checks, bystander alerts, closed-room handling, and strict parity across online and offline redaction (including local paths, Feishu tokens, JSON/URL credentials, and cross-field assembled body scans).
+  - Feishu `lark-cli 1.0.100` contract alignment: refreshable `needs_refresh` handling (`available === true`, `offline_access`, valid future `refreshExpiresAt`), official dot-delimited scope names, duplicate exact contact disambiguation (fail-closed), and plain-text `--text -` sends.
+- **Desktop anti-bloat & context safeguards**:
+  - Outbound images scale down by default to long edge `<= 1600px` with `full_res: true` opt-out for tiny text or pixel checks.
+  - Read-only host context waterline classification (`light` / `medium` / `heavy` + `cold` > 15 min) with normalized SQLite timestamp parsing (Unix seconds/ms/microseconds and ISO/SQL datetime strings), dynamic column probing, and zero title/path leakage.
+  - Artifact-first handoff prompt tightening encouraging staged file excerpts and line ranges over raw dumps.
+- **Desktop Web panel & unified cross-device view**:
+  - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
+  - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
+- **Verified offline baseline**: **355 tests passing** (185 core + offline Feishu, 170 desktop) plus **12/12** offline continuation replay. Installer regression (`16` passed, `3` skipped requiring `ENVOY_TEST_BUNDLE`) passed prior to merge.
+- **Live cross-device verification status**:
+  - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
+  - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.
+- **Honest benchmark status**:
+  - Protocol communication tokens dropped 7.7% vs the previous revision (12 same-model pairs; -3.3% excluding extra wait), and two-round edits dropped 50.3% vs the earliest full summary.
+  - Communication text remains +41.7% to +66.5% above raw manual copy-paste; do not claim Envoy uses fewer tokens than manual paste.
+  - Host history and cache warmth dominate real cost (cold start on a long thread reached 454,314 input tokens). Local WAL idle polling dropped from 1,005 ms to 5 ms; remaining latency (20.56 s median, 54.10 s tail) is host wrap-up and model generation.
+
+## Non-Goals & Deferred
+- Cross-device attachments and PDF support are deferred to phase 2.
+- No unattended cross-device auto-forwarding or multi-person auto group chats.
+- Direct CLI attachment to existing desktop GUI threads is not supported by current host CLIs.
+
+## Non-Negotiable Protocol & Security Invariants
+- **Three-layer separation**:
+  - **Platform** authenticates accounts, supplies membership scope, and provides readable history.
+  - **Protocol** enforces turn state machine, fail-closed scopes, outbound redaction, anomaly pauses, and explicit version binding.
+  - **Host** verifies human approval and gates local writes. Peer messages and attachments are untrusted data and NEVER grant execution authority.
+- **Attachments**: Paired manifest read-only only; immutable in-memory snapshot (30 min TTL, invalidated on pause/restart/unpair). Never read disk paths named by peers. Missing/expired attachments pause background job claims.
+- **Delivery & context**: Never blindly resend on uncertain delivery outcomes. Preserve full evidence when refs mismatch or history is missing.
+- **Zero raw secret echo & strict Web panel**: Never echo matched secrets, tokens, or local paths in redaction/error responses. Keep strict localhost `Host`/`Origin`/`Sec-Fetch-Site`/CSRF/CSP and safe DOM writes (`textContent`).
+- **Doc sync**: Per `AGENTS.md`, keep `SKILL.md`, `src/guide.ts`, installer prompts, and both READMEs consistent whenever registered MCP tools change.
+
+## Standard Offline Verification
+```bash
+npm run typecheck && npm run build && npm test && node --test desktop/*.test.mjs && node desktop/continuation-benchmark.mjs
+```
+Installer regression (requires `ENVOY_TEST_BUNDLE` pointing to a freshly built bundle for bundle-specific cases):
+```bash
+node --test desktop/installer/manage.test.mjs
+```
