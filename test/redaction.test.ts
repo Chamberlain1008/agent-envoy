@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { scanOutbound } from "../src/redaction.js";
+import { safeDiagnostic, scanOutbound } from "../src/redaction.js";
 
 describe("outbound redaction gate", () => {
   it("allows clean ops facts, IPs, Feishu IDs, and length-only placeholders", () => {
@@ -78,7 +78,8 @@ it("blocks local references and Feishu tokens through normalized and nested enco
 
 it("allows web routes, relative paths, branches and hyphenated technical terms", () => {
   for (const text of [
-    "https://api.github.com/users/octocat", "https://open.feishu.cn/open-apis/contact/v3/users/ou_123",
+    "http://localhost:8080/users/1", "https://users/foo", "view-source:https://example.com/users/1",
+    "envoy://feishu/oc_a/om_1", "https://api.github.com/users/octocat", "https://open.feishu.cn/open-apis/contact/v3/users/ou_123",
     "https://github.com/org/private/issues/1", "GET /api/v1/users/profile", "src/pages/home/index.tsx",
     "docs/private/design.md", "packages/tmp/helper.ts", "src/var/config.ts",
     "https://example.com/t-shirt-sizing-guide", "u-boot-raspberrypi-64bit", "t-distributed-stochastic",
@@ -109,4 +110,37 @@ it("redacts prefixed JSON credential fields and authorization headers", () => {
     assert.doesNotMatch(result.suggestedRedactedText, /abc1234567890|dXNlcjpwYXNz|encoded_text/);
     assert.match(result.suggestedRedactedText, /403.*检查权限/);
   }
+});
+
+it("blocks colon-prefixed local paths through normalization and decoding", () => {
+  for (const text of [
+    "PATH=/usr/bin:/Users/demo/bin", "file:/Users/demo/secret.txt", "path:/Users/demo/secret.txt",
+    "host:/home/demo/.ssh/id_rsa", "dir:~/secret", "path:C:\\Users\\demo\\secret",
+    "docker -v /etc:/tmp/secret", "文件：%2FUsers%2Fdemo", "错误：／Ｕｓｅｒｓ／demo", "路径：%252Fhome%252Fdemo",
+  ]) assert.equal(scanOutbound(text).ok, false, text);
+});
+
+it("keeps Chinese diagnostic context after credential redaction and normalization", () => {
+  for (const message of [
+    "错误：403（access_token=abc1234567890）检查权限",
+    "错误：403（app_secret: abc1234567890）检查权限",
+    "错误：access_token=abc1234567890（检查权限）",
+    "错误：access_token=abc1234567890：检查权限",
+    "错误：https://user:pass123@db.local/app（超时）",
+    "错误：(Authorization: Basic dXNlcjpwYXNz)检查权限",
+    "错误：(access_token=abc1234567890)检查权限",
+  ]) {
+    const diagnostic = safeDiagnostic(message);
+    assert.match(diagnostic, /^错误：.*<REDACTED.*>.*(检查权限|超时)/);
+    assert.doesNotMatch(diagnostic, /encoded_text|abc1234567890|pass123|dXNlcjpwYXNz/);
+    if (message.includes("403")) assert.ok(diagnostic.includes("403"));
+    if (message.includes(")")) assert.ok(diagnostic.includes(")检查权限"));
+  }
+});
+
+it("only trusts a complete redaction placeholder", () => {
+  assert.ok(scanOutbound("access_token=<REDACTED:x>").ok);
+  const result = scanOutbound("access_token=<REDACTED:x>REAL_SECRET12345");
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(result.suggestedRedactedText, /REAL_SECRET12345/);
 });

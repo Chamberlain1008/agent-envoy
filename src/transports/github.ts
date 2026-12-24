@@ -169,7 +169,12 @@ export class GitHubTransport implements EnvoyTransport {
         "--limit", "100", "--json", "number,url,author,body",
       ], { timeoutMs: 15_000 }).catch(commandFailure);
       if (list.exitCode !== 0) throw new Error(`Issue lookup failed (exit ${list.exitCode}): ${safeDiagnostic(list.stderr)}`);
-      const issues: GhIssueView[] = JSON.parse(list.stdout);
+      let issues: GhIssueView[];
+      try {
+        issues = JSON.parse(list.stdout);
+      } catch {
+        throw new Error("Invalid GitHub issue list (invalid JSON). " + safeDiagnostic(list.stderr));
+      }
       if (!Array.isArray(issues)) throw new Error("Invalid GitHub issue list.");
       const match = issues.find(i => sameIdentity("github", i.author?.login, selfIdentity)
         && i.body?.trimEnd().endsWith(marker));
@@ -217,13 +222,17 @@ export class GitHubTransport implements EnvoyTransport {
     if (existing) return { url: existing.url, warnings };
     const state = await this.runner(cliPath,
       ["issue", "view", String(number), "--repo", fullRepo, "--json", "state"], { timeoutMs: 10_000 });
+    if (state.exitCode !== 0) {
+      throw new Error("Cannot verify GitHub issue state (exit " + state.exitCode +
+        "). No write attempted. " + safeDiagnostic(state.stderr));
+    }
     let issueState: unknown;
     try {
       issueState = JSON.parse(state.stdout)?.state;
     } catch {
       throw new Error("Cannot verify GitHub issue state (invalid JSON). No write attempted.");
     }
-    if (state.exitCode !== 0 || issueState !== "OPEN") {
+    if (issueState !== "OPEN") {
       throw new Error("ROOM_CLOSED or unverified GitHub issue state. No write attempted.");
     }
     const res = await this.runner(cliPath,

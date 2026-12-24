@@ -161,6 +161,9 @@ it("offline preview contract: both directions, visible recipient and immutable a
     assert.equal(preview({...draft,body:"完成 85%，请核对"},audience,1).visible.body,"完成 85%，请核对");
     const local="/Users/demo/local.jpg";
     for(const body of [local,'"'+local+'"','`'+local+'`',"path="+local,"file://"+local,
+      "PATH=/usr/bin:/Users/demo/bin", "file:/Users/demo/secret.txt", "path:/Users/demo/secret.txt",
+      "host:/home/demo/.ssh/id_rsa", "dir:~/secret", "path:C:\\Users\\demo\\secret",
+      "docker -v /etc:/tmp/secret", "文件：%2FUsers%2Fdemo", "错误：／Ｕｓｅｒｓ／demo", "路径：%252Fhome%252Fdemo",
       "file:///tmp/demo","%2Fhome%2Fdemo","%252FUsers%252Fdemo","%25252FUsers%25252Fdemo",
       "文件 %EF%BC%8FUsers%EF%BC%8Fdemo","%E6%FF","~/demo","D:\\demo"]){
       assert.throws(()=>preview({...draft,body},audience,1),/BLOCKED_TEXT/);

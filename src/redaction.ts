@@ -56,7 +56,7 @@ function isLikelySafeToken(value: string): boolean {
 const PATTERN_RULES: PatternRule[] = [
   {
     type: "local_path",
-    regex: /(?:file:\/\/|(?<![A-Za-z0-9._:/-])(?:\/(?:Users|home|private|Volumes|var|tmp)\/|~\/|[a-z]:[\\/]))[^\s"<>)}\]，。：、（）]*/gi,
+    regex: /(?:file:\/\/|(?<![A-Za-z0-9._/-])(?:\/(?:Users|home|private|Volumes|var|tmp)\/|~\/|[a-z]:[\\/]))[^\s"<>)}\]，。：、（）]*/gi,
     hint: "Remove local file references before sending.",
   },
   {
@@ -79,10 +79,13 @@ const PATTERN_RULES: PatternRule[] = [
     type: "url_credentials",
     regex: /(https?:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi,
     hint: "Remove embedded credentials from URL.",
-    replace: (_m, prefix, secret, at) => ({
-      replacement: `${prefix}<REDACTED:url_credentials:len=${secret.length}>${at}`,
-      secretLen: secret.length,
-    }),
+    replace: (_m, prefix, secret, at) => {
+      if (isLikelySafeToken(secret)) return { replacement: _m, secretLen: 0 };
+      return {
+        replacement: `${prefix}<REDACTED:url_credentials:len=${secret.length}>${at}`,
+        secretLen: secret.length,
+      };
+    },
   },
   {
     type: "openai_or_api_sk",
@@ -106,7 +109,7 @@ const PATTERN_RULES: PatternRule[] = [
   },
   {
     type: "authorization",
-    regex: /\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token)\s+[^\s"',;}，。：、（）]+/gi,
+    regex: /\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token)\s+[^\s"',;})，。：、（）]+/gi,
     hint: "Remove authorization credentials before sending.",
   },
   {
@@ -127,7 +130,7 @@ const PATTERN_RULES: PatternRule[] = [
     // A redaction label such as <REDACTED:feishu_token:len=32> is not an assignment.
     type: "secret_assignment",
     regex:
-      /(?![a-z_]+:len=\d+>)\b([A-Z0-9_-]*(?:TOKEN|PASSWORD|PASSWD|SECRET|API[_-]?KEY|PRIVATE[_-]?KEY|SECRET[_-]?KEY|COOKIE)(?:[_-][A-Z0-9_-]+)?["']?)(\s*[:=]\s*)(["']?)([^\s"',;}\]，。：、（）]{6,})(\3)/gi,
+      /(?![a-z_]+:len=\d+>)\b([A-Z0-9_-]*(?:TOKEN|PASSWORD|PASSWD|SECRET|API[_-]?KEY|PRIVATE[_-]?KEY|SECRET[_-]?KEY|COOKIE)(?:[_-][A-Z0-9_-]+)?["']?)(\s*[:=]\s*)(["']?)(<REDACTED(?::[^>\s]*)?>(?=$|[\s"',;}\]():，。：、（）])|[^\s"',;}\]()，。：、（）]{6,})(\3)/gi,
     hint: "Replace secret value with <REDACTED:secret_assignment:len=N> (share length only, never value).",
     replace: (match, key, sep, quote, value, endQuote) => {
       if (isLikelySafeToken(value)) {
@@ -256,6 +259,6 @@ export function scanOutbound(text: string, options: ScanOptions = {}): ScanOutbo
 
 export function safeDiagnostic(message: string): string {
   const clean = scanOutbound(message, { strictEmails: true }).suggestedRedactedText;
-  return clean.replace(/(\bbearer\s+|(?![a-z_]+:len=\d+>)\b[A-Za-z0-9_-]*(?:token|password|passwd|secret|api[_-]?key|private[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',;}，。：、（）]+/gi,
+  return clean.replace(/(\bbearer\s+|(?![a-z_]+:len=\d+>)\b[A-Za-z0-9_-]*(?:token|password|passwd|secret|api[_-]?key|private[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',;})，。：、（）]+/gi,
     "$1<REDACTED>").slice(0, 512);
 }

@@ -277,3 +277,32 @@ it("warns about first responder binding on GitHub human handoffs", async () => {
   const opened = await gh.open({ ...opening, formattedBody: "[ENVOY | R1/6 | mode:need_decision | from:alice | next:human]\nHi" });
   assert.match(opened.warnings.join(), /first valid peer/);
 });
+
+for (const operation of ["list", "view"]) {
+  it("sanitizes GitHub " + operation + " failures before writing or exposing parser output", async () => {
+    let writes = 0;
+    const runner: CommandRunner = async (_, args) => {
+      if (args.includes("--paginate")) return ok([[]]);
+      if (args[0] === "api") return { ...ok({}), stdout: "alice" };
+      if (args[0] === "issue" && args[1] === operation) {
+        return { exitCode: operation === "list" ? 0 : 17, stdout: operation === "list" ? "SENSITIVE response" : "",
+          stderr: "denied app_secret=abc1234567890" };
+      }
+      if (args[0] === "issue") writes++;
+      return ok({ isPrivate: true });
+    };
+    const gh = new GitHubTransport({ runner, binary: "fake" });
+    await assert.rejects(operation === "list" ? gh.open(opening) : gh.send(reply), error => {
+      const text = String(error);
+      assert.match(text, /denied/);
+      assert.doesNotMatch(text, /SENSITIVE|SyntaxError|abc1234567890/);
+      if (operation === "list") assert.match(text, /invalid JSON/);
+      else {
+        assert.match(text, /exit 17/);
+        assert.doesNotMatch(text, /invalid JSON/);
+      }
+      return true;
+    });
+    assert.equal(writes, 0);
+  });
+}
