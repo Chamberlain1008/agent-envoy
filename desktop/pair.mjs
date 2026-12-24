@@ -150,6 +150,18 @@ export class Pair {
   lookup(role,id){
     return this.available?this.available(role,id):this.list()[role]?.find(x=>x.id===id);
   }
+  doctorContext(role){
+    const context={};
+    for(const host of roles){
+      try{
+        const info=this.lookup(host,this.pair[host])?.context;
+        if(info)context[host===role?'self':'peer']=info;
+      }catch{} // Missing or locked host metadata must not affect pairing.
+    }
+    if(!Object.keys(context).length)return {};
+    const hint=Object.values(context).some(x=>x.level==='heavy'||x.cold===true);
+    return {context,...(hint?{contextHint:'优先交接文件产物或简短摘录。对话较长时可考虑新开会话。'}:{})};
+  }
   // The write already committed. Wait only BEFORE the first notification.
   // Called without awaiting from dispatch so its finally releases the pair lock.
   idleBudget=30000;
@@ -307,7 +319,7 @@ export class Pair {
         this.auth(role,id,rev);
         taskUsage={throughRound:history.currentRound,messageTokens,timing};
       }
-      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
+      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...this.doctorContext(role),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
         ...(role==='codex'?{quickBusy:true,idleWait:true,...(a.usage===true?{quickJoinMs:joinMs}:{})}:{}),
         ...(role==='codex'&&a.usage===true&&a.context_usage===true?
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),

@@ -5,6 +5,16 @@ import {join} from 'node:path';
 
 export const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
+export function classifyContext(role,metrics,now=Date.now()){
+  if(role!=='codex'&&role!=='agy')return;
+  const codex=role==='codex',unit=codex?'tokens':'steps';
+  const value=metrics?.[unit],updatedAt=metrics?.updatedAt;
+  if(!Number.isSafeInteger(value)||value<0)return;
+  const level=value<(codex?500_000:200)?'light':value<(codex?5_000_000:1000)?'medium':'heavy';
+  const hasTs=Number.isSafeInteger(updatedAt)&&updatedAt>0&&updatedAt<=8.64e15;
+  return {unit,value,level,...(hasTs?{cold:now-updatedAt>15*60*1000,updatedAt}:{})};
+}
+
 // The picker needs titles. The delivery path only needs the selected ID and
 // its availability. Keep the two queries on identical eligibility predicates.
 function query(role,home,id){
@@ -14,20 +24,33 @@ function query(role,home,id){
   try{
     db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=800');
     const title=single?'':codex?', substr(name,1,80) title':', substr(title,1,80) title';
+    const table=codex?'threads':'conversation_summaries';
+    const columns=new Set(db.prepare('PRAGMA table_info('+table+')').all().map(c=>c.name));
+    const count=codex?'tokens_used':'step_count',stamp=codex?'updated_at':'last_modified_time';
+    const metrics=columns.has(count)?', '+count+' AS '+(codex?'tokens':'steps')+
+      (columns.has(stamp)?', '+stamp+' AS updatedAt':''):'';
+    const order=columns.has(stamp)?' ORDER BY '+stamp+' DESC':'';
+    function entry(row){
+      // Host summaries can store Unix seconds or milliseconds.
+      const ts=row.updatedAt;
+      if(Number.isInteger(ts)&&ts>=1e9&&ts<1e10)row.updatedAt=ts*1000;
+      const context=classifyContext(role,row);
+      return {id:row.id,busy:row.busy!==0,...(context?{context}:{})};
+    }
     const sql=codex?
-      'SELECT id, 0 busy'+title+" FROM threads WHERE archived=0 AND source IN ('vscode','cli') AND attached_thread_parent_id IS NULL"+
-        (single?' AND id=? LIMIT 1':' ORDER BY updated_at DESC LIMIT 500'):
-      "SELECT conversation_id id, (not_fully_idle OR status!='CASCADE_RUN_STATUS_IDLE') busy"+title+
+      'SELECT id, 0 busy'+title+metrics+" FROM threads WHERE archived=0 AND source IN ('vscode','cli') AND attached_thread_parent_id IS NULL"+
+        (single?' AND id=? LIMIT 1':order+' LIMIT 500'):
+      "SELECT conversation_id id, (not_fully_idle OR status!='CASCADE_RUN_STATUS_IDLE') busy"+title+metrics+
         ' FROM conversation_summaries s WHERE nesting_depth=0 AND NOT killed'+
         (single?' AND s.conversation_id=?':'')+
         ' AND NOT EXISTS (SELECT 1 FROM conversations_fts f WHERE f.conversation_id=s.conversation_id AND f.archived=1)'+
-        (single?' LIMIT 1':' ORDER BY last_modified_time DESC LIMIT 500');
+        (single?' LIMIT 1':order+' LIMIT 500');
     if(single){
       const row=db.prepare(sql).get(id);
-      return row?.id===id?{id,busy:row.busy!==0}:undefined;
+      return row?.id===id?entry(row):undefined;
     }
     return db.prepare(sql).all().filter(row=>uuid.test(row.id)).map(row=>({
-      id:row.id,title:(row.title||'未命名对话').replace(/[\p{Cc}\p{Cf}]/gu,' '),busy:row.busy!==0
+      ...entry(row),title:(row.title||'未命名对话').replace(/[\p{Cc}\p{Cf}]/gu,' ')
     }));
   }finally{db.close()}
 }

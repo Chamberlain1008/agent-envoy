@@ -157,15 +157,15 @@ export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=f
   if(!roles.includes(role)||!modesFor(role,enabled).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
     throw Error('SESSION_CHANGED');
   const peer=role==='codex'?'Gemini':'Codex';
-  const start='请用本机 Envoy 的 envoy_handoff，带 pair_code='+pairCode+'，不匹配就停止。只向 '+peer+' 提供目标、进展、约束和必要证据的摘要，限只读评审。';
+  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。简述目标、进展、约束和必要证据，优先给获准的产物片段或行号。';
   const how={
-    background:'带 background=true，发出后先交还对话，等回执再继续。',
+    background:'带 background=true，发出即交还对话，收到回执再继续。',
     quick:'只调用一次，带 '+(role==='agy'?'notify_codex=true、':'')+'wait_reply_sec=40'+
-      (deferBusy?'、if_busy="background"。若返回 DEFERRED 就交还对话，等待后台回信。':'。')+'超时先保留原房间，不要重发。',
-    twice:'两轮都带 if_busy=wait。首轮带 two_pass=true、max_rounds=4 和 wait_reply_sec=40。核对回复后在原房间用 expected_round=2 提交修改摘要和第二个问题，带 wait_reply_sec=40。超时保留原房间，不要重发。',
+      (deferBusy?'、if_busy="background"。若返回 DEFERRED 就交还对话，等待后台回信。':'。')+'超时保留原房间，不重发。',
+    twice:'两轮均带 if_busy=wait、wait_reply_sec=40。首轮加 two_pass=true、max_rounds=4。核对回复后在原房间带 expected_round=2 提交改动摘要和第二问。超时保留原房间，不重发。',
     message:'普通留言，不主动唤醒，保留房间供对方查收。'
   };
-  return start+how[mode]+'\n'+(question.trim()||'请指出当前方案最重要的遗漏，给出具体理由和可执行的建议。');
+  return start+how[mode]+'\n'+(question.trim()||'指出关键遗漏、理由和具体改法。');
 }
 
 // Search the same public metadata as the panel. Never search message bodies,

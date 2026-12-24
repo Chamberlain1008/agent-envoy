@@ -22,6 +22,25 @@ function fixture(t){
   const ping={topic:'ping only',content:'PING abc45678'};
   return {pair,dir,list,notify,codex,agy,other,worker,sent,start,pause,c,g,ping};
 }
+test('doctor reports paired numeric context only and tolerates unavailable hosts',async t=>{
+  const {pair,c,g,start,other}=fixture(t);start();
+  const self={unit:'tokens',value:10,level:'light'},peer={unit:'steps',value:1000,level:'heavy'};
+  pair.available=(role,id)=>({id,title:'private title',path:'/private/path',context:role==='agy'?peer:self});
+  const info=await c('doctor');
+  assert.deepEqual(info.context,{self,peer});
+  assert.match(info.contextHint,/摘录/);
+  assert.doesNotMatch(JSON.stringify(info),/private/);
+  assert.deepEqual((await g('doctor')).context,{self:peer,peer:self});
+  assert.equal((await c('doctor',{id:other})).context,undefined);
+  pair.available=role=>{if(role==='agy')throw Error('locked');return {context:self}};
+  assert.equal((await c('doctor')).contextHint,undefined);
+  self.cold=true;
+  assert.ok((await g('doctor')).contextHint);
+  pair.available=()=>{throw Error('locked')};
+  const missing=await c('doctor');
+  assert.equal(missing.status,'READY');
+  assert.equal(missing.context,undefined);
+});
 test('paused, one main per host, deny missing and wrong identity, no implicit replacement',async t=>{
   const {pair,c,g,start,ping,other,worker}=fixture(t);
   await assert.rejects(c('open',ping),/PAIR_PAUSED/);

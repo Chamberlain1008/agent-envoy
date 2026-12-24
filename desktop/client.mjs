@@ -37,6 +37,10 @@ export async function call(role,id,args,path=socketPath){
   if((args.prior_context!==undefined||args.prior_reply!==undefined)&&args.op!=='read')return {isError:true,status:'BAD_CONTEXT_OPTIONS'};
   if(args.file_data!==undefined||args.file_kind!==undefined)return {isError:true,status:'INVALID_FILE'};
   if(args.upload!==undefined)return {isError:true,status:'INVALID_IMAGE'};
+  const {full_res,...payload}=args;
+  if(full_res===true&&![args.image].flat().some(name=>typeof name==='string'&&name.trim()))
+    return {isError:true,status:'BAD_IMAGE_REQUEST'};
+  args=payload;
   const batch=Array.isArray(args.file)||Array.isArray(args.image);
   const names=Array.isArray(args.file)?args.file:args.image;
   if(batch&&(!Array.isArray(names)||!names.length||names.length>(args.file!==undefined?4:2)||
@@ -73,7 +77,7 @@ export async function call(role,id,args,path=socketPath){
     if(!info.images||!info.scope||(batch&&!info.attachmentBatch))return {isError:true,status:'RELOAD_REQUIRED'};
     if(args.pair_code!==undefined&&args.pair_code!==info.pair_code)return {isError:true,status:'SESSION_CHANGED'};
     let upload;
-    try{upload=[];for(const name of [args.image].flat())upload.push(await loadImage(base,name))}
+    try{upload=[];for(const name of [args.image].flat())upload.push(await loadImage(base,name,{fullRes:full_res===true}))}
     catch(e){return {isError:true,status:['IMAGE_TOO_LARGE','IMAGE_DIMENSIONS','INVALID_IMAGE_NAME','PRIVATE_DIRECTORY_REQUIRED'].includes(e.message)?e.message:'INVALID_IMAGE',
       instruction:'Check the approved outbox file, type and size. No message was sent.'}}
     const tags=upload.map(x=>createHash('sha256').update(x).digest('hex').slice(0,16));

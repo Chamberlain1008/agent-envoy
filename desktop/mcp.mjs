@@ -11,9 +11,10 @@ const app=new McpServer({name:'agent-envoy-local',version:'0.12.0'},{instruction
 registerGuide(app,role);
 const text=z.string().min(1), round=z.number().int().positive();
 const staged=n=>z.union([text.max(170),z.array(text.max(170)).min(1).max(n)]).optional();
-const image=staged(2).describe('1–2 approved PNG/JPEG/WebP basenames in order in ~/.local/state/envoy-pair/outbox (0700). No peer paths or pixel redaction.');
+const image=staged(2).describe('1–2 ordered approved PNG/JPEG/WebP names in ~/.local/state/envoy-pair/outbox (0700). Long edge ≤1600px by default. No peer paths or pixel redaction.');
+const full_res=z.literal(true).optional().describe('Keep original dimensions only for tiny text or pixel checks. Requires image.');
 const file=staged(4).describe('1–4 approved private outbox names, UTF-8 txt/md/diff/patch/csv/json ≤1 MiB each. No image/reverse wake. Possible remote processing.');
-const send={image,file,content:text.max(MAIN),mode:z.enum(['read_only','propose','done']).optional(),next_turn:text.optional()};
+const send={image,full_res,file,content:text.max(MAIN),mode:z.enum(['read_only','propose','done']).optional(),next_turn:text.optional()};
 const field=text.max(MAIN);
 const guard=text.regex(/^[0-9a-f]{8}$/).optional().describe('Keep supplied code. SESSION_CHANGED stops.');
 const quick=round.min(5).max(40).optional().describe('40s once. No background. Timeout: keep reference, never resend.');
@@ -24,7 +25,7 @@ const brief=z.object({
   goal:field.describe('User outcome'),
   progress:field.describe('Verified state, decisions, unknowns.'),
   constraints:field.describe('Read-only scope, exclusions and user limits.'),
-  evidence:field.optional().describe('Essential excerpts only. No private paths, logs or history.'),
+  evidence:field.optional().describe('Use short excerpts or line ranges in a staged file. No long pastes, private paths, logs or history.'),
   deliverable:field.describe('Required answer')
 }).strict();
 const instructions='User-requested review only. Fill fields yourself. Exclude transcripts, secrets and unrelated data. ';
@@ -66,7 +67,7 @@ if(role==='codex')tool('review','Use only for a received Envoy review notificati
 if(role==='codex')tool('selftest','Only when explicitly asked to test. One random PING per active pairing session. If PENDING, wait on returned room then call selftest again to verify. Never resend or open another room.',{});
 tool('handoff',instructions+'Preferred read-only. Start: topic, content question, all context fields except optional evidence. Initiator follow-up: same room_uri, reviewed expected_round, content, changed fields only. Never retry uncertain delivery.',
   {target:z.literal(role==='agy'?'codex':'agy').optional(),transport:z.literal('local').optional(),
-   detail,image,file,pair_code:guard,wait_reply_sec:quick,
+   detail,image,full_res,file,pair_code:guard,wait_reply_sec:quick,
    mode:z.literal('read_only').optional(),next_turn:z.literal('peer').optional(),
    ...(role==='codex'?{background:z.literal(true).optional().describe('Only for user-requested asynchronous review. Queue a return notification on this Codex thread and yield. No waiting.'),
      if_busy:z.enum(['background','wait']).optional().describe('With pair_code and wait_reply_sec: wait gives AGY up to 30s to settle before a single notice. Background only by explicit request, never with two_pass. No resend.'),

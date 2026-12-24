@@ -20,7 +20,9 @@ async function snapshot(path,limit){
     return buf;
   }finally{await f.close()}
 }
-export async function loadImage(base,name){
+export const defaultMaxImageEdge=1600;
+export async function loadImage(base,name,{fullRes=false,maxEdge=defaultMaxImageEdge}={}){
+  if(!Number.isInteger(maxEdge)||maxEdge<=0)throw Error('INVALID_MAX_EDGE');
   if(typeof name!=='string'||!/^[-\p{L}\p{N}_. ()]{1,160}\.(png|jpe?g|webp)$/iu.test(name))
     throw Error('INVALID_IMAGE_NAME');
   const dir=join(base,'outbox');
@@ -36,9 +38,12 @@ export async function loadImage(base,name){
     const input=join(tmp,'src'),output=join(tmp,'raster.png');
     await writeFile(input,raw,{mode:0o600,flag:'wx'});
     const {stdout}=await sips(['-g','pixelWidth','-g','pixelHeight',input]);
-    dimensions(Number(stdout.match(/pixelWidth:\s*(\d+)/)?.[1]),Number(stdout.match(/pixelHeight:\s*(\d+)/)?.[1]));
+    const width=Number(stdout.match(/pixelWidth:\s*(\d+)/)?.[1]);
+    const height=Number(stdout.match(/pixelHeight:\s*(\d+)/)?.[1]);
+    dimensions(width,height);
+    const resize=!fullRes&&Math.max(width,height)>maxEdge?['-Z',String(maxEdge)]:[];
     const color=['-m','/System/Library/ColorSync/Profiles/sRGB Profile.icc'];
-    await sips([...color,...orient(raw),'-s','format','png',input,'--out',output]);
+    await sips([...color,...orient(raw),...resize,'-s','format','png',input,'--out',output]);
     return raster(await snapshot(output,maxImage+1024*1024)).bytes.toString('base64');
   }finally{await rm(tmp,{recursive:true,force:true})}
 }

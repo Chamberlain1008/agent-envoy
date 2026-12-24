@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {choices,generatedName,ranked,duration,promptFor,searchTargets} from './ui.mjs';
 import {randomUUID as uid} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {catalog,available} from './catalog.mjs';
+import {catalog,available,classifyContext} from './catalog.mjs';
 import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -40,7 +40,22 @@ test('automatic names are bounded, handle emoji and avoid duplicates; alerts do 
   assert.equal(duration(71000),'1 分 11 秒');
   assert.ok(promptFor('codex',groups[1].queue[0],null,'face0020').includes('等我确认'));
 });
-test('host checks read only ID and busy status, exclude child, archived and killed chats',t=>{
+test('context bands, cold threshold and absent metrics',()=>{
+  const now=1700000000000;
+  for(const [role,unit,values] of [['agy','steps',[199,200,999,1000]],['codex','tokens',[499999,500000,4999999,5000000]]]){
+    values.forEach((value,i)=>assert.deepEqual(classifyContext(role,{[unit]:value,updatedAt:NaN},now),
+      {unit,value,level:['light','medium','medium','heavy'][i]}));
+    for(const value of [undefined,null,-1,1.5,NaN,Infinity,'1'])assert.equal(classifyContext(role,{[unit]:value}),undefined);
+    for(const age of [900000,900001]){
+      const updatedAt=now-age;
+      assert.deepEqual(classifyContext(role,{[unit]:0,updatedAt},now),
+        {unit,value:0,level:'light',updatedAt,cold:age>900000});
+    }
+  }
+  assert.equal(classifyContext('agy'),undefined);
+  assert.equal(classifyContext('other',{steps:1}),undefined);
+});
+test('host checks omit titles on lookup, exclude child, archived and killed chats',t=>{
   const home=fs.mkdtempSync(join(tmpdir(),'catalog-check-'));
   t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
   for(const path of ['.codex','.gemini/antigravity'])fs.mkdirSync(join(home,path),{recursive:true});
@@ -64,6 +79,23 @@ test('host checks read only ID and busy status, exclude child, archived and kill
   }
   assert.equal(available('codex','invalid',home),undefined);
   assert.ok(list.codex[0].title==='name with whitespace');
+  for(const [role,path,table,stamp,count,unit,value] of [
+    ['codex','.codex/state_5.sqlite','threads','updated_at','tokens_used','tokens',5000000],
+    ['agy','.gemini/antigravity/conversation_summaries.db','conversation_summaries','last_modified_time','step_count','steps',1000]
+  ]){
+    const db=new DatabaseSync(join(home,path));
+    try{
+      db.exec('ALTER TABLE '+table+' DROP COLUMN '+stamp);
+      assert.ok(!('context' in catalog(home)[role][0]));
+      db.exec('ALTER TABLE '+table+' ADD COLUMN '+count+' INTEGER DEFAULT '+value);
+      const expected={unit,value,level:'heavy'};
+      assert.deepEqual(available(role,ids[0],home).context,expected);
+      db.exec('ALTER TABLE '+table+' ADD COLUMN '+stamp+' INTEGER DEFAULT '+(role==='agy'?1700000000000:1700000000));
+      const context={...expected,cold:true,updatedAt:1700000000000};
+      assert.deepEqual(catalog(home)[role][0].context,context);
+      assert.deepEqual(available(role,ids[0],home).context,context);
+    }finally{db.close()}
+  }
 });
 
 test('assistant receipt display distinguishes notification, read, answer and collection; copy targets same ticket',async()=>{
@@ -100,6 +132,7 @@ test('prompt editor exposes only supported routes, uses explicit modes and scope
   assert.throws(()=>composePrompt('codex','quick',undefined,false),/SESSION_CHANGED/);
   const text=composePrompt('codex','quick','abcd1234',true,'我的问题');
   assert.match(text,/wait_reply_sec=40/);assert.doesNotMatch(text,/background=true|notify_codex/);
+  assert.match(text,/envoy_handoff.*pair_code=abcd1234.*不匹配即停.*Gemini.*只读评审.*获准的产物片段或行号.*只调用一次.*超时保留原房间，不重发/);
   assert.ok(text.endsWith('我的问题'));
   assert.match(composePrompt('codex','background','abcd1234',false),/background=true/);
   assert.match(composePrompt('codex','twice','abcd1234',false),/two_pass=true.*expected_round=2/);

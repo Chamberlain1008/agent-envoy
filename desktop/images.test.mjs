@@ -10,6 +10,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {fileURLToPath} from 'node:url';
 import {Images,raster,checkUpload} from './images.mjs';
+import {call} from './client.mjs';
 import {loadImage} from './image-source.mjs';
 import {Pair} from './pair.mjs';
 import {servers} from './panel.mjs';
@@ -20,13 +21,35 @@ function chunk(tag,data){
  buf.writeUInt32BE(crc32(buf.subarray(4,-4)),buf.length-4);
  return buf;
 }
-function sample(){
- const n=240,header=Buffer.alloc(13);
- header.writeUInt32BE(n);header.writeUInt32BE(n,4);header[8]=8;header[9]=2;
- const rows=Array.from({length:n},()=>Buffer.concat([Buffer.of(0),randomBytes(3*n)]));
+function sample(width=240,height=240){
+ const noise=width*height<100_000; // Keep large fixtures compressible under the PNG byte cap.
+ const header=Buffer.alloc(13);
+ header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=2;
+ const rows=Array.from({length:height},()=>noise?Buffer.concat([Buffer.of(0),randomBytes(3*width)]):Buffer.alloc(1+3*width));
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),
    chunk('tEXt',Buffer.from('Comment\0synthetic-private')),chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
 }
+test('full_res needs an image before any RPC',async()=>{
+ for(const image of [undefined,null,'',' ',[],['']])
+   assert.deepEqual(await call('codex',randomUUID(),{op:'send',image,full_res:true},'/invalid'),
+     {isError:true,status:'BAD_IMAGE_REQUEST'});
+});
+test('scaled PNG IHDR preserves aspect ratio and never enlarges',{skip:process.platform!=='darwin'},async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'ei-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ mkdirSync(join(dir,'outbox'),{mode:0o700});
+ writeFileSync(join(dir,'outbox','large.png'),sample(1200,2400));
+ const size=async options=>{
+   const {width,height}=raster(Buffer.from(await loadImage(dir,'large.png',options),'base64'));
+   return [width,height];
+ };
+ assert.deepEqual(await size(),[800,1600]);
+ assert.deepEqual(await size({fullRes:true}),[1200,2400]);
+ assert.deepEqual(await size({maxEdge:800}),[400,800]);
+ for(const maxEdge of [0,-1,1.5,Infinity,NaN,'800',null])await assert.rejects(size({maxEdge}),/INVALID_MAX_EDGE/);
+ writeFileSync(join(dir,'outbox','large.png'),sample(320,160));
+ assert.deepEqual(await size(),[320,160]);
+});
 test('strip metadata, bound text and pixel storage, expire and revoke',t=>{
  t.mock.timers.enable({apis:['Date','setTimeout']});
  const png=sample(),store=new Images(),a={upload:png.toString('base64'),scope:'test'};
@@ -103,10 +126,12 @@ test('MCP local image handoff, native image response, reply, identity and sessio
  assert.equal(raster(bytes).width,240);
  assert.equal((await g('get_attachment',get,randomUUID())).status,'NOT_MAIN');
  assert.equal((await g('get_attachment',{...get,room_uri:'envoy://local/rm_'+'f'.repeat(24)})).status,'ATTACHMENT_UNAVAILABLE');
- const reply=await g('send',{room_uri,image,expected_round:1,mode:'done',next_turn:'done',content:'checked'});
+ writeFileSync(join(outbox,'wide.png'),sample(2400,1200));
+ const reply=await g('send',{room_uri,image:'wide.png',full_res:true,expected_round:1,mode:'done',next_turn:'done',content:'checked'});
  assert.equal(reply.status,'SENT');
  const later=await c('read',{room_uri});
  assert.equal(later.attachments.length,2);
+ assert.equal(later.attachments[1].width,2400);
  assert.equal((await c('get_attachment',{room_uri,attachment_id:later.attachments[1].id})).status,'IMAGE');
  pair.pause();
  assert.equal((await g('get_attachment',get)).status,'PAIR_PAUSED');
