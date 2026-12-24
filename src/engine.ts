@@ -1,6 +1,6 @@
 import { LOCAL_INBOX } from "./inbox.js";
 import { ReadDeadlineExceeded } from "./exec.js";
-import { canJoin, CONCURRENT_SESSION_HINT, evaluateTurn, fold } from "./turn.js";
+import { canJoin, CONCURRENT_SESSION_HINT, evaluateTurn, fold, hasBystander, isParticipant } from "./turn.js";
 import {
   computeIdempotencyKey,
   feishuNext,
@@ -73,6 +73,7 @@ export interface EnvoyEngineOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+const BYSTANDER_HINT = "Verify participants with your user and move to a new room. Existing participants may close with mode and next_turn done at the reviewed expected_round.";
 const DEFAULT_MAX_ROUNDS = 6;
 const MAX_ALLOWED_ROUNDS = 20;
 
@@ -295,20 +296,22 @@ export class EnvoyEngine {
       status, currentRound: state.currentRound, isError: true,
     });
     if (turn === "DONE") return reject("ROOM_CLOSED");
-    if (parts.transport !== "local" && state.anomalies.some(a => a.code === "IGNORED_BYSTANDER")) {
-      return { ...reject("IGNORED_BYSTANDER"), instruction: "Stop and review the participants with your user. Resume in a verified room." };
-    }
     if (!state.selfIdentity || !state.currentRound ||
         !canJoin(state, state.selfIdentity)) {
       return reject("UNKNOWN_NEXT_TURN");
     }
     if ((input.expectedRound !== undefined || input.mode === "decision") &&
         input.expectedRound !== state.currentRound) return reject("STALE_DECISION_CURSOR");
+    const emergencyClose = hasBystander(state) && isParticipant(state, state.selfIdentity) &&
+      input.mode === "done" && input.nextTurn === "done" && input.expectedRound === state.currentRound;
+    if (hasBystander(state) && !emergencyClose) {
+      return { ...reject("IGNORED_BYSTANDER"), instruction: BYSTANDER_HINT };
+    }
     if (turn === "HUMAN" && input.mode !== "decision" && input.mode !== "done") {
       return reject("WAITING_FOR_HUMAN_DECISION");
     }
-    if (turn === "UNKNOWN_NEXT_TURN") return reject(turn);
-    if (turn === "PEER_TURN") {
+    if (!emergencyClose && turn === "UNKNOWN_NEXT_TURN") return reject(turn);
+    if (!emergencyClose && turn === "PEER_TURN") {
       const rejected = reject("NOT_YOUR_TURN");
       if (state.activeSelfConflictIds.length) {
         return { ...rejected, activeSelfConflictIds: state.activeSelfConflictIds, hint: CONCURRENT_SESSION_HINT };
@@ -421,6 +424,10 @@ export class EnvoyEngine {
       const state = evaluateTurn(room, selfHandle);
       const turn = state === "HUMAN" && (!room.selfIdentity || !canJoin(room, room.selfIdentity))
         ? "UNKNOWN_NEXT_TURN" : state;
+      if (turn !== "DONE" && hasBystander(room)) {
+        return { status: "IGNORED_BYSTANDER" as const, instruction: BYSTANDER_HINT,
+          waitedForRoundAfter: baselineRound, room: format(room, "IGNORED_BYSTANDER") };
+      }
       if (turn === "DONE" || turn === "UNKNOWN_NEXT_TURN" ||
           (room.currentRound > baselineRound && turn !== "PEER_TURN")) {
         return {

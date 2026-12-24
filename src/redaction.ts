@@ -56,12 +56,12 @@ function isLikelySafeToken(value: string): boolean {
 const PATTERN_RULES: PatternRule[] = [
   {
     type: "local_path",
-    regex: /(?:file:\/\/|\/(?:Users|home|private|Volumes|var|tmp)\/|~\/|\b[a-z]:[\\/])[^\r\n]*/gi,
+    regex: /(?:file:\/\/|(?<![A-Za-z0-9._:/-])(?:\/(?:Users|home|private|Volumes|var|tmp)\/|~\/|[a-z]:[\\/]))[^\s"<>)}\]，。：、（）]*/gi,
     hint: "Remove local file references before sending.",
   },
   {
     type: "feishu_token",
-    regex: /\b[tu]-[A-Za-z0-9._~+\/-]{16,}={0,2}/g,
+    regex: /(?<![A-Za-z0-9_\/-])[tu]-[A-Za-z0-9._~+]{16,}={0,2}(?![A-Za-z0-9_-])/g,
     hint: "Remove Feishu access tokens before sending.",
   },
   {
@@ -105,6 +105,11 @@ const PATTERN_RULES: PatternRule[] = [
     hint: "Replace Slack token with <REDACTED:slack_token:len=N>.",
   },
   {
+    type: "authorization",
+    regex: /\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:basic|bearer|token)\s+[^\s"',;}，。：、（）]+/gi,
+    hint: "Remove authorization credentials before sending.",
+  },
+  {
     type: "bearer_token",
     regex: /(\bBearer\s+)([A-Za-z0-9._~+/-]{20,}=*)/gi,
     hint: "Replace Bearer token value with <REDACTED:bearer_token:len=N>.",
@@ -119,9 +124,10 @@ const PATTERN_RULES: PatternRule[] = [
     hint: "Replace JWT with <REDACTED:jwt:len=N>.",
   },
   {
+    // A redaction label such as <REDACTED:feishu_token:len=32> is not an assignment.
     type: "secret_assignment",
     regex:
-      /\b([A-Z0-9_]*(?:APP_SECRET|API_KEY|ACCESS_TOKEN|REFRESH_TOKEN|CLIENT_SECRET|PRIVATE_KEY|SECRET_KEY|SESSION_SECRET|PASSWORD|PASSWD|AUTH_TOKEN|COOKIE|BEARER_TOKEN)[A-Z0-9_]*)\b(\s*[:=]\s*)(["']?)([^\s"',;}\]]{6,})(\3)/gi,
+      /(?![a-z_]+:len=\d+>)\b([A-Z0-9_-]*(?:TOKEN|PASSWORD|PASSWD|SECRET|API[_-]?KEY|PRIVATE[_-]?KEY|SECRET[_-]?KEY|COOKIE)(?:[_-][A-Z0-9_-]+)?["']?)(\s*[:=]\s*)(["']?)([^\s"',;}\]，。：、（）]{6,})(\3)/gi,
     hint: "Replace secret value with <REDACTED:secret_assignment:len=N> (share length only, never value).",
     replace: (match, key, sep, quote, value, endQuote) => {
       if (isLikelySafeToken(value)) {
@@ -230,9 +236,10 @@ function scanText(
 // Inspect each representation. Never return a partially decoded secret as a suggestion.
 export function scanOutbound(text: string, options: ScanOptions = {}): ScanOutboundResult {
   const raw = scanText(text, options);
-  let normalized = text.normalize("NFKC");
+  const sanitized = raw.suggestedRedactedText;
+  let normalized = sanitized.normalize("NFKC");
   for (let depth = 0; ; depth++) {
-    if (normalized !== text) {
+    if (normalized !== sanitized) {
       const checked = scanText(normalized, options);
       if (!checked.ok) return { ...checked, suggestedRedactedText: "<REDACTED:encoded_text>" };
     }
@@ -249,6 +256,6 @@ export function scanOutbound(text: string, options: ScanOptions = {}): ScanOutbo
 
 export function safeDiagnostic(message: string): string {
   const clean = scanOutbound(message, { strictEmails: true }).suggestedRedactedText;
-  return clean.replace(/(\bbearer\s+|\b(?:(?:access|auth|refresh)[_-]?)?(?:token|password|secret|api[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi,
+  return clean.replace(/(\bbearer\s+|(?![a-z_]+:len=\d+>)\b[A-Za-z0-9_-]*(?:token|password|passwd|secret|api[_-]?key|private[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',;}，。：、（）]+/gi,
     "$1<REDACTED>").slice(0, 512);
 }

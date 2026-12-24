@@ -8,6 +8,10 @@ export function isParticipant(state: RoomReadResult, id?: string) {
   return state.participants.some(p => sameIdentity(state.transport, p, id));
 }
 
+export function hasBystander(state: RoomReadResult) {
+  return state.transport !== "local" && state.anomalies.some(a => a.code === "IGNORED_BYSTANDER");
+}
+
 // Check both replayed history and proposed sends, including decisions during a pause.
 export function canJoin(state: RoomReadResult, id: string) {
   const binding = state.localBinding;
@@ -66,7 +70,9 @@ export function fold(state: RoomReadResult) {
         note("INVALID_TRANSITION");
         continue;
       }
-      if (gate !== "HUMAN" && outOfTurn(state, author)) {
+      // The exact next round is the wire cursor for an emergency close by an existing participant.
+      const closing = h.mode === "done" && h.next === "done" && hasBystander(state) && isParticipant(state, author);
+      if (gate !== "HUMAN" && !closing && outOfTurn(state, author)) {
         note("OUT_OF_TURN");
         continue;
       }

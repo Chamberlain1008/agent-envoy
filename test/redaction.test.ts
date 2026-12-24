@@ -75,3 +75,38 @@ it("blocks local references and Feishu tokens through normalized and nested enco
   assert.ok(scanOutbound("123+agent@users.noreply.github.com", { strictEmails: true }).ok);
   assert.equal(scanOutbound("a%2540example.com", { strictEmails: true }).ok, false);
 });
+
+it("allows web routes, relative paths, branches and hyphenated technical terms", () => {
+  for (const text of [
+    "https://api.github.com/users/octocat", "https://open.feishu.cn/open-apis/contact/v3/users/ou_123",
+    "https://github.com/org/private/issues/1", "GET /api/v1/users/profile", "src/pages/home/index.tsx",
+    "docs/private/design.md", "packages/tmp/helper.ts", "src/var/config.ts",
+    "https://example.com/t-shirt-sizing-guide", "u-boot-raspberrypi-64bit", "t-distributed-stochastic",
+    "fix/u-token-validation-bug", "src/t-utils/formatters/date.ts", "project-t-implementation-plan",
+  ]) assert.ok(scanOutbound(text).ok, text);
+});
+
+it("redacts paths and tokens without erasing adjacent diagnostics or hiding encoded leaks", () => {
+  for (const value of ["/Users/a/b", "/tmp/example", "~/local", "C:\\local", "file:///demo",
+    "t-abcdef0123456789", "u-abcdef0123456789"]) {
+    const result = scanOutbound("错误：（" + value + "） 提示 403");
+    assert.equal(result.ok, false);
+    assert.match(result.suggestedRedactedText, /提示 403/);
+    assert.ok(!result.suggestedRedactedText.includes(value));
+  }
+  assert.equal(scanOutbound("password=abcdef %252Fhome%252Fhidden").suggestedRedactedText, "<REDACTED:encoded_text>");
+});
+
+it("redacts prefixed JSON credential fields and authorization headers", () => {
+  for (const text of [
+    ...["tenant_access_token","user_access_token","app_secret","client_secret","my-private-key","db_passwd"]
+      .map(key => JSON.stringify({ [key]: "abc1234567890" })),
+    ...["Authorization","Proxy-Authorization"].flatMap(key =>
+      ["Basic","Bearer","Token"].map(scheme => key + ": " + scheme + " dXNlcjpwYXNz")),
+  ]) {
+    const result = scanOutbound("错误：403、" + text + "（检查权限）");
+    assert.equal(result.ok, false, text);
+    assert.doesNotMatch(result.suggestedRedactedText, /abc1234567890|dXNlcjpwYXNz|encoded_text/);
+    assert.match(result.suggestedRedactedText, /403.*检查权限/);
+  }
+});

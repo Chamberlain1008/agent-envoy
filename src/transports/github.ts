@@ -117,9 +117,14 @@ export class GitHubTransport implements EnvoyTransport {
     const res = await run(cli, [
       "api", "repos/" + repo + "/issues/" + number + "/comments?per_page=100",
       "--paginate", "--slurp",
-    ], { timeoutMs: 20_000 });
-    if (res.exitCode !== 0) throw new Error("Unable to verify complete issue history.");
-    const pages = JSON.parse(res.stdout);
+    ], { timeoutMs: 20_000 }).catch(commandFailure);
+    if (res.exitCode !== 0) throw new Error("Unable to verify complete issue history. " + safeDiagnostic(res.stderr));
+    let pages: unknown;
+    try {
+      pages = JSON.parse(res.stdout);
+    } catch {
+      throw new Error("Invalid GitHub comment history.");
+    }
     if (!Array.isArray(pages) || !pages.length || !pages.every(Array.isArray)) {
       throw new Error("Incomplete GitHub comments.");
     }
@@ -150,7 +155,7 @@ export class GitHubTransport implements EnvoyTransport {
     const warnings = await this.assertPrivateRepo(cliPath, fullRepo, input.allowPublic);
     const selfIdentity = await this.getSelfLogin(cliPath).catch(() => undefined);
     if (!selfIdentity) throw new Error("GitHub identity unknown. No write attempted.");
-    if (parseEnvelope(input.formattedBody).header?.next === "peer") {
+    if (["peer", "human"].includes(parseEnvelope(input.formattedBody).header?.next ?? "")) {
       warnings.push("Any repository commenter can bind as the first valid peer. Use a specific GitHub login in shared repositories.");
     }
     const marker = `<!-- envoy-idempotency:${input.idempotencyKey} -->`;
@@ -212,7 +217,13 @@ export class GitHubTransport implements EnvoyTransport {
     if (existing) return { url: existing.url, warnings };
     const state = await this.runner(cliPath,
       ["issue", "view", String(number), "--repo", fullRepo, "--json", "state"], { timeoutMs: 10_000 });
-    if (state.exitCode !== 0 || JSON.parse(state.stdout)?.state !== "OPEN") {
+    let issueState: unknown;
+    try {
+      issueState = JSON.parse(state.stdout)?.state;
+    } catch {
+      throw new Error("Cannot verify GitHub issue state (invalid JSON). No write attempted.");
+    }
+    if (state.exitCode !== 0 || issueState !== "OPEN") {
       throw new Error("ROOM_CLOSED or unverified GitHub issue state. No write attempted.");
     }
     const res = await this.runner(cliPath,
@@ -237,7 +248,9 @@ export class GitHubTransport implements EnvoyTransport {
       );
     }
     const fullRepo = `${room.owner}/${room.repo}`;
-    const selfIdentity = await this.getSelfLogin(cliPath, run);
+    const selfIdentity = await this.getSelfLogin(cliPath, run).catch(error => {
+      throw new Error("GitHub identity lookup failed. " + safeDiagnostic(commandFailure(error).stderr));
+    });
     const res = await run(
       cliPath,
       [
@@ -250,14 +263,19 @@ export class GitHubTransport implements EnvoyTransport {
         "number,title,body,author,createdAt,state,url",
       ],
       { timeoutMs: 15_000 },
-    );
+    ).catch(commandFailure);
     if (res.exitCode !== 0) {
       throw new Error(
-        `Failed to read ${fullRepo}#${room.issueNumber}: ${res.stderr.trim() || res.stdout.trim()}`,
+        `Failed to read ${fullRepo}#${room.issueNumber}: ${safeDiagnostic(res.stderr.trim() || res.stdout.trim())}`,
       );
     }
 
-    const issue = JSON.parse(res.stdout) as GhIssueView;
+    let issue: GhIssueView;
+    try {
+      issue = JSON.parse(res.stdout);
+    } catch {
+      throw new Error("Invalid GitHub issue response.");
+    }
     issue.comments = await this.comments(cliPath, fullRepo, room.issueNumber, run);
     const messages: RawRoomMessage[] = [
       {

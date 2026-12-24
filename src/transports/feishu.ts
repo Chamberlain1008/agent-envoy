@@ -250,15 +250,19 @@ export class FeishuTransport implements EnvoyTransport {
     const missingRecommendedScopes = [
       ["im:chat:create_by_user"], ["im:message"],
       ["contact:user.base:readonly", "contact:user:readonly", "contact:contact:readonly"],
-      ["im:chat:readonly", "im:chat", "im:chat:read"],
+      ["im:chat:read", "im:chat:readonly", "im:chat"],
+      ["im:chat.members:read", "im:chat.members:readonly", "im:chat", "im:chat:readonly"],
+      ["im:message:send_as_user"],
     ].filter(group => !group.some(scope => scopes.has(scope))).map(group => group[0]);
-    const needsRefresh = [userStatus, userIdentity?.userTokenStatus, data.userTokenStatus, rawAny.userTokenStatus]
-      .includes("needs_refresh");
-    if (needsRefresh) {
+    const unavailable = [userIdentity?.tokenStatus, data.tokenStatus, rawAny.tokenStatus,
+      userIdentity?.userTokenStatus, data.userTokenStatus, rawAny.userTokenStatus, userStatus]
+      .find(status => typeof status === "string" &&
+        /^(needs_refresh|expired|revoked|invalid|missing|unavailable|not_logged_in|unauthorized|error)$/i.test(status));
+    if (unavailable) {
       return {
         transport: "feishu", status: "not_logged_in", cliPath, identity, askUserConsentFirst: true,
         consentPrompt: "Feishu user token needs refresh. Ask permission before reauthorizing im and contact scopes.",
-        installSteps: [], loginSteps, details: { userTokenStatus: "needs_refresh", missingRecommendedScopes },
+        installSteps: [], loginSteps, details: { userTokenStatus: unavailable, missingRecommendedScopes },
       };
     }
 
@@ -761,7 +765,11 @@ export class FeishuTransport implements EnvoyTransport {
       const normalized = normalizeLarkMessage(item, room.rootMessageId);
       if (normalized) byId.set(normalized.id, normalized);
     };
-    rawItems.forEach(addMessage);
+    for (const item of rawItems) {
+      // A thread listing may omit the root's chat. Only trust a verified cache or mget then.
+      if (item.message_id === room.rootMessageId && item.chat_id === undefined) continue;
+      addMessage(item);
+    }
 
     const cache = options.waitCache;
     const roomKey = formatRoomUri(room);
@@ -796,7 +804,7 @@ export class FeishuTransport implements EnvoyTransport {
     }
 
     const root = byId.get(room.rootMessageId);
-    if (!root) throw new Error("Missing Feishu root message.");
+    if (!root) throw new Error("Unable to bind root message to the verified chat.");
     if (cache && self.openId) cache.root = { roomKey, self: self.openId, message: root };
     const messages = Array.from(byId.values()).sort((a, b) => {
       if (a.isRoot && !b.isRoot) return -1;

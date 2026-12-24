@@ -230,3 +230,50 @@ it("stops after a single unconfirmed GitHub creation and sanitizes its diagnosti
   await assert.rejects(gh.open(opening), e => /unconfirmed.*timeout/.test(String(e)) && !String(e).includes("fakevalue"));
   assert.deepEqual([creates, lists], [1, 2]);
 });
+
+it("binds an incomplete listed root by mget once, then reuses only a verified cache", async () => {
+  let gets = 0;
+  let chat_id: string | undefined;
+  const runner: CommandRunner = async (_, args) => {
+    const fetch = args[1] === "+messages-mget";
+    if (fetch) gets++;
+    return ok({ ok: true, data: { users: [{ open_id: "ou_self" }],
+      messages: [{ message_id: "om_a", chat_id: fetch ? "oc_a" : chat_id, text: fetch ? "verified" : "unverified" }] } });
+  };
+  const lark = new FeishuTransport({ binary: "fake", runner });
+  const waitCache = {};
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await lark.read(larkReply.room, { waitCache })).messages[0].text, "verified");
+  }
+  chat_id = "oc_other";
+  await assert.rejects(lark.read(larkReply.room, { waitCache }), /bind root/);
+  assert.equal(gets, 1);
+});
+
+it("rejects unbound mget responses after an incomplete thread listing", async () => {
+  for (const messages of [[], [{ message_id: "om_a" }], [{ message_id: "om_a", chat_id: "oc_other" }]]) {
+    const runner: CommandRunner = async (_, args) => ok({ ok: true, data: { users: [{ open_id: "ou_self" }],
+      messages: args[1] === "+messages-mget" ? messages : [{ message_id: "om_a" }] } });
+    await assert.rejects(new FeishuTransport({ runner }).read(larkReply.room), /bind root/);
+  }
+});
+
+it("rejects malformed GitHub state without exposing the response or writing", async () => {
+  let writes = 0;
+  const runner: CommandRunner = async (_, args) => {
+    if (args.includes("--paginate")) return ok([[]]);
+    if (args[0] === "api") return { ...ok({}), stdout: "alice" };
+    if (args[0] === "issue" && args[1] === "view") return { ...ok({}), stdout: "sensitive" };
+    if (args[1] === "comment") writes++;
+    return ok({ isPrivate: true });
+  };
+  await assert.rejects(new GitHubTransport({ runner }).send(reply), e =>
+    /invalid JSON/.test(String(e)) && !String(e).includes("sensitive"));
+  assert.equal(writes, 0);
+});
+
+it("warns about first responder binding on GitHub human handoffs", async () => {
+  const { gh } = gitMock(privateRepo);
+  const opened = await gh.open({ ...opening, formattedBody: "[ENVOY | R1/6 | mode:need_decision | from:alice | next:human]\nHi" });
+  assert.match(opened.warnings.join(), /first valid peer/);
+});

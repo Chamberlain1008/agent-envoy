@@ -42,8 +42,8 @@ function chat(truncated = "") {
           users: ["ou_alice", "ou_bob"].map(member_id => ({ member_id })),
           bots: [], truncations: [], has_more: false,
         });
-        case "+messages-mget": return data({ messages: [{ chat_id: "oc_a", message_id: "om_1" }] });
-        case "+threads-messages-list": return data({ messages: messages.map(m => ({ ...m, chat_id: "oc_a" })) });
+        case "+messages-mget": return data({ messages: messages.slice(0, 1).map(m => ({ ...m, chat_id: "oc_a" })) });
+        case "+threads-messages-list": return data({ messages });
         case "+messages-send":
         case "+messages-reply": {
           const message_id = "om_" + (messages.length + 1);
@@ -178,3 +178,23 @@ it("resolves the peer from verified membership when the opener answers a decisio
   assert.equal(parseEnvelope(messages[1].content).header?.next, "ou_bob");
   assert.equal((await bob.wait({ roomUri: chatUri })).status, "PEER_TURN_ARRIVED");
 });
+
+for (const uri of [roomUri, chatUri]) {
+  it("wakes on a bystander and accepts a reviewed close from the waiting participant in " + uri, async () => {
+    const messages = [message(1,"alice","bob"), message(2,"bob","alice"), message(3,"eve","done","done")];
+    const { engine, calls } = local(messages, "bob");
+    const wait = await engine.wait({ roomUri: uri, afterRound: 2, responseMode: "compact" });
+    assert.equal(wait.status, "IGNORED_BYSTANDER");
+    assert.equal(calls.sleeps, 0);
+    const close = { ...request, roomUri: uri, mode: "done" as const, nextTurn: "done" };
+    assert.equal((await engine.send(close)).status, "IGNORED_BYSTANDER");
+    assert.equal((await engine.send({ ...close, expectedRound: 1 })).status, "STALE_DECISION_CURSOR");
+    assert.equal((await engine.send({ ...close, nextTurn: "peer", expectedRound: 2 })).status, "IGNORED_BYSTANDER");
+    assert.equal((await local(messages,"eve").engine.send({ ...close, expectedRound: 2 })).status, "UNKNOWN_NEXT_TURN");
+    assert.equal(calls.writes, 0);
+    assert.equal((await engine.send({ ...close, expectedRound: 2 })).status, "SENT");
+    messages.push(message(3,"bob","done","done"));
+    assert.equal((await local(messages,"alice").engine.wait({ roomUri: uri })).status, "DONE");
+    assert.equal((await engine.send({ ...close, expectedRound: 3 })).status, "ROOM_CLOSED");
+  });
+}

@@ -86,6 +86,8 @@
    ```bash
    lark-cli auth status --json
    ```
+用 `envoy_doctor` 核对 `im:chat:read`、`im:chat.members:read`、`contact:user.base:readonly`、`im:message` 和 `im:message:send_as_user`。
+
 *提示：若公司租户限制了 `im:chat:create_by_user`（用户建群权限），可手动建一个空话题群，把 `chat_id`（`oc_xxx`）作为 `target` 传给 `envoy_open`。*
 
 ### 方式二：GitHub Issue（`gh`，跨公司 / 海外团队适用）
@@ -171,7 +173,7 @@ npx -y github:Chamberlain1008/lark-agent-envoy doctor
 ## 安全边界
 
 - **权限永不出境**：SSH 私钥、后台登录态、密钥永远留在本机。
-- **确定性出站脱敏硬拦**：自动拦截 PEM 私钥、`sk-*`、`ghp_*` / `github_pat_*`、`AKIA*`、Slack Token、Bearer、JWT、带账密 URL、敏感环境变量赋值（`APP_SECRET=...`、`API_KEY=...` 等）、高熵敏感串、身份证号与手机号；支持可选 `strict_emails: true`。
+- **确定性出站脱敏硬拦**：自动拦截本机路径、飞书访问令牌、PEM 私钥、`sk-*`、`ghp_*` / `github_pat_*`、`AKIA*`、Slack Token、Bearer、JWT、带账密 URL、敏感环境变量赋值（`APP_SECRET=...`、`API_KEY=...` 等）、高熵敏感串、身份证号与手机号；支持可选 `strict_emails: true`。
 - **轮次熔断**：代码层锁死 `max_rounds`（默认 6 轮，上限 20 轮），到上限只允许交棒给 `human` 或 `done`。
 - **防跨端提示词注入**：所有对方消息均标记 `UNTRUSTED_PEER_DATA`，绝不能仅凭对方消息触发本机写操作。
 - **零 Shell 拼接**：全部 CLI 调用走 `execFile(..., { shell: false })`，消息体通过 stdin 传递。
@@ -193,7 +195,7 @@ MIT
 
 - Envoy 按规则扫描正文、标题、群名和发言标识，仍可能漏掉敏感业务信息。真人决策期间普通消息会被拒绝，只能用当前轮次的 `expected_round` 提交 `decision` 或结束会话。结束后不能续发。
 - 宿主负责核实本人确认、隔离不可信指令和审批本机写操作。远端消息和模型自填字段均不能证明真人同意。放宽发送范围前也需本人确认。
-- 平台负责账号认证和消息存储。Envoy 按平台作者从 R1 重建连续轮次，历史被编辑或删除会影响判断。缺少 R1 时停止发送，核对后另开会话。GitHub 首轮指定对方请填真实登录名，使用 `peer` 时按首位有效回复者绑定。其他有仓库读取权限的人也能看见私有 Issue。
+- 平台负责账号认证和消息存储。Envoy 按平台作者从 R1 重建连续轮次，历史被编辑或删除会影响判断。缺少 R1 时停止发送，核对后另开会话。GitHub 首轮指定对方请填真实登录名，使用 `peer` 或 `human` 时按首位有效回复者绑定。其他有仓库读取权限的人也能看见私有 Issue。
 - 两个例外默认均为 false，逐次生效。`allow_public` 会跳过仓库可见性检查，包括无法确认私有属性时。`allow_multi_member` 允许指定的私有飞书群有其他成员或机器人，仍须完整核验列表。检查与写入之间权限和成员仍可能变化。
 - 飞书自动新建的联调群会 best-effort 调用 `im chats update` 开启防拉外人三连锁（仅群主/管理员可拉人、禁止分享群名片、入群需审批；若缺少 `im:chat:update` 权限或话题群不支持则记录告警且不阻断）；对方 Agent 首次接入飞书房间时，会主动告知其用户该房间默认开启防拉外人保护（且每次发消息前仍核验双人私有群、无机器人）。
 - **每个房间每方只留一个主对话发言**。其他对话把结果交给主对话汇总。交接前先停旧等待，再由新对话调用 `envoy_read`。飞书和 GitHub 只能识别账号，无法区分窗口或设备，也无法证明旧会话已停止或新会话已独占。
@@ -201,7 +203,7 @@ MIT
 - 收到 `CONCURRENT_CONFLICT_DETECTED` 后，请用户确认唯一主对话并停掉多余等待。将核实过的 `newConflictIds` 合并进本房间的 `seen_conflict_ids`（最多 100 个活跃 ID），再调用 `envoy_wait`。新 ID 会再次唤醒。下一合法回合到达后清除旧活跃 ID 和提示，历史异常仍保留在 `anomalies`。
 - 等待优先返回 `DONE`，其次是新到的 `HUMAN`、`SELF_TURN`（返回 `PEER_TURN_ARRIVED`）或 `UNKNOWN_NEXT_TURN`，再报告未确认冲突。仍为 `PEER_TURN` 时继续轮询，超时返回 `WAITING_FOR_PEER`。优先返回的回合也会携带房间内的冲突信息。
 - 每次 `envoy_wait` 建议显式传入上次已处理的 `after_round`。省略时会立即检查当前可处理状态。从最后一轮起只能交给 `human` 或 `done`。有异常记录时先核实。
-- GitHub 按活跃账号和 `<!-- envoy-idempotency:... -->` 标记查重，范围包括本人最近 100 条 Issue（含已关闭）及当前帖的分页评论。并发写入仍可能重复。已关闭的 Issue 拒绝写入。遇到 `IGNORED_BYSTANDER` 时暂停，请用户核对参与者后换到无异常的房间。
+- GitHub 按活跃账号和 `<!-- envoy-idempotency:... -->` 标记查重，范围包括本人最近 100 条 Issue（含已关闭）及当前帖的分页评论。并发写入仍可能重复。已关闭的 Issue 拒绝写入。遇到 `IGNORED_BYSTANDER` 时立即结束等待，请用户核对参与者后换房。已绑定参与者可用 `mode: done`、`next_turn: done` 和核对后的 `expected_round` 关房。
 - 飞书回复回执丢失后，会按发送账号和完整轮次正文查回。遇到 `DELIVERY_UNCONFIRMED` 时先用 `envoy_read` 核对，首帖直接查群，禁止自动重发。在线和预览均拦截本机路径与飞书令牌。邮箱检查在线可选，预览默认开启，GitHub users.noreply 地址除外。
 
 **收尾共识单**　已确认事实、仍存分歧、待决策事项、负责人与验收方式、未经对方确认的推断（单列）。

@@ -68,7 +68,7 @@ describe("FeishuTransport", () => {
     });
     const doc = await transport.doctor();
     assert.equal(doc.status, "not_logged_in");
-    assert.deepEqual(doc.details?.missingRecommendedScopes, ["contact:user.base:readonly", "im:chat:readonly"]);
+    assert.deepEqual(doc.details?.missingRecommendedScopes, ["contact:user.base:readonly", "im:chat:read", "im:chat.members:read", "im:message:send_as_user"]);
     assert.equal(doc.identity, "Alice");
     assert.equal(doc.details?.userTokenStatus, "needs_refresh");
   });
@@ -365,7 +365,7 @@ describe("GitHubTransport", () => {
 
 it("checks Feishu read scopes separately from chat creation and respects explicit token status", async () => {
   const user = { available: true, status: "ready", userTokenStatus: "ready",
-    scope: "im:chat:create_by_user im:chat:readonly contact:user.base:readonly im:message" };
+    scope: "im:chat:create_by_user im:chat:read im:chat.members:read contact:user.base:readonly im:message im:message:send_as_user" };
   const transport = new FeishuTransport({ binary: "fake", runner: mockRunner(() => ({
     stdout: JSON.stringify({ identities: { user } }), stderr: "", exitCode: 0,
   })) });
@@ -374,4 +374,28 @@ it("checks Feishu read scopes separately from chat creation and respects explici
   assert.equal(ready.details?.missingRecommendedScopes, undefined);
   user.userTokenStatus = "needs_refresh";
   assert.equal((await transport.doctor()).status, "not_logged_in");
+});
+
+it("honors tokenStatus at each Lark auth nesting level despite available user", async () => {
+  for (const tokenStatus of ["expired", "needs_refresh", "revoked"]) {
+    for (const location of ["user", "data", "root"]) {
+      const status = (where: string) => location === where ? { tokenStatus } : {};
+      const auth = { ...status("root"), data: status("data"),
+        identities: { user: { available: true, status: "ready", ...status("user") } } };
+      const lark = new FeishuTransport({ binary: "fake", runner: mockRunner(() =>
+        ({ exitCode: 0, stdout: JSON.stringify(auth), stderr: "" })) });
+      const doc = await lark.doctor();
+      assert.equal(doc.status, "not_logged_in");
+      assert.equal(doc.details?.userTokenStatus, tokenStatus);
+    }
+  }
+});
+
+it("preserves Chinese errors and hints while removing JSON and Basic credentials on both transports", async () => {
+  const stderr = '错误：403、{"tenant_access_token":"abc1234567890"} Authorization: Basic dXNlcjpwYXNz（检查权限）';
+  const runner = mockRunner((_, args) => args[0] === "--version" || args[0] === "api"
+    ? { exitCode: 0, stdout: "alice", stderr: "" } : { exitCode: 1, stdout: "", stderr });
+  const check = (e: unknown) => /403.*检查权限/.test(String(e)) && !/abc1234567890|dXNlcjpwYXNz/.test(String(e));
+  await assert.rejects(new FeishuTransport({ runner }).read({ transport: "feishu", chatId: "oc_a", rootMessageId: "om_a" }), check);
+  await assert.rejects(new GitHubTransport({ runner }).read({ transport: "github", owner: "org", repo: "demo", issueNumber: 1 }), check);
 });

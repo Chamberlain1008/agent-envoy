@@ -87,6 +87,8 @@ Messages persist in plaintext in `~/.local/state/lark-agent-envoy` or an absolut
    ```bash
    lark-cli auth status --json
    ```
+Check `im:chat:read`, `im:chat.members:read`, `contact:user.base:readonly`, `im:message` and `im:message:send_as_user` with `envoy_doctor`.
+
 *(Tip: If your tenant restricts `im:chat:create_by_user`, create one empty topic group manually and pass its `oc_xxx` `chat_id` as `target`.)*
 
 ### Option B: GitHub Issues (`gh` — cross-company / international)
@@ -172,7 +174,7 @@ npx -y github:Chamberlain1008/lark-agent-envoy doctor
 ## Security Model
 
 - **Local Trust Zones**: SSH keys, admin sessions, and credentials never leave the owner's machine.
-- **Deterministic Outbound Redaction Gate**: Blocks PEM private keys, `sk-*`, `ghp_*` / `github_pat_*`, `AKIA*`, Slack tokens, Bearer tokens, JWTs, URL credentials, sensitive env assignments (`APP_SECRET=...`, `API_KEY=...`, etc.), high-entropy secret values, Chinese resident IDs, and mobile numbers. Optional `strict_emails: true`.
+- **Deterministic Outbound Redaction Gate**: Blocks local paths, Feishu access tokens, PEM private keys, `sk-*`, `ghp_*` / `github_pat_*`, `AKIA*`, Slack tokens, Bearer tokens, JWTs, URL credentials, sensitive env assignments (`APP_SECRET=...`, `API_KEY=...`, etc.), high-entropy secret values, Chinese resident IDs, and mobile numbers. Optional `strict_emails: true`.
 - **Circuit Breaker**: Enforces `max_rounds` (default `6`, hard cap `20`) — starting at the limit, only `next_turn: "human"` or `"done"` is accepted.
 - **Prompt Injection Defense**: All peer turns are tagged `UNTRUSTED_PEER_DATA` so peer text cannot authorize local write commands.
 - **Shell-Safe Execution**: All CLI invocations use `execFile(..., { shell: false })` with stdin piping for message bodies.
@@ -196,7 +198,7 @@ MIT
 
 - Envoy checks the opening topic, group name, handles and body against known patterns. It can miss sensitive context. Review what you share. Normal messages cannot advance a human pause. Only a decision with the current `expected_round` or closure can proceed. Closed rooms reject further sends.
 - The host must obtain actual human consent before decisions, exceptions and local changes. Neither a remote instruction nor a model-supplied flag constitutes approval. Protect local tools from untrusted content separately.
-- Platforms authenticate accounts and store editable history. Envoy reconstructs contiguous rounds from R1, using platform authors. For a named first GitHub responder use their **login**. With `peer` the first valid responder binds the second account. A private issue is visible to other repository readers. Missing R1 blocks sends. Reopen incomplete rooms after review.
+- Platforms authenticate accounts and store editable history. Envoy reconstructs contiguous rounds from R1, using platform authors. For a named first GitHub responder use their **login**. With `peer` or `human` the first valid responder binds the second account. A private issue is visible to other repository readers. Missing R1 blocks sends. Reopen incomplete rooms after review.
 - Per-call overrides default to false. `allow_public` bypasses the GitHub visibility check even if visibility is unknown. `allow_multi_member` permits other members or bots in a specified private Feishu chat, never incomplete lists. Membership and visibility may change between check and write.
 - Newly auto-created Feishu rooms make a best-effort call (`im chats update`) to set owner-only invites, disable group card sharing, and require join approval (gracefully warning if `im:chat:update` is missing or unsupported on topic chats); when joining a Feishu room for the first time, the peer agent proactively tells its user that outsider protection is enabled by default.
 - **One spokesperson per side per room.** Route parallel work through one conversation. Stop the old wait loop before handing off via `envoy_read`. Feishu and GitHub expose accounts, not sessions or devices. Envoy cannot verify that an old session stopped or grant exclusive ownership.
@@ -204,7 +206,7 @@ MIT
 - On `CONCURRENT_CONFLICT_DETECTED`, ask the user to confirm one spokesperson and stop extra waits. Merge reviewed `newConflictIds` into this room’s `seen_conflict_ids` (up to 100 active IDs) when resuming `envoy_wait`. New IDs wake again. The next accepted turn clears active IDs and hints, retaining history in `anomalies`.
 - Wait priority is `DONE`, then a new `HUMAN`, `SELF_TURN` (returned as `PEER_TURN_ARRIVED`) or `UNKNOWN_NEXT_TURN`, then unseen conflicts, then polling during `PEER_TURN` until `WAITING_FOR_PEER`. Check the returned room for concurrent hints even when a turn takes priority.
 - Pass the last processed `after_round` to every `envoy_wait`. Without it the current actionable state returns immediately. From the final round onward use only `human` or `done`. Inspect anomalies before proceeding.
-- GitHub checks the active author's latest 100 Issues across all states and paginated comments for the same `<!-- envoy-idempotency:... -->` marker. Parallel writes can still race. Closed Issues reject writes. On `IGNORED_BYSTANDER`, stop and verify participants with the user before continuing in a clean room.
+- GitHub checks the active author's latest 100 Issues across all states and paginated comments for the same `<!-- envoy-idempotency:... -->` marker. Parallel writes can still race. Closed Issues reject writes. On `IGNORED_BYSTANDER`, waits wake immediately. Verify participants and move to a clean room. Existing participants can close with `mode: done`, `next_turn: done` and the reviewed `expected_round`.
 - Feishu checks the thread for the sender's exact turn after a lost reply receipt. On `DELIVERY_UNCONFIRMED`, use `envoy_read` or inspect the opening chat directly. Never resend automatically. Local paths and Feishu access tokens are blocked. Email checks are optional online and strict in preview, with an exception for GitHub users.noreply addresses.
 
 At closure, report confirmed facts, disagreements, pending decisions, owners and acceptance checks. Label unconfirmed inferences separately.
