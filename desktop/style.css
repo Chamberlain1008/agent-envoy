@@ -286,7 +286,7 @@ h1 { font-size: 21px; }
 .topbar .icon { position: absolute; }
 #show-nav { left: 14px; }
 .help { right: 16px; background: var(--card); box-shadow: var(--shadow); font-weight: 600; }
-.switch { width: min(245px,calc(100% - 74px)); background: var(--edge); }
+.switch { width: min(245px, calc(100% - 110px)); background: var(--edge); }
 #header { margin-bottom: 20px; }
 #canvas { padding-top: 20px; }
 .agent,.card,.timeline,.promptform {

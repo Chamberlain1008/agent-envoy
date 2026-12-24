@@ -134,6 +134,9 @@ async function crossDevice(route,data,{runner,dist=new URL('../dist/',import.met
     const recipient=feishu?(peer.startsWith('ou_')?peer:'ou_preview_peer'):peer||'peer';
     const body=formatEnvelope({round:1,maxRounds:2,mode:'read_only',from:sender,next:recipient},
       [topic,feishu&&peer&&peer!==recipient?'对方 · '+peer:'',content].filter(Boolean).join('\n'));
+    // Whitespace between fields can complete an assignment or auth header.
+    for(const finding of scanOutbound(body,{strictEmails:feishu||strictEmails}).findings)rules.add(finding.type);
+    if(rules.size)return blocked();
     let preview=body;
     if(feishu){
       const {preview:check}=await load('transports/feishu-preview.js');

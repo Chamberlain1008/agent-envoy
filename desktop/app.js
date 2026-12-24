@@ -29,8 +29,8 @@ function problem(err){
   if(err?.name==='AbortError')return;
   const code=err?.message;
   if(code==='RELOAD_REQUIRED'){
-    if(!draft&&!modal.open&&!busy&&!promptScope&&!$('#message').value&&!$('#topic').value){location.reload();return}
-    if(promptScope)expirePrompt();
+    if(!draft&&!modal.open&&!busy&&!$('#composer textarea')?.value?.trim()&&!$('#message').value&&!$('#topic').value){location.reload();return}
+    if(promptScope&&$('#composer textarea')?.value?.trim())expirePrompt();
     notice('本机服务已重启。当前改动还没有保存，请核对后刷新页面。');
     return;
   }
@@ -104,7 +104,7 @@ window.addEventListener('pagehide',stopWatch);
 
 function use(data){
   if(data.version!==2)throw Error('RELOAD_REQUIRED');
-  if(modal.open&&state.revision!==data.revision){modal.close();toast('组合状态已变更，请重新核对')}
+  if(modal.open&&modal.dataset.keep!=='1'&&state.revision!==data.revision){modal.close();toast('组合状态已变更，请重新核对')}
   state={version:data.version,revision:data.revision,restorable:data.restorable,groups:data.groups};
   if(!current())selected=state.groups[0]?.id;
   if(!state.groups.length&&!draft)compose();
@@ -209,6 +209,7 @@ function render(){
 }
 function dialog(title,...children){
   const head=el('div.dtitle',el('h2',{id:'dialogTitle'},title),minor('close','关闭','x'));
+  delete modal.dataset.keep;
   modal.onkeydown=null;
   modal.replaceChildren(head,el('div.warning',{id:'dialogError',role:'alert',hidden:true}),...children);
   if(!modal.open)modal.showModal();
@@ -321,6 +322,7 @@ function expirePrompt(){
   const save=btn('save-question','仅复制问题','copy','primary');
   save.onclick=()=>run(()=>{modal.close();return copy(input.value,'已复制问题，请重新核对组合')});
   dialog('原协作指令已失效',el('label','保留原问题',input),el('div.footer',save));
+  modal.dataset.keep='1';
 }
 function writePrompt(g){
   if(!g?.active)return;
@@ -479,7 +481,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();searchGroups();
   }
 });
-modal.addEventListener('close',()=>{if(!modal.open){modal.onkeydown=null;modal.replaceChildren()}});
+modal.addEventListener('close',()=>{if(!modal.open){delete modal.dataset.keep;modal.onkeydown=null;modal.replaceChildren()}});
 modal.addEventListener('click',e=>{
   if(e.target!==modal||busy)return;
   const r=modal.getBoundingClientRect();

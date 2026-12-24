@@ -11,6 +11,7 @@ async function panel(t,options={}){
   const calls=[];
   const runner=async(binary,args)=>{
     calls.push([binary,...args].join(' '));
+    if(options.failure)throw options.failure;
     const stdout=binary==='gh'?'private_login':JSON.stringify({ok:true,identities:{user:{
       available:true,userName:'private_login',scope:options.scopes??scopes
     }}});
@@ -22,10 +23,10 @@ async function panel(t,options={}){
   const origin='http://127.0.0.1:'+web.address().port;
   const html=await (await fetch(origin)).text();
   const token=html.match(/name="session" content="([a-f0-9]+)"/)[1];
-  function post(route,data,extra={}){
+  function send(route,data,extra={},method='POST'){
     const headers={origin,'content-type':'application/json','x-envoy-panel':token,...extra};
     return new Promise((resolve,reject)=>{
-      const req=request(origin+'/cross-device/'+route,{method:'POST',headers},res=>{
+      const req=request(origin+'/cross-device/'+route,{method,headers},res=>{
         let body='';
         res.setEncoding('utf8').on('data',chunk=>body+=chunk).on('end',()=>{
           resolve({status:res.statusCode,headers:res.headers,body:JSON.parse(body)});
@@ -35,7 +36,7 @@ async function panel(t,options={}){
       req.end(typeof data==='string'?data:JSON.stringify(data));
     });
   }
-  return {post,calls};
+  return {post:send,calls,send};
 }
 
 test('doctor projects login and scope status without CLI diagnostics or identities',async t=>{
@@ -55,8 +56,30 @@ test('doctor projects login and scope status without CLI diagnostics or identiti
   }
 });
 
+test('doctor drops runner errors, paths, credentials and stack traces',async t=>{
+  const failure=Error('sk-testABC0123456789secret /Users/example/private');
+  const {post,calls}=await panel(t,{failure});
+  const {status,body}=await post('doctor',{});
+  assert.equal(status,200);
+  assert.deepEqual(calls.sort(),['gh --version','lark-cli --version']);
+  for(const channel of ['github','feishu']){
+    assert.equal(body[channel].status,'error');
+    assert.equal(body[channel].loggedIn,false);
+  }
+  assert.doesNotMatch(JSON.stringify(body),/stack|Error:|\bat |sk-test|ABC0123456789secret|Users|private|file:\/\//i);
+});
+
 const draft={channel:'feishu',topic:'Review',content:'Check this change'};
 for(const [route,data] of [['doctor',{}],['preview',draft]]){
+  test(route+' rejects non-POST methods even with a valid session',async t=>{
+    const {send,calls}=await panel(t);
+    for(const method of ['GET','PUT','OPTIONS']){
+      const res=await send(route,method==='PUT'?data:undefined,{},method);
+      assert.equal(res.status,404);
+      assert.deepEqual(res.body,{});
+    }
+    assert.equal(calls.length,0);
+  });
   test(route+' enforces the local session, JSON wire limit and CSP before running',async t=>{
     const {post,calls}=await panel(t);
     for(const headers of [{host:'evil.invalid'},{origin:'https://evil.invalid'},{'x-envoy-panel':'bad'},{'sec-fetch-site':'cross-site'}]){
@@ -90,6 +113,8 @@ test('offline previews bind an envelope and never echo blocked inputs in any fie
       ['content','sk-abcdefghijklmnopqrstu','openai_or_api_sk'],
       ['topic','/Users/name/private','local_path'],
       ['peer','t-abcdefghijklmnopqrstu','feishu_token'],
+      ['content','{"app_secret":"abcdef123"}','secret_assignment'],
+      ['content','https://user:pass123@db.local/app','url_credentials'],
       ['content','password=abcdef123','secret_assignment'],
       ['content','private@example.com','email'],
       ['content','%2Fhome%2Fname%2Fprivate','local_path']
@@ -104,6 +129,21 @@ test('offline previews bind an envelope and never echo blocked inputs in any fie
   assert.equal((await post('preview',{...draft,content:'private@example.com',strictEmails:false})).body.ok,false);
   assert.equal(calls.length,0);
 });
+
+for(const channel of ['github','feishu']){
+  test(channel+' scans credentials split across topic and content before returning an envelope',async t=>{
+    const {post,calls}=await panel(t);
+    for(const [topic,content,type] of [
+      ['API_KEY=','supersecret123','secret_assignment'],
+      ['Authorization: Bearer','AbCdEfGhIjKlMnOpQrStUvWx','authorization']
+    ]){
+      const {status,body}=await post('preview',{channel,topic,content});
+      assert.equal(status,200);
+      assert.deepEqual(body,{ok:false,channel,findings:[{type}],preview:null,scopeSummary:null});
+    }
+    assert.equal(calls.length,0);
+  });
+}
 
 test('preview rejects unknown fields, invalid strings, channel and flags',async t=>{
   const {post,calls}=await panel(t);
