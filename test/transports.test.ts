@@ -418,12 +418,18 @@ it("allows needs_refresh only with explicit availability, offline access and a f
       ({ exitCode: 0, stdout: JSON.stringify(auth), stderr: "" })) }).doctor();
   };
   for (const overrides of [{ scope: "im:message" }, { available: false }, { available: undefined },
+    { refreshExpiresAt: "" }, { refreshExpiresAt: Date.parse(future) },
     { refreshExpiresAt: undefined }, { refreshExpiresAt: "bad" }, { refreshExpiresAt: new Date(0).toISOString() },
     { available: false, tokenStatus: "ready" }]) {
     assert.equal((await check(overrides)).status, "not_logged_in");
   }
   for (const status of ["expired", "revoked", "invalid", "missing", "unavailable", "not_logged_in", "unauthorized", "error"]) {
     assert.equal((await check({ status })).status, "not_logged_in");
+  }
+  for (const tokenStatus of ["revoked", "expired"]) {
+    const doc = await check({ status: "needs_refresh", tokenStatus: undefined }, { tokenStatus });
+    assert.equal(doc.status, "not_logged_in");
+    assert.equal(doc.details?.userTokenStatus, tokenStatus);
   }
   for (const doc of [await check({ refreshExpiresAt: undefined }, { refreshExpiresAt: future }),
     await check({ refreshExpiresAt: undefined }, {}, { refreshExpiresAt: future })]) {

@@ -334,12 +334,14 @@ export class FeishuTransport implements EnvoyTransport {
     cliPath: string,
     target: string,
   ): Promise<{ openId: string; name?: string }> {
-    if (target.startsWith("ou_")) {
-      return { openId: target };
+    const normalizedTarget = target.trim();
+    if (!normalizedTarget) throw new Error("Feishu peer target must not be blank.");
+    if (normalizedTarget.startsWith("ou_")) {
+      return { openId: normalizedTarget };
     }
     const res = await this.runner(
       cliPath,
-      ["contact", "+search-user", "--query", target, "--as", "user", "--format", "json"],
+      ["contact", "+search-user", "--query", normalizedTarget, "--as", "user", "--format", "json"],
       { timeoutMs: 10_000 },
     );
     const env = parseJsonObject(res.stdout);
@@ -353,19 +355,18 @@ export class FeishuTransport implements EnvoyTransport {
       );
     }
     if (users.length > 1) {
-      const exact = users.find(
-        (u) =>
-          [u.email, u.enterprise_email].some(email =>
-            typeof email === "string" && email.toLowerCase() === target.toLowerCase()) ||
-          u.localized_name === target || u.name === target,
+      const emailTarget = normalizedTarget.toLowerCase();
+      const exactMatches = users.filter(u =>
+        [u.email, u.enterprise_email].some(email =>
+          typeof email === "string" && email.trim().toLowerCase() === emailTarget) ||
+        [u.localized_name, u.name].some(name =>
+          typeof name === "string" && name.trim() === normalizedTarget),
       );
-      if (exact && typeof exact.open_id === "string") {
-        return {
-          openId: exact.open_id,
-          name: contactName(exact),
-        };
+      const [exact] = exactMatches;
+      if (exactMatches.length === 1 && typeof exact.open_id === "string" && exact.open_id.trim()) {
+        return { openId: exact.open_id.trim(), name: contactName(exact) };
       }
-      const choices = users
+      const choices = (exactMatches.length > 1 ? exactMatches : users)
         .slice(0, 5)
         .map((u) => `${contactName(u) ?? "?"} (${String(u.open_id ?? "?")})`)
         .join(", ");
@@ -374,11 +375,11 @@ export class FeishuTransport implements EnvoyTransport {
       );
     }
     const user = users[0];
-    if (typeof user.open_id !== "string") {
+    if (typeof user.open_id !== "string" || !user.open_id.trim()) {
       throw new Error(`Matched Feishu user for "${target}" is missing open_id.`);
     }
     return {
-      openId: user.open_id,
+      openId: user.open_id.trim(),
       name: contactName(user),
     };
   }
@@ -830,7 +831,7 @@ export class FeishuTransport implements EnvoyTransport {
 
 function contactName(user: Record<string, unknown>): string | undefined {
   return [user.localized_name, user.name].find((name): name is string =>
-    typeof name === "string" && name.trim().length > 0);
+    typeof name === "string" && name.trim().length > 0)?.trim();
 }
 
 function extractUserArray(data: Record<string, unknown> | undefined): Record<string, unknown>[] {

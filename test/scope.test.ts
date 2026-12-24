@@ -313,12 +313,12 @@ for (const operation of ["list", "view"]) {
 it("disambiguates both Feishu email and name fields and displays localized names", async () => {
   const { lark } = chatMock("ok", [
     { open_id: "ou_other", localized_name: "  ", name: "Other" },
-    { open_id: "ou_peer", localized_name: "小波", name: "Bob", email: "Bob@a.test", enterprise_email: "Bob@b.test" },
+    { open_id: " ou_peer ", localized_name: " 小波 ", name: " Bob ", email: " Bob@a.test ", enterprise_email: "Bob@b.test" },
   ]);
-  for (const target of ["小波", "Bob", "bob@A.test", "bob@B.test"]) {
+  for (const target of [" 小波 ", "Bob", " bob@A.test ", "bob@B.test"]) {
     assert.equal((await lark.open({ ...larkOpen, target })).peerIdentity, "小波");
   }
-  await assert.rejects(lark.open({ ...larkOpen, target: "bob" }), /Other \(ou_other\), 小波 \(ou_peer\)/);
+  await assert.rejects(lark.open({ ...larkOpen, target: "bob" }), /Other \(ou_other\), 小波 \(\s*ou_peer\s*\)/);
 });
 
 it("sends the exact bound Feishu envelope and multiline body as plain text on both commands", async () => {
@@ -335,4 +335,38 @@ it("sends the exact bound Feishu envelope and multiline body as plain text on bo
     assert.ok(!args.includes("--markdown"));
     assert.equal(stdin, envelope(index + 1));
   }
+});
+
+for (const [first, second] of [
+  ["localized_name", "localized_name"], ["name", "name"], ["localized_name", "name"],
+  ["email", "email"], ["enterprise_email", "enterprise_email"], ["email", "enterprise_email"],
+]) {
+  it(`rejects duplicate exact Feishu matches in ${first} and ${second} before posting`, async () => {
+    const target = first.includes("email") ? "bob@example.test" : "小波";
+    const { mock, lark } = chatMock("ok", [
+      ...Array.from({ length: 5 }, (_, i) => ({ open_id: "ou_" + i, name: "Other" })),
+      { open_id: "ou_peer", [first]: target },
+      { open_id: "ou_other", [second]: " " + target.toUpperCase() + " " },
+    ]);
+    await assert.rejects(lark.open({ ...larkOpen, target }),
+      /Multiple Feishu users matched .*\(ou_peer\).*\(ou_other\).*Ask your user which open_id to use/);
+    assert.equal(mock.writes, 0);
+  });
+}
+
+it("rejects blank Feishu targets and blank peer IDs without posting", async () => {
+  const blank = chatMock("ok", [{ open_id: "ou_peer", name: "  " }]);
+  await assert.rejects(blank.lark.open({ ...larkOpen, target: "  " }), /target must not be blank/);
+  assert.equal(blank.mock.writes, 0);
+  const invalid = { open_id: "  ", name: "Bob" };
+  for (const peers of [[invalid], [invalid, { open_id: "ou_other", name: "Other" }]]) {
+    const { mock, lark } = chatMock("ok", peers);
+    await assert.rejects(lark.open({ ...larkOpen, target: "Bob" }), /missing open_id|Multiple Feishu users/);
+    assert.equal(mock.writes, 0);
+  }
+});
+
+it("trims the sole Feishu contact's ID and fallback name", async () => {
+  const { lark } = chatMock("ok", [{ open_id: " ou_peer ", localized_name: "  ", name: " Bob " }]);
+  assert.equal((await lark.open({ ...larkOpen, target: "Bob" })).peerIdentity, "Bob");
 });
