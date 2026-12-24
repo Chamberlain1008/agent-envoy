@@ -96,7 +96,7 @@ export function fold(state: RoomReadResult) {
 
 export function evaluateTurn(state: RoomReadResult, handle?: string) {
   const { transport, nextTurn: next, latestMode, selfIdentity: self, lastAuthorId: author } = state;
-  if (latestMode === "done" || next === "done") return "DONE";
+  if (state.platformClosed || latestMode === "done" || next === "done") return "DONE";
   if (latestMode === "need_decision" || next === "human") return "HUMAN";
   if (!self || !author || !next || !canJoin(state, self)) return "UNKNOWN_NEXT_TURN";
   const previous = sameIdentity(transport, self, author);

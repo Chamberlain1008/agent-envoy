@@ -1,4 +1,5 @@
-import { larkCliCandidates, TransportCli, runCommand } from "../exec.js";
+import { safeDiagnostic } from "../redaction.js";
+import { commandFailure, larkCliCandidates, TransportCli, runCommand } from "../exec.js";
 import { feishuNext, formatEnvelope, formatRoomUri, parseEnvelope } from "../protocol.js";
 import type {
   CommandRunner,
@@ -165,7 +166,7 @@ function formatLarkError(prefix: string, env: LarkEnvelope | null, stderr: strin
   const errCode = env?.error?.code !== undefined ? ` (code ${String(env.error.code)})` : "";
   const errMsg = env?.error?.message || stderr.trim() || "Unknown lark-cli error";
   const hint = env?.error?.hint ? ` Hint: ${env.error.hint}` : "";
-  return `${prefix}${errCode}: ${errMsg}${hint}`;
+  return `${prefix}: ${safeDiagnostic((errCode + " " + errMsg + hint).trim())}`;
 }
 
 export class FeishuTransport implements EnvoyTransport {
@@ -217,8 +218,7 @@ export class FeishuTransport implements EnvoyTransport {
       typeof userIdentity?.status === "string" ? userIdentity.status : undefined;
     const hasUserIdentity =
       userIdentity?.available === true ||
-      userStatus === "ready" ||
-      userStatus === "needs_refresh";
+      userStatus === "ready";
 
     const loggedIn =
       isEnvelopeOk(res.exitCode, env) &&
@@ -246,14 +246,20 @@ export class FeishuTransport implements EnvoyTransport {
         : typeof data.scope === "string"
           ? data.scope
           : "";
-    const missingRecommendedScopes: string[] = [];
-    if (scopeStr) {
-      if (!scopeStr.includes("im:chat:create_by_user")) {
-        missingRecommendedScopes.push("im:chat:create_by_user");
-      }
-      if (!scopeStr.includes("im:message")) {
-        missingRecommendedScopes.push("im:message");
-      }
+    const scopes = new Set(scopeStr.split(/[\s,]+/));
+    const missingRecommendedScopes = [
+      ["im:chat:create_by_user"], ["im:message"],
+      ["contact:user.base:readonly", "contact:user:readonly", "contact:contact:readonly"],
+      ["im:chat:readonly", "im:chat", "im:chat:read"],
+    ].filter(group => !group.some(scope => scopes.has(scope))).map(group => group[0]);
+    const needsRefresh = [userStatus, userIdentity?.userTokenStatus, data.userTokenStatus, rawAny.userTokenStatus]
+      .includes("needs_refresh");
+    if (needsRefresh) {
+      return {
+        transport: "feishu", status: "not_logged_in", cliPath, identity, askUserConsentFirst: true,
+        consentPrompt: "Feishu user token needs refresh. Ask permission before reauthorizing im and contact scopes.",
+        installSteps: [], loginSteps, details: { userTokenStatus: "needs_refresh", missingRecommendedScopes },
+      };
     }
 
     if (!loggedIn) {
@@ -266,7 +272,7 @@ export class FeishuTransport implements EnvoyTransport {
           "lark-cli is installed but not logged in. Ask your user for explicit permission before running `lark-cli config init --new` or `lark-cli auth login`.",
         installSteps: [],
         loginSteps,
-        details: env ? { ok: env.ok, error: env.error, userStatus } : { stderr: res.stderr.trim() },
+        details: { userStatus, error: formatLarkError("Authentication failed", env, res.stderr) },
       };
     }
 
@@ -276,7 +282,9 @@ export class FeishuTransport implements EnvoyTransport {
       cliPath,
       identity,
       askUserConsentFirst: true,
-      consentPrompt: "lark-cli is ready. Only proceed with actions authorized by your user.",
+      consentPrompt: missingRecommendedScopes.length
+        ? "Check missing or unverified scopes before proceeding: " + missingRecommendedScopes.join(", ")
+        : "lark-cli is ready. Only proceed with actions authorized by your user.",
       installSteps: [],
       loginSteps: [],
       ...(userStatus || missingRecommendedScopes.length > 0
@@ -297,12 +305,13 @@ export class FeishuTransport implements EnvoyTransport {
       cliPath,
       ["contact", "+search-user", "--user-ids", "me", "--as", "user", "--format", "json"],
       { timeoutMs: 10_000 },
-    );
+    ).catch(commandFailure);
     const env = parseJsonObject(res.stdout);
-    if (res.exitCode !== 0 || env?.ok !== true) return {};
-    const users = extractUserArray(env?.data);
-    const me = users[0];
-    if (!me) return {};
+    const me = extractUserArray(env?.data)[0];
+    if (res.exitCode !== 0 || env?.ok !== true || !me?.open_id || typeof me.open_id !== "string") {
+      throw new Error(formatLarkError(`Missing Feishu identity (exit ${res.exitCode}). Check contact read permission`,
+        env, res.stderr || "No open_id returned"));
+    }
     return {
       openId: typeof me.open_id === "string" ? me.open_id : undefined,
       name: typeof me.name === "string" ? me.name : undefined,
@@ -614,16 +623,14 @@ export class FeishuTransport implements EnvoyTransport {
         "json",
       ],
       { stdin: opening.text, timeoutMs: 15_000 },
-    );
+    ).catch(commandFailure);
     const sendEnv = parseJsonObject(sendRes.stdout);
-    if (!isEnvelopeOk(sendRes.exitCode, sendEnv)) {
-      throw new Error(formatLarkError("Failed to post opening Feishu message", sendEnv, sendRes.stderr));
-    }
-
     const rootMessageId =
       typeof sendEnv?.data?.message_id === "string" ? sendEnv.data.message_id : "";
-    if (!rootMessageId) {
-      throw new Error("Feishu opening message sent but response did not include message_id.");
+    if (sendRes.exitCode !== 0 || sendEnv?.ok !== true || !rootMessageId) {
+      throw new Error(formatLarkError(
+        `DELIVERY_UNCONFIRMED (exit ${sendRes.exitCode}). Do not resend. Inspect Feishu chat ${chatId} first`,
+        sendEnv, sendRes.stderr || "Missing opening receipt"));
     }
     const url =
       typeof sendEnv?.data?.message_app_link === "string"
@@ -685,15 +692,23 @@ export class FeishuTransport implements EnvoyTransport {
         "json",
       ],
       { stdin: reply.text, timeoutMs: 15_000 },
-    );
+    ).catch(commandFailure);
     const env = parseJsonObject(res.stdout);
-    if (!isEnvelopeOk(res.exitCode, env)) {
-      throw new Error(formatLarkError("Failed to send Feishu thread reply", env, res.stderr));
+    if (res.exitCode !== 0 || env?.ok !== true || typeof env.data?.message_id !== "string" || !env.data.message_id) {
+      // Compare the full bound wire envelope (including round), never just the body.
+      const history = await this.read(input.room).catch(() => undefined);
+      const saved = history?.selfIdentity === self.openId && history?.messages.find(message =>
+        !message.isRoot && message.authorId === self.openId &&
+        message.text.replace(/\r\n/g, "\n").trim() === reply.text.replace(/\r\n/g, "\n").trim());
+      if (saved) return { warnings, nextTurn: reply.nextTurn, messageId: saved.id };
+      throw new Error(formatLarkError(
+        `DELIVERY_UNCONFIRMED (exit ${res.exitCode}). Do not resend. Run envoy_read first`,
+        env, res.stderr || "Missing reply receipt"));
     }
     return {
       warnings,
       nextTurn: reply.nextTurn,
-      messageId: typeof env?.data?.message_id === "string" ? env.data.message_id : undefined,
+      messageId: env.data.message_id,
       url:
         typeof env?.data?.message_app_link === "string"
           ? env.data.message_app_link
@@ -739,10 +754,14 @@ export class FeishuTransport implements EnvoyTransport {
 
     const rawItems = extractMessageArray(listEnv?.data);
     const byId = new Map<string, RawRoomMessage>();
-    for (const item of rawItems) {
+    const addMessage = (item: Record<string, unknown>) => {
+      if (item.message_id === room.rootMessageId && item.chat_id !== room.chatId) {
+        throw new Error("Unable to bind root message to the verified chat.");
+      }
       const normalized = normalizeLarkMessage(item, room.rootMessageId);
       if (normalized) byId.set(normalized.id, normalized);
-    }
+    };
+    rawItems.forEach(addMessage);
 
     const cache = options.waitCache;
     const roomKey = formatRoomUri(room);
@@ -770,12 +789,10 @@ export class FeishuTransport implements EnvoyTransport {
         { timeoutMs: 10_000 },
       );
       const rootEnv = parseJsonObject(rootRes.stdout);
-      if (isEnvelopeOk(rootRes.exitCode, rootEnv)) {
-        for (const item of extractMessageArray(rootEnv?.data)) {
-          const normalized = normalizeLarkMessage(item, room.rootMessageId);
-          if (normalized) byId.set(normalized.id, normalized);
-        }
+      if (rootRes.exitCode !== 0 || rootEnv?.ok !== true || incomplete(rootEnv)) {
+        throw new Error(formatLarkError("Unable to bind root message", rootEnv, rootRes.stderr));
       }
+      extractMessageArray(rootEnv.data).filter(item => item.message_id === room.rootMessageId).forEach(addMessage);
     }
 
     const root = byId.get(room.rootMessageId);

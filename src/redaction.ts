@@ -55,6 +55,16 @@ function isLikelySafeToken(value: string): boolean {
 
 const PATTERN_RULES: PatternRule[] = [
   {
+    type: "local_path",
+    regex: /(?:file:\/\/|\/(?:Users|home|private|Volumes|var|tmp)\/|~\/|\b[a-z]:[\\/])[^\r\n]*/gi,
+    hint: "Remove local file references before sending.",
+  },
+  {
+    type: "feishu_token",
+    regex: /\b[tu]-[A-Za-z0-9._~+\/-]{16,}={0,2}/g,
+    hint: "Remove Feishu access tokens before sending.",
+  },
+  {
     type: "private_key",
     regex:
       /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
@@ -140,7 +150,7 @@ const HIGH_ENTROPY_ASSIGNMENT =
 
 const EMAIL_RULE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 
-export function scanOutbound(
+function scanText(
   text: string,
   options: ScanOptions = {},
 ): ScanOutboundResult {
@@ -199,6 +209,7 @@ export function scanOutbound(
   if (options.strictEmails) {
     EMAIL_RULE.lastIndex = 0;
     redacted = redacted.replace(EMAIL_RULE, (match) => {
+      if (/^[\w+-]+@users\.noreply\.github\.com$/i.test(match)) return match;
       findings.push({
         type: "email",
         severity: "block",
@@ -214,4 +225,30 @@ export function scanOutbound(
     findings,
     suggestedRedactedText: redacted,
   };
+}
+
+// Inspect each representation. Never return a partially decoded secret as a suggestion.
+export function scanOutbound(text: string, options: ScanOptions = {}): ScanOutboundResult {
+  const raw = scanText(text, options);
+  let normalized = text.normalize("NFKC");
+  for (let depth = 0; ; depth++) {
+    if (normalized !== text) {
+      const checked = scanText(normalized, options);
+      if (!checked.ok) return { ...checked, suggestedRedactedText: "<REDACTED:encoded_text>" };
+    }
+    if (!/%[0-9a-f]{2}/i.test(normalized)) return raw;
+    if (depth === 2) break;
+    try {
+      normalized = decodeURIComponent(normalized.replace(/%(?![0-9a-f]{2})/gi, "%25")).normalize("NFKC");
+    } catch { break; }
+  }
+  return { ok: false, suggestedRedactedText: "<REDACTED:encoded_text>", findings: [{
+    type: "encoded_text", severity: "block", length: text.length, hint: "Remove malformed or nested URL encoding.",
+  }] };
+}
+
+export function safeDiagnostic(message: string): string {
+  const clean = scanOutbound(message, { strictEmails: true }).suggestedRedactedText;
+  return clean.replace(/(\bbearer\s+|\b(?:(?:access|auth|refresh)[_-]?)?(?:token|password|secret|api[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi,
+    "$1<REDACTED>").slice(0, 512);
 }

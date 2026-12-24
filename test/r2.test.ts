@@ -43,7 +43,7 @@ function chat(truncated = "") {
           bots: [], truncations: [], has_more: false,
         });
         case "+messages-mget": return data({ messages: [{ chat_id: "oc_a", message_id: "om_1" }] });
-        case "+threads-messages-list": return data({ messages });
+        case "+threads-messages-list": return data({ messages: messages.map(m => ({ ...m, chat_id: "oc_a" })) });
         case "+messages-send":
         case "+messages-reply": {
           const message_id = "om_" + (messages.length + 1);
@@ -102,7 +102,7 @@ it("blocks a bystander decision both on send and on replay", async () => {
   assert.equal(state.currentRound, 1);
   assert.equal(state.anomalies[0].code, "IGNORED_BYSTANDER");
   const bob = local(messages, "Bob").engine;
-  assert.equal((await bob.send(decision)).status, "SENT");
+  assert.equal((await bob.send(decision)).status, "IGNORED_BYSTANDER");
   messages.push(message(2,"Bob","alice","decision"));
   assert.deepEqual((await bob.read(roomUri)).participants, ["alice", "Bob"]);
 });
@@ -147,6 +147,7 @@ it("extracts a clean comment URL and deduplicates mixed-case author logins", asy
   const runner: CommandRunner = async (_, args, opts) => {
     if (args[0] === "repo") return response({ isPrivate: true });
     if (args.includes("--paginate")) return response([comments]);
+    if (args[1] === "view") return response({ state: "OPEN" });
     if (args[0] === "issue") {
       comments.push({ user: { login: "Alice" }, body: opts!.stdin, html_url: url });
       return { ...response({}), stdout: "Created comment " + url + " successfully" };

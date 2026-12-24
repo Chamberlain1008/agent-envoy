@@ -201,7 +201,8 @@ MIT
 - 收到 `CONCURRENT_CONFLICT_DETECTED` 后，请用户确认唯一主对话并停掉多余等待。将核实过的 `newConflictIds` 合并进本房间的 `seen_conflict_ids`（最多 100 个活跃 ID），再调用 `envoy_wait`。新 ID 会再次唤醒。下一合法回合到达后清除旧活跃 ID 和提示，历史异常仍保留在 `anomalies`。
 - 等待优先返回 `DONE`，其次是新到的 `HUMAN`、`SELF_TURN`（返回 `PEER_TURN_ARRIVED`）或 `UNKNOWN_NEXT_TURN`，再报告未确认冲突。仍为 `PEER_TURN` 时继续轮询，超时返回 `WAITING_FOR_PEER`。优先返回的回合也会携带房间内的冲突信息。
 - 每次 `envoy_wait` 建议显式传入上次已处理的 `after_round`。省略时会立即检查当前可处理状态。从最后一轮起只能交给 `human` 或 `done`。有异常记录时先核实。
-- GitHub 评论按本人账号和 `<!-- envoy-idempotency:... -->` 标记查重。同键顺序重试可复用已可见评论，无法消除同时写入的竞争。发送结果不明时先重新读取。
+- GitHub 按活跃账号和 `<!-- envoy-idempotency:... -->` 标记查重，范围包括本人最近 100 条 Issue（含已关闭）及当前帖的分页评论。并发写入仍可能重复。已关闭的 Issue 拒绝写入。遇到 `IGNORED_BYSTANDER` 时暂停，请用户核对参与者后换到无异常的房间。
+- 飞书回复回执丢失后，会按发送账号和完整轮次正文查回。遇到 `DELIVERY_UNCONFIRMED` 时先用 `envoy_read` 核对，首帖直接查群，禁止自动重发。在线和预览均拦截本机路径与飞书令牌。邮箱检查在线可选，预览默认开启，GitHub users.noreply 地址除外。
 
 **收尾共识单**　已确认事实、仍存分歧、待决策事项、负责人与验收方式、未经对方确认的推断（单列）。
 

@@ -62,3 +62,16 @@ describe("outbound redaction gate", () => {
     assert.equal(scanOutbound(text, { strictEmails: true }).ok, false);
   });
 });
+
+it("blocks local references and Feishu tokens through normalized and nested encodings", () => {
+  for (const text of ["/Users/secret", "/home/secret", "D:\\secret", "file:///secret", "~/secret",
+    "／Ｕｓｅｒｓ／secret", "%252Fhome%252Fsecret", "%25252FUsers", "%E6%FF",
+    "t-abcdefghijklmnop", "u-abcdefghijklmnop", "%2575-abcdefghijklmnop"]) {
+    const result = scanOutbound(text);
+    assert.equal(result.ok, false, text);
+    assert.ok(!result.suggestedRedactedText.includes(text));
+  }
+  assert.ok(scanOutbound("85% done, https://example.org/a%20b").ok);
+  assert.ok(scanOutbound("123+agent@users.noreply.github.com", { strictEmails: true }).ok);
+  assert.equal(scanOutbound("a%2540example.com", { strictEmails: true }).ok, false);
+});

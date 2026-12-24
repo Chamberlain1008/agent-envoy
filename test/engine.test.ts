@@ -429,3 +429,13 @@ describe("stateless conflict recovery", () => {
     assert.equal(state.hints?.length, 1);
   });
 });
+
+it("blocks a legitimate sender after an outsider turn without treating peer duplicates as outsiders", async () => {
+  const messages = [start, msg(2,"bob","alice"), msg(3,"eve","done")];
+  const github = createFakeTransport({ messages });
+  const engine = new EnvoyEngine({ transports: { github } });
+  assert.equal((await engine.send(request)).status, "IGNORED_BYSTANDER");
+  assert.equal(github.sentBodies.length, 0);
+  messages[2] = msg(2,"bob","alice");
+  assert.equal((await engine.send(request)).status, "SENT");
+});

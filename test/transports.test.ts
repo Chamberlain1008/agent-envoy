@@ -67,7 +67,8 @@ describe("FeishuTransport", () => {
       }),
     });
     const doc = await transport.doctor();
-    assert.equal(doc.status, "ready");
+    assert.equal(doc.status, "not_logged_in");
+    assert.deepEqual(doc.details?.missingRecommendedScopes, ["contact:user.base:readonly", "im:chat:readonly"]);
     assert.equal(doc.identity, "Alice");
     assert.equal(doc.details?.userTokenStatus, "needs_refresh");
   });
@@ -161,7 +162,7 @@ describe("FeishuTransport", () => {
               data: {
                 messages: [
                   {
-                    message_id: "om_root_1",
+                    message_id: "om_root_1", chat_id: "oc_topic_1",
                     create_time: "100",
                     sender: { id: "ou_me", name: "Alice" },
                     content: JSON.stringify({
@@ -291,6 +292,7 @@ describe("GitHubTransport", () => {
         if (args[0] === "repo") {
           return { stdout: JSON.stringify({ isPrivate: false }), stderr: "", exitCode: 0 };
         }
+        if (args[1] === "list") return { stdout: "[]", stderr: "", exitCode: 0 };
         if (args[0] === "issue" && args[1] === "create") {
           assert.ok(stdin?.includes("[ENVOY | R1/6"));
           return {
@@ -349,7 +351,7 @@ describe("GitHubTransport", () => {
       idempotencyKey: "k1",
     });
     assert.equal(opened.roomUri, "envoy://github/octo/demo#7");
-    assert.equal(opened.warnings.length, 1);
+    assert.match(opened.warnings.join(), /first valid peer/);
 
     const read = await transport.read({
       transport: "github",
@@ -359,4 +361,17 @@ describe("GitHubTransport", () => {
     });
     assert.equal(read.messages.length, 2);
   });
+});
+
+it("checks Feishu read scopes separately from chat creation and respects explicit token status", async () => {
+  const user = { available: true, status: "ready", userTokenStatus: "ready",
+    scope: "im:chat:create_by_user im:chat:readonly contact:user.base:readonly im:message" };
+  const transport = new FeishuTransport({ binary: "fake", runner: mockRunner(() => ({
+    stdout: JSON.stringify({ identities: { user } }), stderr: "", exitCode: 0,
+  })) });
+  const ready = await transport.doctor();
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.details?.missingRecommendedScopes, undefined);
+  user.userTokenStatus = "needs_refresh";
+  assert.equal((await transport.doctor()).status, "not_logged_in");
 });

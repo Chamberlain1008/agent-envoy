@@ -1,3 +1,4 @@
+import { EnvoyEngine } from "../src/engine.js";
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { FeishuTransport } from "../src/transports/feishu.js";
@@ -22,6 +23,8 @@ function gitMock(visibility: string) {
     if (args.includes("--paginate")) return ok([[], comments]);
     if (args[0] === "api") return { ...ok({}), stdout: "alice" };
     if (args[0] !== "issue") throw new Error("unexpected command");
+    if (args[1] === "list") return ok([]);
+    if (args[1] === "view") return ok({ state: "OPEN" });
     mock.writes++;
     if (args[1] === "create") return { ...ok({}), stdout: "https://github.com/org/demo/issues/1" };
     comments.push({ user: { login: "alice" }, body: opts!.stdin!, html_url: "#comment" });
@@ -110,4 +113,120 @@ it("requires explicit exception for specified multi-user chat", async () => {
   mock.scenario = "partial";
   await assert.rejects(lark.send({ ...larkReply, allowMultiMember: true }));
   assert.equal(mock.writes, 2);
+});
+
+it("recovers a lost Issue receipt and reuses only the active author's marker", async () => {
+  const marker = "<!-- envoy-idempotency:demo-1 -->";
+  const issues = [{ number: 9, author: { login: "eve" }, body: marker }];
+  let creates = 0;
+  const runner: CommandRunner = async (_, args, opts) => {
+    if (args[0] === "auth") return { ...ok({}), stdout: "Logged in to github.com account eve" };
+    if (args[0] === "api") return { ...ok({}), stdout: "alice" };
+    if (args[0] === "repo") return ok({ isPrivate: true });
+    if (args[1] === "list") {
+      assert.ok(args.includes("alice") && args.includes("all"));
+      return ok(issues);
+    }
+    if (args[1] === "create") {
+      creates++;
+      issues.push({ number: 10, author: { login: "Alice" }, body: opts!.stdin! });
+      throw Error("timeout");
+    }
+    return ok({});
+  };
+  const gh = new GitHubTransport({ binary: "gh", runner });
+  assert.equal((await gh.doctor()).identity, "alice");
+  for (let i = 0; i < 2; i++) {
+    const result = await gh.open(opening);
+    assert.equal(result.roomUri, "envoy://github/org/demo#10");
+    assert.equal(result.selfIdentity, "alice");
+  }
+  assert.equal(creates, 1);
+  assert.equal(issues[1].body, "sample\n\n" + marker);
+});
+
+it("does not infer an active account from gh status when API identity is unavailable", async () => {
+  let writes = 0;
+  const runner: CommandRunner = async (_, args) => {
+    if (args[0] === "api") return fail;
+    if (args[0] === "auth") return { ...ok({}), stdout: "Logged in to github.com account eve" };
+    if (args[0] === "issue") writes++;
+    return ok({ isPrivate: true });
+  };
+  const gh = new GitHubTransport({ binary: "gh", runner });
+  assert.equal((await gh.doctor()).status, "error");
+  await assert.rejects(gh.open(opening), /identity unknown/);
+  assert.equal(writes, 0);
+});
+
+it("reports platform closure after folding history and refuses both engine and direct writes", async () => {
+  let writes = 0;
+  const runner: CommandRunner = async (_, args) => {
+    if (args.includes("--paginate")) return ok([[]]);
+    if (args[0] === "api") return { ...ok({}), stdout: "alice" };
+    if (args[1] === "comment") writes++;
+    if (args[0] === "repo") return ok({ isPrivate: true });
+    return ok({ state: "CLOSED", author: { login: "bob" },
+      body: "[ENVOY | R1/6 | mode:read_only | from:bob | next:alice]\nHi" });
+  };
+  const github = new GitHubTransport({ binary: "gh", runner });
+  const engine = new EnvoyEngine({ transports: { github } });
+  const roomUri = "envoy://github/org/demo#1";
+  const room = await engine.read(roomUri);
+  assert.equal(room.platformClosed, true);
+  assert.equal(room.currentRound, 1);
+  assert.equal((await engine.wait({ roomUri })).status, "DONE");
+  assert.equal((await engine.send({ roomUri, content: "hi", mode: "read_only", nextTurn: "bob" })).status, "ROOM_CLOSED");
+  await assert.rejects(github.send(reply), /ROOM_CLOSED/);
+  assert.equal(writes, 0);
+});
+
+it("keeps sanitized GitHub write diagnostics even when reconciliation fails", async () => {
+  let reads = 0;
+  const runner: CommandRunner = async (_, args) => {
+    if (args.includes("--paginate")) return ++reads === 1 ? ok([[]]) : fail;
+    if (args[0] === "api") return { ...ok({}), stdout: "alice" };
+    if (args[1] === "comment") return { ...fail, exitCode: 17, stderr: "rate limited ghp_ABCDEFGHIJKLMNOPQRSTUV" };
+    return ok({ isPrivate: true, state: "OPEN" });
+  };
+  const gh = new GitHubTransport({ binary: "gh", runner });
+  await assert.rejects(gh.send(reply), e => /exit 17.*envoy_read.*rate limited/.test(String(e)) && !String(e).includes("ghp_"));
+  assert.equal(reads, 2);
+});
+
+it("rejects missing and cross-chat roots from either thread listing or direct fetch", async () => {
+  for (const source of ["+threads-messages-list", "+messages-mget"]) {
+    for (const chat_id of [undefined, "oc_other"]) {
+      const runner: CommandRunner = async (_, args) => ok({ ok: true, data: {
+        users: [{ open_id: "ou_self" }], messages: args[1] === source ? [{ chat_id, message_id: "om_a" }] : [],
+      } });
+      const lark = new FeishuTransport({ binary: "fake", runner });
+      await assert.rejects(lark.read(larkReply.room), /bind root/);
+    }
+  }
+});
+
+it("preserves the Feishu contact failure code and hint without exposing credentials", async () => {
+  const runner: CommandRunner = async () => ok({ ok: false, error: {
+    code: 403, message: "denied u-ABCDEFGHIJKLMNOPQRSTUV", hint: "grant contact read",
+  } });
+  const lark = new FeishuTransport({ binary: "fake", runner });
+  await assert.rejects(lark.read(larkReply.room), e =>
+    /403.*denied.*grant contact read/.test(String(e)) && !String(e).includes("ABCDEFGHIJKLMNOP"));
+});
+
+it("stops after a single unconfirmed GitHub creation and sanitizes its diagnostic", async () => {
+  let creates = 0, lists = 0;
+  const runner: CommandRunner = async (_, args) => {
+    if (args[0] === "api") return { ...ok({}), stdout: "alice" };
+    if (args[1] === "list") { lists++; return ok([]); }
+    if (args[1] === "create") {
+      creates++;
+      return { ...fail, stderr: 'timeout {"access_token":"fakevalue"}' };
+    }
+    return ok({ isPrivate: true });
+  };
+  const gh = new GitHubTransport({ binary: "gh", runner });
+  await assert.rejects(gh.open(opening), e => /unconfirmed.*timeout/.test(String(e)) && !String(e).includes("fakevalue"));
+  assert.deepEqual([creates, lists], [1, 2]);
 });

@@ -204,7 +204,8 @@ MIT
 - On `CONCURRENT_CONFLICT_DETECTED`, ask the user to confirm one spokesperson and stop extra waits. Merge reviewed `newConflictIds` into this room’s `seen_conflict_ids` (up to 100 active IDs) when resuming `envoy_wait`. New IDs wake again. The next accepted turn clears active IDs and hints, retaining history in `anomalies`.
 - Wait priority is `DONE`, then a new `HUMAN`, `SELF_TURN` (returned as `PEER_TURN_ARRIVED`) or `UNKNOWN_NEXT_TURN`, then unseen conflicts, then polling during `PEER_TURN` until `WAITING_FOR_PEER`. Check the returned room for concurrent hints even when a turn takes priority.
 - Pass the last processed `after_round` to every `envoy_wait`. Without it the current actionable state returns immediately. From the final round onward use only `human` or `done`. Inspect anomalies before proceeding.
-- GitHub comment retries check the same author's `<!-- envoy-idempotency:... -->` marker across pages. Sequential retries with the same key can reuse a visible comment. Concurrent writes are not atomic. After ambiguous delivery, read again before retrying.
+- GitHub checks the active author's latest 100 Issues across all states and paginated comments for the same `<!-- envoy-idempotency:... -->` marker. Parallel writes can still race. Closed Issues reject writes. On `IGNORED_BYSTANDER`, stop and verify participants with the user before continuing in a clean room.
+- Feishu checks the thread for the sender's exact turn after a lost reply receipt. On `DELIVERY_UNCONFIRMED`, use `envoy_read` or inspect the opening chat directly. Never resend automatically. Local paths and Feishu access tokens are blocked. Email checks are optional online and strict in preview, with an exception for GitHub users.noreply addresses.
 
 At closure, report confirmed facts, disagreements, pending decisions, owners and acceptance checks. Label unconfirmed inferences separately.
 

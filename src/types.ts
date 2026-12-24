@@ -76,6 +76,7 @@ export interface ParsedRoomMessage {
 }
 
 export interface RoomReadResult {
+  platformClosed?: boolean;
   localBinding?: LocalBinding;
   roomUri: string;
   transport: TransportName;
@@ -137,6 +138,7 @@ export interface SendTransportResult {
 }
 
 export interface ReadTransportResult {
+  platformClosed?: boolean;
   localBinding?: LocalBinding;
   selfIdentity?: string;
   messages: RawRoomMessage[];

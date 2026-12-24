@@ -1,5 +1,6 @@
-import { ghCliCandidates, TransportCli, runCommand } from "../exec.js";
-import { formatRoomUri, sameIdentity } from "../protocol.js";
+import { safeDiagnostic } from "../redaction.js";
+import { commandFailure, ghCliCandidates, TransportCli, runCommand } from "../exec.js";
+import { formatRoomUri, parseEnvelope, sameIdentity } from "../protocol.js";
 import type {
   CommandRunner,
   DoctorResult,
@@ -66,28 +67,22 @@ export class GitHubTransport implements EnvoyTransport {
       };
     }
 
-    const res = await this.runner(cliPath, ["auth", "status"], { timeoutMs: 10_000 });
-    const combined = `${res.stdout}\n${res.stderr}`.trim();
-    if (res.exitCode !== 0) {
+    const identity = await this.getSelfLogin(cliPath).catch(() => undefined);
+    if (!identity) {
+      const auth = await this.runner(cliPath, ["auth", "status"], { timeoutMs: 10_000 }).catch(commandFailure);
       return {
-        transport: "github",
-        status: "not_logged_in",
-        cliPath,
-        askUserConsentFirst: true,
-        consentPrompt:
-          "GitHub CLI (gh) is installed but not logged in. Ask your user for explicit permission before running `gh auth login`.",
-        installSteps: [],
-        loginSteps,
-        details: { exitCode: res.exitCode },
+        transport: "github", status: auth.exitCode === 0 ? "error" : "not_logged_in",
+        cliPath, askUserConsentFirst: true,
+        consentPrompt: "Cannot verify the active GitHub account. Check connectivity and gh auth status. Ask permission before login.",
+        installSteps: [], loginSteps, details: { exitCode: auth.exitCode },
       };
     }
 
-    const userMatch = /Logged in to [^\s]+ account ([A-Za-z0-9-]+)/i.exec(combined);
     return {
       transport: "github",
       status: "ready",
       cliPath,
-      identity: userMatch?.[1],
+      identity,
       askUserConsentFirst: true,
       consentPrompt: "GitHub CLI (gh) is ready. Prefer a PRIVATE repository for agent collaboration.",
       installSteps: [],
@@ -101,7 +96,7 @@ export class GitHubTransport implements EnvoyTransport {
     });
     if (res.exitCode !== 0) return undefined;
     const login = res.stdout.trim();
-    return login || undefined;
+    return /^[A-Za-z0-9_-]+$/.test(login) ? login : undefined;
   }
 
   private async assertPrivateRepo(cli: string, repo: string, allowPublic = false) {
@@ -153,35 +148,44 @@ export class GitHubTransport implements EnvoyTransport {
     const fullRepo = `${owner}/${repo}`;
 
     const warnings = await this.assertPrivateRepo(cliPath, fullRepo, input.allowPublic);
+    const selfIdentity = await this.getSelfLogin(cliPath).catch(() => undefined);
+    if (!selfIdentity) throw new Error("GitHub identity unknown. No write attempted.");
+    if (parseEnvelope(input.formattedBody).header?.next === "peer") {
+      warnings.push("Any repository commenter can bind as the first valid peer. Use a specific GitHub login in shared repositories.");
+    }
+    const marker = `<!-- envoy-idempotency:${input.idempotencyKey} -->`;
+    const result = (issueNumber: number, url?: string): OpenTransportResult => ({
+      roomUri: formatRoomUri({ transport: "github", owner, repo, issueNumber }),
+      issueNumber, url, selfIdentity, warnings,
+    });
+    const find = async () => {
+      const list = await this.runner(cliPath, [
+        "issue", "list", "--repo", fullRepo, "--author", selfIdentity, "--state", "all",
+        "--limit", "100", "--json", "number,url,author,body",
+      ], { timeoutMs: 15_000 }).catch(commandFailure);
+      if (list.exitCode !== 0) throw new Error(`Issue lookup failed (exit ${list.exitCode}): ${safeDiagnostic(list.stderr)}`);
+      const issues: GhIssueView[] = JSON.parse(list.stdout);
+      if (!Array.isArray(issues)) throw new Error("Invalid GitHub issue list.");
+      const match = issues.find(i => sameIdentity("github", i.author?.login, selfIdentity)
+        && i.body?.trimEnd().endsWith(marker));
+      if (!match) return;
+      if (!match.number || !Number.isSafeInteger(match.number)) throw new Error("Missing GitHub issue number.");
+      return result(match.number, match.url);
+    };
+    const existing = await find();
+    if (existing) return existing;
     const title = `[agent-envoy] ${input.topic}`.slice(0, 120);
-    const createRes = await this.runner(
+    const created = await this.runner(
       cliPath,
       ["issue", "create", "--repo", fullRepo, "--title", title, "--body-file", "-"],
-      { stdin: input.formattedBody, timeoutMs: 15_000 },
-    );
-    if (createRes.exitCode !== 0) {
-      throw new Error(
-        `Failed to create GitHub issue in ${fullRepo}: ${createRes.stderr.trim() || createRes.stdout.trim()}`,
-      );
-    }
-
-    const url = createRes.stdout.trim().split(/\s+/).find((s) => /^https?:\/\//.test(s)) ?? "";
-    const numMatch = /\/issues\/(\d+)/.exec(url);
-    if (!numMatch) {
-      throw new Error(
-        `GitHub issue created, but could not parse issue number from output: "${createRes.stdout.trim()}".`,
-      );
-    }
-    const issueNumber = Number(numMatch[1]);
-    const selfIdentity = await this.getSelfLogin(cliPath);
-
-    return {
-      roomUri: formatRoomUri({ transport: "github", owner, repo, issueNumber }),
-      issueNumber,
-      url: url || undefined,
-      selfIdentity,
-      warnings,
-    };
+      { stdin: input.formattedBody + "\n\n" + marker, timeoutMs: 15_000 },
+    ).catch(commandFailure);
+    const url = created.stdout.trim().split(/\s+/).find(s => /^https?:\/\//.test(s));
+    const number = url?.match(/\/issues\/(\d+)/)?.[1];
+    if (created.exitCode === 0 && number) return result(Number(number), url);
+    const saved = await find().catch(() => undefined);
+    if (saved) return saved;
+    throw new Error(`Issue creation unconfirmed (exit ${created.exitCode}). Inspect recent issues before retrying. ${safeDiagnostic(created.stderr || "No issue URL")}`);
   }
 
   async send(input: SendTransportInput): Promise<SendTransportResult> {
@@ -206,14 +210,19 @@ export class GitHubTransport implements EnvoyTransport {
       .find(c => sameIdentity("github", c.author?.login, login) && c.body.includes(marker));
     const existing = await find();
     if (existing) return { url: existing.url, warnings };
+    const state = await this.runner(cliPath,
+      ["issue", "view", String(number), "--repo", fullRepo, "--json", "state"], { timeoutMs: 10_000 });
+    if (state.exitCode !== 0 || JSON.parse(state.stdout)?.state !== "OPEN") {
+      throw new Error("ROOM_CLOSED or unverified GitHub issue state. No write attempted.");
+    }
     const res = await this.runner(cliPath,
       ["issue", "comment", String(number), "--repo", fullRepo, "--body-file", "-"],
       { stdin: input.formattedBody + "\n\n" + marker, timeoutMs: 15_000 }
-    ).catch(() => null);
-    if (res?.exitCode === 0) return { url: res.stdout.trim().split(/\s+/).find(s => /^https?:\/\//.test(s)), warnings };
-    const saved = await find();
+    ).catch(commandFailure);
+    if (res.exitCode === 0) return { url: res.stdout.trim().split(/\s+/).find(s => /^https?:\/\//.test(s)), warnings };
+    const saved = await find().catch(() => undefined);
     if (saved) return { url: saved.url, warnings };
-    throw new Error("Comment unconfirmed. Re-read the issue before retrying.");
+    throw new Error(`Comment unconfirmed (exit ${res.exitCode}). Run envoy_read before retrying. ${safeDiagnostic(res.stderr || res.stdout)}`);
   }
 
   async read(room: RoomUriParts, options: ReadTransportOptions = {}): Promise<ReadTransportResult> {
@@ -272,6 +281,6 @@ export class GitHubTransport implements EnvoyTransport {
       });
     }
 
-    return { selfIdentity, messages };
+    return { selfIdentity, messages, platformClosed: issue.state === "CLOSED" };
   }
 }

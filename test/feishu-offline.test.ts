@@ -59,7 +59,13 @@ function fixture() {
           const key=arg("--idempotency-key");
           assert.match(key,/^envoy-[a-f0-9]{32}$/);assert.ok(!keys.has(key));keys.add(key);
           const message_id="om_"+(messages.length+1);
+          if(state.fault==="miss")return {exitCode:42,stdout:"",stderr:"denied t-ABCDEFGHIJKLMNOPQRSTUV"};
           messages.push({message_id,chat_id,sender:{id:me},content:opts!.stdin!});
+          if(state.fault==="wrong-author" || state.fault==="wrong-round"){
+            if(state.fault==="wrong-author")messages.at(-1)!.sender.id="ou_a";
+            else messages.at(-1)!.content=opts!.stdin!.replace("R2/","R3/");
+            throw Error("timeout after append");
+          }
           if(state.fault==="unknown")throw Error("timeout after append");
           return ok({message_id});
         }
@@ -124,7 +130,9 @@ it("offline Feishu: revoke, partial audience, external and mismatched thread sto
 });
 it("offline Feishu: unknown post outcome, reconcile by reading, never auto-replay",async()=>{
   const {open,bob,alice,state,messages,events}=fixture();await open();state.fault="unknown";
-  await assert.rejects(bob.send(reply),/timeout after append/);
+  const sent=await bob.send(reply);
+  assert.equal(sent.status,"SENT");
+  assert.equal(sent.messageId,"om_2");
   const room=await alice.read(roomUri);
   assert.equal(room.currentRound,2);
   assert.equal(room.messages[1].body,reply.content);
@@ -165,3 +173,20 @@ it("offline preview contract: both directions, visible recipient and immutable a
     }
   }
 });
+
+it("never repeats a missing opening receipt and sanitizes the diagnosis",async()=>{
+  const {open,state,events}=fixture();
+  state.fault="miss";
+  await assert.rejects(open(),e=>/DELIVERY_UNCONFIRMED.*Do not resend.*denied/.test(String(e))&&!String(e).includes("ABCDEFGHIJKLMNOP"));
+  assert.equal(events.filter(x=>x==="+messages-send").length,1);
+});
+
+for(const fault of ["miss","wrong-author","wrong-round"]){
+  it("requires a matching stored Feishu reply after "+fault,async()=>{
+    const {open,bob,state,events}=fixture();
+    await open();state.fault=fault;
+    await assert.rejects(bob.send(reply),e=>/DELIVERY_UNCONFIRMED.*envoy_read/.test(String(e))&&!String(e).includes("ABCDEFGHIJKLMNOP"));
+    assert.equal(events.filter(x=>x==="+messages-reply").length,1);
+    assert.ok(events.lastIndexOf("+threads-messages-list")>events.indexOf("+messages-reply"));
+  });
+}

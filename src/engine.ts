@@ -244,7 +244,7 @@ export class EnvoyEngine {
 
     const messages = raw.messages.map((m) => wrapPeerMessage(m, raw.selfIdentity, parts.transport));
 
-    return fold({
+    const state = fold({
       ...(raw.localBinding && { localBinding: raw.localBinding }),
       roomUri, transport: parts.transport, selfIdentity: raw.selfIdentity, messages,
       participants: [], anomalies: [],
@@ -252,6 +252,9 @@ export class EnvoyEngine {
       activeSelfConflictIds: [], currentRound: 0, maxRounds: DEFAULT_MAX_ROUNDS,
       nextTurn: null, latestMode: null,
     });
+    // Apply platform closure only after folding the accepted historical turns.
+    if (raw.platformClosed) state.platformClosed = true;
+    return state;
   }
 
   async inbox(input: Pick<WaitInput, "selfHandle" | "timeoutSec" | "afterRound" | "seenConflictIds">) {
@@ -292,6 +295,9 @@ export class EnvoyEngine {
       status, currentRound: state.currentRound, isError: true,
     });
     if (turn === "DONE") return reject("ROOM_CLOSED");
+    if (parts.transport !== "local" && state.anomalies.some(a => a.code === "IGNORED_BYSTANDER")) {
+      return { ...reject("IGNORED_BYSTANDER"), instruction: "Stop and review the participants with your user. Resume in a verified room." };
+    }
     if (!state.selfIdentity || !state.currentRound ||
         !canJoin(state, state.selfIdentity)) {
       return reject("UNKNOWN_NEXT_TURN");

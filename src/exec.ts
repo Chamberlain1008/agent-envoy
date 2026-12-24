@@ -45,6 +45,12 @@ export const runCommand: CommandRunner = (
   });
 };
 
+// Preserve rejected runner diagnostics without ever retrying the operation.
+export function commandFailure(error: unknown): CommandResult {
+  if (error instanceof ReadDeadlineExceeded) throw error;
+  return { exitCode: -1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+}
+
 async function isExecutable(filePath: string): Promise<boolean> {
   try {
     await access(filePath, constants.X_OK);
