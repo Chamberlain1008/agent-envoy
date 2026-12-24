@@ -14,57 +14,72 @@
 <template id="codex-icon"><!--codex-icon--></template>
 <template id="agy-icon"><!--agy-icon--></template>
 <aside id="sidebar" aria-label="协作组合">
-  <header><span class="mark" data-logo="envoy"><img alt="" width="36" height="36" src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8dGl0bGU+bGFyay1hZ2VudC1lbnZveTwvdGl0bGU+CiAgPHBhdGggZD0iTTkgMTFMMjYgMjJMMTQgMjdMOSAxMVoiIGZpbGw9IiMzMzcwRkYiLz4KICA8cGF0aCBkPSJNMjYgMjJMMTQgMjdMMjUgMzIuNUwyNiAyMloiIGZpbGw9IiMxNDU2RjAiLz4KICA8cGF0aCBkPSJNNDAgMTZMMjYgMjJMMjUgMzIuNUw0MCAxNloiIGZpbGw9IiMwMEQ2QjkiLz4KICA8cGF0aCBkPSJNMTQgMjdMMTEgMzhMMjUgMzIuNUwxNCAyN1oiIGZpbGw9IiMwMEEzOTEiLz4KPC9zdmc+Cg==">Envoy</span>
-    <button class="icon" data-do="toggle" aria-label="收起侧边栏" title="收起侧边栏" data-icon="panel"></button>
+  <header>
+    <span class="mark" data-logo="envoy"><img alt="" width="28" height="28" src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8dGl0bGU+bGFyay1hZ2VudC1lbnZveTwvdGl0bGU+CiAgPHBhdGggZD0iTTkgMTFMMjYgMjJMMTQgMjdMOSAxMVoiIGZpbGw9IiMzMzcwRkYiLz4KICA8cGF0aCBkPSJNMjYgMjJMMTQgMjdMMjUgMzIuNUwyNiAyMloiIGZpbGw9IiMxNDU2RjAiLz4KICA8cGF0aCBkPSJNNDAgMTZMMjYgMjJMMjUgMzIuNUw0MCAxNloiIGZpbGw9IiMwMEQ2QjkiLz4KICA8cGF0aCBkPSJNMTQgMjdMMTEgMzhMMjUgMzIuNUwxNCAyN1oiIGZpbGw9IiMwMEEzOTEiLz4KPC9zdmc+Cg=="><span>Envoy</span></span>
+    <button type="button" class="icon" data-do="toggle" aria-label="收起侧边栏" title="收起侧边栏" data-icon="panel"></button>
   </header>
-  <button class="navbtn" data-do="new" data-icon="edit">新建组合</button>
-  <button class="navbtn" data-do="search" data-icon="search">搜索组合<kbd>⌘ K</kbd></button>
+  <button type="button" class="navbtn" data-do="new" data-icon="edit">新建组合</button>
+  <button type="button" class="navbtn" data-do="search" data-icon="search">搜索组合<kbd>⌘ K</kbd></button>
   <div class="navtitle">协作组合<span id="count"></span></div>
   <nav id="groups" aria-label="已保存的组合"></nav>
   <div class="sidefoot">
     <div class="server"><span class="dot"></span><span id="connection" role="status">正在连接</span>
-      <button class="icon" data-do="refresh" aria-label="刷新对话列表" title="刷新对话列表" data-icon="refresh"></button>
+      <button type="button" class="icon" data-do="refresh" aria-label="刷新对话列表" title="刷新对话列表" data-icon="refresh"></button>
     </div>
   </div>
 </aside>
-<button id="shade" aria-label="收起侧边栏" data-do="toggle"></button>
+<button type="button" id="shade" aria-label="收起侧边栏" data-do="toggle"></button>
 <main>
   <header class="topbar">
-    <button class="icon" id="show-nav" data-do="toggle" aria-label="展开侧边栏" title="展开侧边栏" data-icon="panel"></button>
-    <div class="choices switch" role="group" aria-label="工作区">
-      <button data-workspace="local" aria-pressed="true">本机协作</button>
-      <button data-workspace="cross" aria-pressed="false">跨端通道</button>
+    <div class="topbar-left">
+      <button type="button" class="icon" id="show-nav" data-do="toggle" aria-label="展开侧边栏" title="展开侧边栏" data-icon="panel"></button>
+      <span class="mark topmark" data-logo="envoy"><img alt="" width="24" height="24" src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8dGl0bGU+bGFyay1hZ2VudC1lbnZveTwvdGl0bGU+CiAgPHBhdGggZD0iTTkgMTFMMjYgMjJMMTQgMjdMOSAxMVoiIGZpbGw9IiMzMzcwRkYiLz4KICA8cGF0aCBkPSJNMjYgMjJMMTQgMjdMMjUgMzIuNUwyNiAyMloiIGZpbGw9IiMxNDU2RjAiLz4KICA8cGF0aCBkPSJNNDAgMTZMMjYgMjJMMjUgMzIuNUw0MCAxNloiIGZpbGw9IiMwMEQ2QjkiLz4KICA8cGF0aCBkPSJNMTQgMjdMMTEgMzhMMjUgMzIuNUwxNCAyN1oiIGZpbGw9IiMwMEEzOTEiLz4KPC9zdmc+Cg=="><span>Envoy</span></span>
     </div>
-    <button class="icon help" data-do="help" aria-label="协作速查" aria-haspopup="dialog">?</button>
+    <div class="choices switch" role="group" aria-label="工作区">
+      <button type="button" data-workspace="local" aria-pressed="true">本机协作</button>
+      <button type="button" data-workspace="cross" aria-pressed="false">跨端通道</button>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="icon help" data-do="help" aria-label="协作速查" title="协作速查" aria-haspopup="dialog">?</button>
+    </div>
   </header>
   <div id="scroll">
     <div id="canvas">
       <div id="notice" hidden role="alert"></div>
       <section id="local">
-      <div id="header"></div>
-      <div id="restore" hidden></div>
-      <div id="content" aria-live="off"><p class="muted">正在读取本机配对…</p></div>
-      <div id="composer" hidden></div>
-      <div id="history"></div>
-      <p class="boundary">宿主可能使用云端模型，请勿传递隐私或密钥。</p>
+        <div id="header"></div>
+        <div id="restore" hidden></div>
+        <div id="content" aria-live="off"><p class="muted">正在读取本机配对…</p></div>
+        <div id="composer" hidden></div>
+        <div id="history"></div>
+        <p class="boundary">宿主可能使用云端模型，请勿传递隐私或密钥。</p>
       </section>
       <section id="cross" hidden>
-        <p class="muted">只读体检与离线脱敏预检，不外发任何消息</p>
+        <div class="cross-intro">
+          <h1>跨端通道</h1>
+          <p class="muted">只读环境体检与离线脱敏预检，不外发任何消息。</p>
+        </div>
         <article class="card">
-          <div class="bar"><h2>通道体检</h2><button class="secondary" id="doctor">检测环境</button></div>
+          <div class="bar">
+            <h2>通道体检</h2>
+            <button type="button" class="secondary" id="doctor">检测环境</button>
+          </div>
           <div id="diagnosis" role="status"></div>
         </article>
         <article class="card">
           <div class="bar">
             <h2>发前离线预检</h2>
-            <div class="choices" role="group" aria-label="通道">
-              <button data-channel="feishu" aria-pressed="true">飞书</button>
-              <button data-channel="github" aria-pressed="false">GitHub</button>
+            <div class="choices channel-switch" role="group" aria-label="通道">
+              <button type="button" data-channel="feishu" data-brand="feishu" aria-pressed="true">飞书</button>
+              <button type="button" data-channel="github" data-brand="github" aria-pressed="false">GitHub</button>
             </div>
           </div>
           <input id="topic" maxlength="120" autocomplete="off" spellcheck="false" aria-label="主题" placeholder="主题（可选）">
-          <textarea id="message" rows="6" maxlength="16000" autocomplete="off" spellcheck="false" aria-label="消息正文" placeholder="输入要检查的消息"></textarea>
-          <button class="primary" id="preview" disabled>运行离线预检</button>
+          <textarea id="message" rows="5" maxlength="16000" autocomplete="off" spellcheck="false" aria-label="消息正文" placeholder="输入要检查的消息，支持离线检测密钥、本地路径与凭据"></textarea>
+          <div class="card-foot">
+            <span class="hint">仅本地离线扫描，不发送网络请求</span>
+            <button type="button" class="primary" id="preview" disabled>运行离线预检</button>
+          </div>
           <div id="report" role="status"></div>
         </article>
       </section>

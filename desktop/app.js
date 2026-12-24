@@ -1,5 +1,5 @@
 import {roles,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt} from './ui.mjs';
-import {$,el,btn,minor,icon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
+import {$,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
 const session=$('meta[name=session]').content,modal=$('#modal');
 const tiny=matchMedia('(max-width: 760px)');
@@ -9,6 +9,7 @@ const current=()=>state.groups.find(g=>g.id===selected);
 const run=fn=>Promise.resolve().then(fn).catch(problem);
 const item=r=>list[r].find(t=>t.id===(draft||current())[r]);
 for(const node of document.querySelectorAll('[data-icon]'))node.prepend(icon(node.dataset.icon));
+for(const node of document.querySelectorAll('[data-brand]'))node.prepend(brandIcon(node.dataset.brand));
 if(localStorage.getItem('envoy.collapsed')==='yes')document.body.classList.add('collapsed');
 
 function toast(msg){
@@ -189,8 +190,8 @@ function render(){
     input.oninput=()=>{draft.name=input.value};
     const can=!stale&&roles.every(r=>item(r));
     content.replaceChildren(
-      el('div.intro',el('h2',draft.id?'调整协作成员':'选择两个主对话'),
-        el('p','每个组合连接一个 Codex 对话和一个 Antigravity 对话。助手只在同一端提供意见。')),
+      el('div.intro',el('h1',draft.id?'编辑组合':'新建组合'),
+        el('p','各选一个 Codex 与 Antigravity 主对话完成配对，助手仅在同一端提供建议。')),
       panel,
       el('label.namefield',el('span','组合名称',el('small','留空将根据对话自动命名')),input),
       ...(!stale?[]:[el('p.warning','组合在其他窗口有变更，请取消后重新编辑。')]),
@@ -517,38 +518,65 @@ for(const button of document.querySelectorAll('[data-channel]')){
     invalidate();
   };
 }
-function diagnosis(name,result){
+const channels=[
+  {key:'feishu',title:'飞书私有话题群',idleHint:'点击「检测环境」只读检查 lark-cli 登录与推荐权限'},
+  {key:'github',title:'GitHub 私有 Issue',idleHint:'点击「检测环境」只读检查 gh 登录与环境状态'}
+];
+function channelHead(title,label,tone){
+  return el('div.check-head',el('strong',title),el('span.pill.'+tone,label));
+}
+function renderDiagnosisState(label,tone,hint){
+  $('#diagnosis').replaceChildren(...channels.map(ch=>
+    el('div.check',el('span.channel-badge.'+ch.key,brandIcon(ch.key)),
+      el('div.details',channelHead(ch.title,label,tone),el('small',hint||ch.idleHint)))));
+}
+function renderDiagnosisIdle(){
+  renderDiagnosisState('待检测','idle');
+}
+function diagnosis(ch,result){
   const {status,missingRecommendedScopes,scopeSummary,command}=result;
-  const labels={ready:missingRecommendedScopes.length?'已登录，待补权限':'已就绪',
+  const labels={ready:missingRecommendedScopes.length?'已登录 · 待补权限':'已就绪',
     not_installed:'未安装',not_logged_in:'需登录',error:'检测失败'};
-  const row=el('div.check',el('div.details',el('strong',name+' · '+labels[status]),
-    el('small',scopeSummary),missingRecommendedScopes.length>0&&el('p',missingRecommendedScopes.join('、'))));
+  const tone=status==='ready'&&!missingRecommendedScopes.length?'ok':'warn';
+  const details=el('div.details',channelHead(ch.title,labels[status]||'检测失败',tone),
+    el('small',scopeSummary),missingRecommendedScopes.length>0&&el('p.scope-list',missingRecommendedScopes.join('、')));
+  const row=el('div.check',el('span.channel-badge.'+ch.key,brandIcon(ch.key)),details);
   if(command){
-    const button=el('button.secondary',{title:command},icon('copy'),'复制命令');
+    const button=el('button.secondary',{type:'button',title:command},icon('copy'),'复制命令');
     button.onclick=()=>run(()=>copy(command,'已复制命令','修复命令'));
-    row.firstChild.append(el('code',command));row.append(button);
+    details.append(el('code.cmd',command));row.append(button);
   }
   return row;
 }
 async function check(button,output,payload,show){
   const id=version;
-  const current=()=>button.id==='doctor'||id===version;
-  button.disabled=true;output.textContent='检测中…';
+  const isDoctor=button.id==='doctor';
+  const current=()=>isDoctor||id===version;
+  button.disabled=true;
+  if(isDoctor)renderDiagnosisState('检测中…','checking','正在只读检查本机环境状态');
+  else output.replaceChildren(el('p.checking-note','正在离线扫描…'));
   try{
     const {data}=await api('/cross-device/'+button.id,{payload,signal:AbortSignal.timeout(35000)});
     if(!current())return;
-    if(data.available===false)output.textContent='缺少编译产物，请先运行 npm run build。';
-    else output.replaceChildren(...show(data));
+    if(data.available===false){
+      if(isDoctor)renderDiagnosisState('待构建','warn','缺少编译产物，请先运行 npm run build。');
+      else output.replaceChildren(el('div.sample.blocked',el('div.result-head',icon('alert'),el('strong','缺少编译产物')),el('p','请先运行 npm run build。')));
+    }else output.replaceChildren(...show(data));
   }catch(e){
-    if(current())output.textContent=e.message==='RELOAD_REQUIRED'?'服务已重启，请刷新页面。':'检测未完成，请核对输入或稍后重试。';
+    if(current()){
+      const msg=e.message==='RELOAD_REQUIRED'?'服务已重启，请刷新页面。':'检测未完成，请核对输入或稍后重试。';
+      if(isDoctor)renderDiagnosisState('检测失败','warn',msg);
+      else output.replaceChildren(el('div.sample.blocked',el('div.result-head',icon('alert'),el('strong','检测未完成')),el('p',msg)));
+    }
   }finally{if(current())button.disabled=false}
 }
-$('#doctor').onclick=e=>check(e.currentTarget,$('#diagnosis'),{},data=>[
-  diagnosis('飞书',data.feishu),diagnosis('GitHub',data.github)
-]);
+renderDiagnosisIdle();
+$('#doctor').onclick=e=>check(e.currentTarget,$('#diagnosis'),{},data=>
+  channels.map(ch=>diagnosis(ch,data[ch.key]))
+);
 $('#preview').onclick=e=>check(e.currentTarget,report,{channel,topic:topic.value,content:message.value},data=>[
-  data.ok?el('div.sample',el('strong','预检通过'),el('p.envelope',data.preview),el('small',data.scopeSummary)):
-    el('div.sample.blocked',el('strong','已拦截'),el('p',data.findings.map(f=>f.type).join('、')))
+  data.ok?el('div.sample.passed',el('div.result-head',icon('check'),el('strong','预检通过')),el('p.envelope',data.preview),el('small',data.scopeSummary)):
+    el('div.sample.blocked',el('div.result-head',icon('alert'),el('strong','已拦截')),el('p','命中规则：'+data.findings.map(f=>f.type).join('、')))
 ]);
 
 run(refresh);

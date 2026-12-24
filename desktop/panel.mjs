@@ -48,6 +48,20 @@ import { base,socketPath } from './client.mjs';
 import { catalog,uuid,available } from './catalog.mjs';
 
 const here=fileURLToPath(new URL('.',import.meta.url));
+const iconCache=new Map();
+async function localizeIndex(raw,apps){
+  if(!raw.includes('<!--codex-icon-->')&&!raw.includes('<!--agy-icon-->'))return raw;
+  const key=(apps??'/Applications')+'\0'+raw;
+  if(iconCache.has(key))return iconCache.get(key);
+  let out=raw;
+  try{
+    const {localize}=await import('./installer/icons.mjs');
+    out=localize(raw,apps);
+  }catch{}
+  if(iconCache.size>=8)iconCache.clear();
+  iconCache.set(key,out);
+  return out;
+}
 const send=(id,msg)=>new Promise(resolve=>{
   if(!uuid.test(id)||!process.env.ANTIGRAVITY_LS_ADDRESS)return resolve(false);
   execFile(join(homedir(),'.gemini/antigravity/bin/agentapi'),['send-message',id,msg],
@@ -177,7 +191,9 @@ export function servers(pair,port=48773,options={}){
       if(req.method==='GET'&&assets.has(req.url)){
         const [path,mime]=assets.get(req.url);
         res.setHeader('Content-Type',mime+'; charset=utf-8');
-        return res.end(fs.readFileSync(join(here,path),'utf8').replace('__SESSION__',csrf));
+        const raw=fs.readFileSync(join(here,path),'utf8');
+        const body=req.url==='/'?(await localizeIndex(raw,options.apps)).replace('__SESSION__',csrf):raw.replace('__SESSION__',csrf);
+        return res.end(body);
       }
       if(req.headers['x-envoy-panel']!==csrf)return json(res,{},403);
       if(req.method==='GET'&&req.url==='/status')return panelStatus(req,res,pair);

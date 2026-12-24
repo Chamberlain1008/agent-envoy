@@ -34,6 +34,28 @@ export function icon(name){
   svg.setAttribute('class','ico i-'+name);
   const p=document.createElementNS(ns,'path');p.setAttribute('d',paths[name]);svg.append(p);return svg;
 }
+export function brandIcon(name){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+  svg.setAttribute('class','brand-ico b-'+name);
+  if(name==='feishu'){
+    // Distinct rounded Feishu/Lark bird-wing emblem (clearly separate from Envoy's angular diamond).
+    const parts=[
+      ['M4.8 4.2c1.8-.3 5.7 1.4 8.2 4.3 1.2 1.4 1.8 2.8 1.4 4.1-.4 1.1-1.9 1.7-3.4 1.1C7.9 12.5 5.4 8.6 4.8 4.2Z','#00D6B9'],
+      ['M20.2 8.7c-1.8 5.2-5.9 9.7-11.9 11-.8.2-1.7.1-2.2-.3-.5-.4-.6-1.1-.2-1.8 1.5-2.5 4.4-4.7 7.6-6.2 2.4-1.1 4.7-2 6.7-2.7Z','#3370FF'],
+      ['M10.8 13.7c1.9-.9 3.7-1.6 5.2-2.2-1.3 2.3-3.4 4.4-6.2 5.9-.5.3-1-.1-.9-.7.2-1.2.9-2.4 1.9-3Z','#1456F0']
+    ];
+    for(const [d,fill] of parts){
+      const p=document.createElementNS(ns,'path');
+      p.setAttribute('d',d);p.setAttribute('fill',fill);svg.append(p);
+    }
+    return svg;
+  }
+  const p=document.createElementNS(ns,'path');
+  p.setAttribute('fill','currentColor');
+  p.setAttribute('d','M12 2.2a9.8 9.8 0 0 0-3.1 19.1c.49.09.67-.21.67-.47v-1.66c-2.72.59-3.29-1.15-3.29-1.15-.44-1.13-1.08-1.43-1.08-1.43-.89-.61.07-.6.07-.6.98.07 1.5 1.01 1.5 1.01.87 1.5 2.29 1.06 2.85.81.09-.63.34-1.06.62-1.31-2.17-.25-4.46-1.09-4.46-4.84 0-1.07.38-1.94 1.01-2.63-.1-.25-.44-1.25.1-2.6 0 0 .82-.26 2.69 1a9.4 9.4 0 0 1 4.9 0c1.87-1.26 2.69-1 2.69-1 .54 1.35.2 2.35.1 2.6.63.69 1.01 1.56 1.01 2.63 0 3.76-2.29 4.59-4.47 4.83.35.3.66.9.66 1.81v2.69c0 .26.18.57.68.47A9.8 9.8 0 0 0 12 2.2Z');
+  svg.append(p);return svg;
+}
 export function btn(action,label,graphic,style='',meta={}){
   return el('button'+(style?'.'+style:''),{type:'button','data-do':action,...meta},graphic&&icon(graphic),label);
 }
@@ -62,11 +84,14 @@ export function sidebar(groups,selected,restore){
     btn('restore','恢复可用组合',null,'plain'));
 }
 export function top(g,draft){
-  const title=draft?(draft.id?'编辑组合':'新建组合'):g.name;
-  $('#header').replaceChildren(
+  const head=$('#header');
+  if(draft){head.hidden=true;head.replaceChildren();return}
+  const title=g.name;
+  head.hidden=false;
+  head.replaceChildren(
     el('div.heading',el('h1.truncate',{title},title),
-      !draft&&el('span.state',dot(g.active),g.active?'协作中':'已暂停')),
-    draft?'':el('div.actions',
+      el('span.state',dot(g.active),g.active?'协作中':'已暂停')),
+    el('div.actions',
       btn(g.active?'pause':'start',g.active?'暂停协作':'开始协作',g.active?'pause':'play',g.active?'secondary':'primary'),
       minor('options','组合设置','more',{'aria-haspopup':'dialog'}))
   );

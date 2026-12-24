@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {request} from 'node:http';
 import {once} from 'node:events';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {servers} from './panel.mjs';
 import {waterline} from './view.mjs';
 
@@ -17,7 +19,7 @@ async function panel(t,options={}){
     }}});
     return {exitCode:0,stdout,stderr:'/Users/private/error'};
   };
-  const {web}=servers({},0,{runner,dist:options.dist});
+  const {web}=servers({},0,{runner,dist:options.dist,apps:options.apps});
   web.listen(0,'127.0.0.1');await once(web,'listening');
   t.after(()=>{web.closeAllConnections();web.close()});
   const origin='http://127.0.0.1:'+web.address().port;
@@ -179,4 +181,57 @@ test('waterline renders only available context, with warmth limited to heavy or 
     assert.equal(mark.text,text);assert.equal(mark.title,'200 steps');
     assert.equal(mark.className.includes('warm'),warm);
   }
+});
+
+test('GET / preserves template placeholders on disk, lazily localizes icons and keeps fresh CSRF tokens',async t=>{
+  const raw=readFileSync(new URL('index.html',import.meta.url),'utf8');
+  assert.ok(raw.includes('<!--codex-icon-->'));
+  assert.ok(raw.includes('<!--agy-icon-->'));
+  assert.ok(!raw.includes('image/png;base64'));
+
+  const emptyApps=mkdtempSync(join(tmpdir(),'envoy-no-apps-'));
+  t.after(()=>rmSync(emptyApps,{recursive:true,force:true}));
+  const {web:emptyWeb}=servers({},0,{apps:emptyApps});
+  emptyWeb.listen(0,'127.0.0.1');await once(emptyWeb,'listening');
+  t.after(()=>{emptyWeb.closeAllConnections();emptyWeb.close()});
+  const emptyOrigin='http://127.0.0.1:'+emptyWeb.address().port;
+  const r1=await fetch(emptyOrigin);
+  const h1=await r1.text();
+  const r2=await fetch(emptyOrigin);
+  const h2=await r2.text();
+  assert.match(r1.headers.get('content-security-policy'),/img-src 'self' data:/);
+  assert.ok(!h1.includes('<!--codex-icon-->')&&!h1.includes('<!--agy-icon-->'));
+  assert.ok(!h1.includes('image/png;base64'));
+  const t1=h1.match(/name="session" content="([a-f0-9]+)"/)[1];
+  const t2=h2.match(/name="session" content="([a-f0-9]+)"/)[1];
+  assert.equal(t1,t2);
+
+  const mockApps=mkdtempSync(join(tmpdir(),'envoy-mock-apps-'));
+  t.after(()=>rmSync(mockApps,{recursive:true,force:true}));
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+  const codexDir=join(mockApps,'ChatGPT.app/Contents/Resources');
+  mkdirSync(codexDir,{recursive:true});
+  writeFileSync(join(codexDir,'icon-codex-light.png'),png);
+  const {web:iconWeb}=servers({},0,{apps:mockApps});
+  iconWeb.listen(0,'127.0.0.1');await once(iconWeb,'listening');
+  t.after(()=>{iconWeb.closeAllConnections();iconWeb.close()});
+  const iconHtml=await (await fetch('http://127.0.0.1:'+iconWeb.address().port)).text();
+  assert.ok(iconHtml.includes('data:image/png;base64,'));
+  const t3=iconHtml.match(/name="session" content="([a-f0-9]+)"/)[1];
+  assert.notEqual(t3,t1);
+});
+
+test('cross-device keeps Envoy branding, safe Feishu/GitHub icons and idle diagnosis rows',()=>{
+  const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
+  const html=read('index.html'),css=read('style.css'),js=read('app.js'),view=read('view.mjs');
+  assert.doesNotMatch(css,/\.cross-view\s+aside|\.cross-view\s+#show-nav/);
+  assert.ok(html.includes('class="mark topmark" data-logo="envoy"'));
+  assert.ok(html.includes('data-brand="feishu"')&&html.includes('data-brand="github"'));
+  assert.match(view,/export function brandIcon\(/);
+  assert.match(js,/飞书私有话题群/);
+  assert.match(js,/GitHub 私有 Issue/);
+  assert.match(js,/待检测/);
+  assert.match(js,/renderDiagnosisIdle\(\);/);
+  assert.doesNotMatch(js,/run\(\(\)=>check\(/);
+  assert.doesNotMatch(css,/https?:\/\//);
 });
