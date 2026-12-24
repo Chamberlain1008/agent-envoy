@@ -16,7 +16,6 @@ const paths={
   panel:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16',
   edit:'M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M10 14l.8-3.4L18 3.4a1.84 1.84 0 0 1 2.6 2.6l-7.2 7.2L10 14Z',
   search:'M17 10.5a6.5 6.5 0 1 0-13 0 6.5 6.5 0 0 0 13 0ZM15.1 15.1 21 21',
-  help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9.5 9a2.5 2.5 0 1 1 3.3 2.4c-.8.4-.8.9-.8 1.9M12 16.8h.01',
   refresh:'M19 9a7.5 7.5 0 1 0 .1 5M19.5 4v5h-5',
   arrow:'m14 5 7 7-7 7M3 12h17',arrows:'m15 4 4.5 4.5H4.5M9 20l-4.5-4.5h15',
   plus:'M12 5v14M5 12h14',x:'m6 6 12 12M18 6 6 18',more:'M5 12h.01M12 12h.01M19 12h.01',
@@ -77,11 +76,19 @@ function helper(role,row,id,list,editing){
     !editing&&row.active&&minor('copy-helper','复制请教指令','copy',{'data-role':role,'data-id':id}),
     minor('unlink','移除助手','x',{'data-role':role,'data-id':id}));
 }
+export function waterline(context){
+  const levels={light:'轻量',medium:'中等',heavy:'偏重'};
+  if(!context||!Object.hasOwn(levels,context.level))return null;
+  const {level,cold,value,unit}=context;
+  const title=Number.isSafeInteger(value)&&value>=0&&['steps','tokens'].includes(unit)?
+    value.toLocaleString('zh-CN')+' '+unit:undefined;
+  return el('span.waterline'+(cold||level==='heavy'?'.warm':''),{title},levels[level]+(cold?' · 已冷':''));
+}
 function member(row,role,list,editing){
   const id=row[role],meta={'data-role':role};
   const label=titleFor(role,list,id);
   const details=el('div.identity',el('div.truncate.thread',{title:label||''},id?label||'对话不可用':'选择主对话'),
-    id?el('div.idline',code(id),!label&&el('span.warning','需重新选择')):el('div.idline','从本机已有对话中选择'));
+    id?el('div.idline',code(id),waterline(list[role].find(t=>t.id===id)?.context),!label&&el('span.warning','需重新选择')):el('div.idline','从本机已有对话中选择'));
   const content=editing?el('button.pick',{'data-do':'pick',...meta,'aria-label':'选择 '+brand[role]+' 主对话'},
     details,icon(id?'edit':'arrow')):details;
   const helpers=row.helpers[role];
@@ -91,8 +98,7 @@ function member(row,role,list,editing){
     content,
     el('div.helpers',...helpers.map(key=>helper(role,row,key,list,editing))),
     el('div.memberfoot',btn('add','添加助手','plus','plain',{'aria-label':'为 '+brand[role]+' 添加助手',...meta,
-      disabled:!id||helpers.length>=32}),
-      !editing&&row.active&&btn('copy','复制指令','copy','plain',{'aria-label':'复制 '+brand[role]+' 协作指令',...meta}))
+      disabled:!id||helpers.length>=32}))
   );
 }
 export function members(row,list,editing){
@@ -192,8 +198,7 @@ export function timeline(g,list,tab,filter){
   }
   if(!jobs.length&&!consults.length&&!late.length&&!g.queueError&&!review&&(!lastReview||filter)){
     const empty=el('div.empty',icon(filter?'check':'inbox'),el('strong',filter?'任务已处理完':'暂无后台任务'));
-    if(!filter)empty.append(el('p',g.active?'在 Codex 主对话发起后台评审，回信进度会显示在这里。':'开始协作后，在 Codex 主对话发起后台评审。'),
-      btn('example','查看示例','arrow','plain.reverse'));
+    if(!filter)empty.append(el('p',g.active?'在 Codex 主对话发起后台评审，回信进度会显示在这里。':'开始协作后，在 Codex 主对话发起后台评审。'));
     region.append(empty);
   }
   return region;

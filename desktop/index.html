@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="session" content="__SESSION__">
 <meta name="color-scheme" content="light dark">
-<title>Envoy · 本机协作</title>
+<title>Envoy</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KICA8dGl0bGU+bGFyay1hZ2VudC1lbnZveTwvdGl0bGU+CiAgPHBhdGggZD0iTTkgMTFMMjYgMjJMMTQgMjdMOSAxMVoiIGZpbGw9IiMzMzcwRkYiLz4KICA8cGF0aCBkPSJNMjYgMjJMMTQgMjdMMjUgMzIuNUwyNiAyMloiIGZpbGw9IiMxNDU2RjAiLz4KICA8cGF0aCBkPSJNNDAgMTZMMjYgMjJMMjUgMzIuNUw0MCAxNloiIGZpbGw9IiMwMEQ2QjkiLz4KICA8cGF0aCBkPSJNMTQgMjdMMTEgMzhMMjUgMzIuNUwxNCAyN1oiIGZpbGw9IiMwMEEzOTEiLz4KPC9zdmc+Cg==">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
@@ -22,7 +22,6 @@
   <div class="navtitle">协作组合<span id="count"></span></div>
   <nav id="groups" aria-label="已保存的组合"></nav>
   <div class="sidefoot">
-    <button class="navbtn" data-do="help" data-icon="help">使用指南</button>
     <div class="server"><span class="dot"></span><span id="connection" role="status">正在连接</span>
       <button class="icon" data-do="refresh" aria-label="刷新对话列表" title="刷新对话列表" data-icon="refresh"></button>
     </div>
@@ -32,13 +31,43 @@
 <main>
   <header class="topbar">
     <button class="icon" id="show-nav" data-do="toggle" aria-label="展开侧边栏" title="展开侧边栏" data-icon="panel"></button>
-    <div id="header"></div>
+    <div class="choices switch" role="group" aria-label="工作区">
+      <button data-workspace="local" aria-pressed="true">本机协作</button>
+      <button data-workspace="cross" aria-pressed="false">跨端通道</button>
+    </div>
+    <button class="icon help" data-do="help" aria-label="协作速查" aria-haspopup="dialog">?</button>
   </header>
   <div id="scroll">
     <div id="canvas">
       <div id="notice" hidden role="alert"></div>
+      <section id="local">
+      <div id="header"></div>
       <div id="restore" hidden></div>
       <div id="content" aria-live="off"><p class="muted">正在读取本机配对…</p></div>
+      <div id="composer" hidden></div>
+      <div id="history"></div>
+      <p class="boundary">宿主可能使用云端模型，请勿传递隐私或密钥。</p>
+      </section>
+      <section id="cross" hidden>
+        <p class="muted">只读体检与离线脱敏预检，不外发任何消息</p>
+        <article class="card">
+          <div class="bar"><h2>通道体检</h2><button class="secondary" id="doctor">检测环境</button></div>
+          <div id="diagnosis" role="status"></div>
+        </article>
+        <article class="card">
+          <div class="bar">
+            <h2>发前离线预检</h2>
+            <div class="choices" role="group" aria-label="通道">
+              <button data-channel="feishu" aria-pressed="true">飞书</button>
+              <button data-channel="github" aria-pressed="false">GitHub</button>
+            </div>
+          </div>
+          <input id="topic" maxlength="120" autocomplete="off" spellcheck="false" aria-label="主题" placeholder="主题（可选）">
+          <textarea id="message" rows="6" maxlength="16000" autocomplete="off" spellcheck="false" aria-label="消息正文" placeholder="输入要检查的消息"></textarea>
+          <button class="primary" id="preview" disabled>运行离线预检</button>
+          <div id="report" role="status"></div>
+        </article>
+      </section>
     </div>
   </div>
 </main>

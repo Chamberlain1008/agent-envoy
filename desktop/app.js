@@ -1,5 +1,5 @@
 import {roles,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt} from './ui.mjs';
-import {$,el,btn,minor,icon,code,navItem,sidebar,top,members,timeline} from './view.mjs';
+import {$,el,btn,minor,icon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
 const session=$('meta[name=session]').content,modal=$('#modal');
 const tiny=matchMedia('(max-width: 760px)');
@@ -29,8 +29,8 @@ function problem(err){
   if(err?.name==='AbortError')return;
   const code=err?.message;
   if(code==='RELOAD_REQUIRED'){
-    if(!draft&&!modal.open&&!busy){location.reload();return}
-    if(modal.open&&promptScope)expirePrompt();
+    if(!draft&&!modal.open&&!busy&&!promptScope&&!$('#message').value&&!$('#topic').value){location.reload();return}
+    if(promptScope)expirePrompt();
     notice('本机服务已重启。当前改动还没有保存，请核对后刷新页面。');
     return;
   }
@@ -104,13 +104,7 @@ window.addEventListener('pagehide',stopWatch);
 
 function use(data){
   if(data.version!==2)throw Error('RELOAD_REQUIRED');
-  if(modal.open&&state.revision!==data.revision){
-    if(promptScope){
-      const next=data.groups.find(g=>g.id===selected);
-      if(!promptTargetMatches(promptScope,next))expirePrompt();
-      else if(current()?.deferReturns!==next.deferReturns)refreshPrompt?.(next);
-    }else{modal.close();toast('组合状态已变更，请重新核对')}
-  }
+  if(modal.open&&state.revision!==data.revision){modal.close();toast('组合状态已变更，请重新核对')}
   state={version:data.version,revision:data.revision,restorable:data.restorable,groups:data.groups};
   if(!current())selected=state.groups[0]?.id;
   if(!state.groups.length&&!draft)compose();
@@ -155,6 +149,7 @@ function compose(g){
   $('#scroll').scrollTop=0;render();
 }
 function go(id,anchor){
+  workspace('local');
   if(id&&!state.groups.some(g=>g.id===id)){modal.close();toast('这个组合已不可用，请重新搜索');return}
   if(draft&&(draft.name||draft.codex||draft.agy||draft.id)&&state.groups.length){
     return confirmDialog('放弃本次编辑？','这次修改还没有保存。','放弃修改',()=>{draft=null;go(id,anchor)});
@@ -166,7 +161,7 @@ function go(id,anchor){
   if(!id)return compose();
   render();
   if(!anchor)return;
-  const target=[...document.querySelectorAll('#content [data-locate]')].find(x=>x.dataset.locate===anchor);
+  const target=[...document.querySelectorAll('#local [data-locate]')].find(x=>x.dataset.locate===anchor);
   if(!target){toast('已打开组合，这条记录已更新或不再显示');return}
   target.tabIndex=-1;target.focus({preventScroll:true});
   target.scrollIntoView({block:'center',inline:'nearest'});
@@ -183,6 +178,10 @@ function render(){
   top(g,draft);
   const content=$('#content');
   const panel=members(row,list,!!draft);
+  if(promptScope&&!promptTargetMatches(promptScope,draft?null:g))expirePrompt();
+  if(!draft&&g.active&&!promptScope)writePrompt(g);
+  else if(promptScope&&promptScope.deferReturns!==g.deferReturns){refreshPrompt(g);promptScope=g}
+  $('#history').replaceChildren(...(draft?[]:[timeline(g,list,tab,filter)]));
   if(draft){
     const stale=draft.id&&draft.revision!==state.revision;
     const input=el('input',{id:'groupName',autocomplete:'off',maxlength:48,placeholder:generatedName(draft,list,state.groups)});
@@ -200,10 +199,8 @@ function render(){
         btn('save-start','保存并开始','play','primary',{disabled:!can})));
     if(nameFocus){input.focus();input.setSelectionRange(cursor,cursor)}
   }else{
-    content.replaceChildren(
-      el('div.sectionheading',el('h2','协作成员'),minor('help','查看协作方式','help'),el('span.grow'),
-        g.active?btn('write','拟协作指令','edit','plain',{'aria-haspopup':'dialog'}):btn('edit','编辑组合','edit','plain')),
-      panel,timeline(g,list,tab,filter));
+    content.replaceChildren(panel);
+    if(!g.active)content.prepend(el('div.sectionheading',el('h2','协作成员'),el('span.grow'),btn('edit','编辑组合','edit','plain')));
   }
   if(key&&!modal.open&&!focus.isConnected){
     const next=[...document.querySelectorAll('button[data-do]')].find(b=>b.dataset.do===key&&b.dataset.role===focus.dataset.role&&b.dataset.id===focus.dataset.id);
@@ -212,7 +209,7 @@ function render(){
 }
 function dialog(title,...children){
   const head=el('div.dtitle',el('h2',{id:'dialogTitle'},title),minor('close','关闭','x'));
-  modal.onkeydown=null;promptScope=null;refreshPrompt=null;
+  modal.onkeydown=null;
   modal.replaceChildren(head,el('div.warning',{id:'dialogError',role:'alert',hidden:true}),...children);
   if(!modal.open)modal.showModal();
   modal.querySelector('[autofocus]')?.focus();
@@ -295,7 +292,7 @@ async function choose(role,kind){
     choices(state.groups,group,list,role,kind,q).map(row=>{
       const sub=row.reason||[row.selected?'当前主对话':'',row.busy?'正在处理任务':''].filter(Boolean).join(' · ');
       const b=el('button.chat',{disabled:row.locked,title:row.title},
-        el('div.details',el('span.truncate',row.title),el('small',code(row.id),sub&&el('span.truncate',sub))),
+        el('div.details',el('span.truncate',row.title),el('small',code(row.id),main&&waterline(row.context),sub&&el('span.truncate',sub))),
         row.selected&&icon('check'));
       b.onclick=()=>run(()=>{
         if(row.locked)return;
@@ -308,33 +305,27 @@ async function choose(role,kind){
     }));
 }
 
-async function copy(text,success='已复制，粘贴到对应的主对话即可'){
+async function copy(text,success='已复制，粘贴到对应的主对话即可',label='协作指令'){
   try{await navigator.clipboard.writeText(text);toast(success)}
   catch{
-    const area=el('textarea',{readonly:true,rows:6,'aria-label':'协作指令'},text);
-    dialog('复制协作指令',area,el('p.explain','浏览器没有授予剪贴板权限，请手动复制。'));
+    const area=el('textarea',{readonly:true,rows:6,'aria-label':label},text);
+    dialog('手动复制',area,el('p.explain','浏览器没有授予剪贴板权限，请手动复制。'));
     area.select();
   }
 }
 function expirePrompt(){
-  // Never silently rebind a question to a different pairing. Keep just the
-  // editable question in the dialog until the user has had time to save it.
-  if(promptScope?.expired)return;
-  const input=modal.querySelector('textarea');
-  if(!input)return;
+  const box=$('#composer');
+  const input=box.querySelector('textarea');
+  box.hidden=true;box.replaceChildren();promptScope=null;
+  if(!input?.value.trim())return;
   const save=btn('save-question','仅复制问题','copy','primary');
-  save.disabled=!input.value.trim();
-  input.oninput=()=>{save.disabled=!input.value.trim()};
-  save.onclick=()=>run(()=>{modal.close();return copy(input.value,'已复制问题，请核对组合后重新拟指令')});
-  dialog('协作状态已变化',
-    el('div.promptform',el('p.explain','请先保留问题，重新核对组合后再拟指令。旧指令已失效。'),el('label','你的问题',input)),
-    el('div.footer',btn('close','关闭',null,'plain'),save));
-  promptScope={expired:true};
+  save.onclick=()=>run(()=>{modal.close();return copy(input.value,'已复制问题，请重新核对组合')});
+  dialog('原协作指令已失效',el('label','保留原问题',input),el('div.footer',save));
 }
 function writePrompt(g){
   if(!g?.active)return;
   const enabled=!!g.reverse?.enabled;
-  const input=el('textarea',{rows:3,autofocus:true,maxlength:2000,placeholder:'请指出当前方案最重要的遗漏，给出具体理由和可执行的建议。',
+  const input=el('textarea',{rows:3,maxlength:2000,placeholder:'请指出当前方案最重要的遗漏，给出具体理由和可执行的建议。',
     'aria-label':'评审问题',autocomplete:'off',spellcheck:'false'});
   const point=el('div.choices',{role:'group','aria-label':'发起端'});
   const modes=el('div.choices',{role:'group','aria-label':'协作方式'});
@@ -342,7 +333,17 @@ function writePrompt(g){
   const fallback=el('input',{type:'checkbox'});
   const fallbackRow=el('label.filter',fallback,'Antigravity 忙时转为后台评审');
   const preview=el('p.sample');
-  const copyReady=btn('write-copy','复制指令','copy','primary');
+  const copyReady=btn('write-copy','复制协作指令','copy','primary');
+  const toggle=btn('custom','自定义任务','edit','plain',{'aria-expanded':'false','aria-controls':'custom'});
+  const form=el('div.promptform',{id:'custom',hidden:true},
+    el('span','从哪里发起'),point,modes,fallbackRow,tip,el('label','想请对方看什么',input),
+    el('details',el('summary','预览完整指令'),preview));
+  toggle.onclick=()=>{
+    form.hidden=!form.hidden;
+    toggle.setAttribute('aria-expanded',String(!form.hidden));
+    update();
+    if(!form.hidden)input.focus();
+  };
   let role='codex',mode='background';
   const update=(group=current())=>{
     const choices=(items,selected,pick)=>items.map(([key,label])=>{
@@ -364,35 +365,26 @@ function writePrompt(g){
     tip.textContent=(mode==='background'&&group?.deferReturns?
       '本组正在暂存回信。收到后，点「恢复自动续接」再处理。':hint)+(role==='agy'&&!enabled?' 如需快速问答，请先在组合设置中允许 AGY 通知 Codex。':'');
     preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked);
-    copyReady.lastChild.textContent='复制到 '+brand[role]+' 使用';
+    copyReady.title='粘贴到 '+brand[form.hidden?'codex':role]+' 主对话';
   };
   fallback.onchange=()=>update();
   input.oninput=()=>{preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked)};
   copyReady.onclick=()=>run(()=>{
     if(!promptTargetMatches(g,current()))return expirePrompt();
-    const text=preview.textContent;
-    modal.close();return copy(text,'已复制，请粘贴到 '+brand[role]+' 主对话');
+    const target=form.hidden?'codex':role;
+    const text=form.hidden?promptFor('codex',null,null,g.pairCode):preview.textContent;
+    return copy(text,'已复制，请粘贴到 '+brand[target]+' 主对话');
   });
   update();
-  dialog('拟协作指令',el('div.promptform',
-    el('span','从哪里发起'),point,modes,fallbackRow,tip,el('label','想请对方看什么',input),
-    el('details',el('summary','预览完整指令'),preview),
-    el('small','此处只生成指令，不会发给模型或保存到面板。请勿填写敏感信息。')),
-    el('div.footer',btn('close','取消',null,'plain'),copyReady));
-  promptScope=g;refreshPrompt=update;
+  const box=$('#composer');
+  box.replaceChildren(form,el('div.actions',toggle,copyReady));
+  box.hidden=false;promptScope=g;refreshPrompt=update;
 }
-function help(example=false){
-  const intro=el('div.guide',
-    el('h3','1　选定主对话'),el('p','每组各选一个 Codex 和 Antigravity 对话。主对话和助手都只能属于一组，暂停时仍保留。按 ⌘ K 搜索对话名称或任务编号，可直接定位。'),
-    el('h3','2　在主对话发起协作'),el('p','点「开始协作」后回到对应对话。由主对话整理必要的目标、限制、进展和证据，不会自动分享完整聊天。'),
-    el('h3','3　临时专注手头的事'),el('p','在组合设置里点「暂存后台回信」。新到的回信等你恢复自动续接后按顺序送到 Codex，已入队的通知不会撤回。'),
-    el('h3','4　按需请教助手'),el('p','点击「添加助手」选择同端对话。明确要求后，助手只读一次问题并回信，不直接跨端。请教凭单十分钟后过期，暂停会清空。'));
-  const exampleBox=el('div.guide',
-    el('h3','让 Gemini 后台评审'),el('p.sample',promptFor('codex',null,null,draft?undefined:current()?.pairCode)),
-    el('h3','我想马上看到结果'),el('p','点「拟协作指令」选择快速问答，复制后粘贴到主对话。一次工具调用最多等 40 秒，超时可以稍后查收。'),
-    el('h3','从 Antigravity 发起'),el('p','在组合设置开启「允许 AGY 通知 Codex」，复制 Antigravity 卡片里的指令，请 Codex 做一次只读评审。关闭时，Codex 需主动查收。'));
-  const note=el('p.explain',example?'后台评审在对方回信后排入原 Codex 对话，实际执行顺序由桌面端决定。':'关闭网页不会暂停。重启服务后需要手动恢复。消息保存在本机，宿主可能使用云端模型，请勿传递隐私或密钥。');
-  dialog(example?'协作示例':'使用指南',example?exampleBox:intro,note,el('div.footer',example?btn('copy-example','复制后台评审指令','copy','primary'):btn('example','查看示例','arrow','primary.reverse')));
+function help(){
+  dialog('协作速查',el('div.guide',
+    el('p','1　各选一个 Codex 和 Antigravity 主对话，保存并开始。'),
+    el('p','2　把默认指令粘贴到 Codex，发起后台评审。'),
+    el('p','3　展开「自定义任务」可切换发起端、方式和问题。')));
 }
 function saveDraft(start){
   const d=draft;
@@ -417,9 +409,6 @@ function perform(button){
     case 'close':modal.close();return;
     case 'refresh':return refresh().then(()=>toast('已刷新本机对话'));
     case 'help':return help();
-    case 'write':return writePrompt(g);
-    case 'example':return help(true);
-    case 'copy-example':modal.close();return copy(promptFor('codex',null,null,draft?undefined:g?.pairCode));
     case 'search':return searchGroups();
     case 'group':return go(id,button.dataset.anchor);
     case 'new':return go();
@@ -461,7 +450,7 @@ function perform(button){
     case 'restore':return change('restore_available');
     case 'skip-restore':return change('skip_restore',{id:g.id},'组合将保持暂停');
     case 'tasks':case 'events':tab=action;return render();
-    case 'copy':case 'copy-helper':return copy(promptFor(role,null,id,g.pairCode,g.reverse?.enabled),role==='agy'&&!id&&!g.reverse?.enabled?'已复制。请让 Codex 等待收件箱或稍后主动查收。':'已复制，粘贴到 '+brand[role]+' 主对话即可');
+    case 'copy-helper':return copy(promptFor(role,null,id,g.pairCode,g.reverse?.enabled),'已复制，粘贴到 '+brand[role]+' 主对话即可');
     case 'copy-receipt':{
       const item=g.late?.find(x=>x.id===id);
       if(!item||item.collectedAt)throw Error('STALE_JOB');
@@ -486,15 +475,78 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape')document.body.classList.remove('drawer');
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!modal.open){
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!modal.open&&$('#cross').hidden){
     e.preventDefault();searchGroups();
   }
 });
-modal.addEventListener('close',()=>{if(!modal.open){promptScope=null;refreshPrompt=null;modal.onkeydown=null;modal.replaceChildren()}});
+modal.addEventListener('close',()=>{if(!modal.open){modal.onkeydown=null;modal.replaceChildren()}});
 modal.addEventListener('click',e=>{
   if(e.target!==modal||busy)return;
   const r=modal.getBoundingClientRect();
   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();
 });
 tiny.addEventListener('change',()=>document.body.classList.remove('drawer'));
+
+function workspace(name){
+  for(const button of document.querySelectorAll('[data-workspace]')){
+    const active=button.dataset.workspace===name;
+    button.setAttribute('aria-pressed',String(active));
+    $('#'+button.dataset.workspace).hidden=!active;
+  }
+  document.body.classList.remove('drawer');
+  document.body.classList.toggle('cross-view',name==='cross');
+  $('#scroll').scrollTop=0;
+}
+for(const button of document.querySelectorAll('[data-workspace]'))
+  button.onclick=()=>workspace(button.dataset.workspace);
+
+const topic=$('#topic'),message=$('#message'),report=$('#report');
+let channel='feishu',version=0;
+function invalidate(){
+  version++;report.replaceChildren();
+  $('#preview').disabled=!message.value.trim();
+}
+topic.oninput=message.oninput=invalidate;
+for(const button of document.querySelectorAll('[data-channel]')){
+  button.onclick=()=>{
+    channel=button.dataset.channel;
+    for(const item of document.querySelectorAll('[data-channel]'))
+      item.setAttribute('aria-pressed',String(item===button));
+    invalidate();
+  };
+}
+function diagnosis(name,result){
+  const {status,missingRecommendedScopes,scopeSummary,command}=result;
+  const labels={ready:missingRecommendedScopes.length?'已登录，待补权限':'已就绪',
+    not_installed:'未安装',not_logged_in:'需登录',error:'检测失败'};
+  const row=el('div.check',el('div.details',el('strong',name+' · '+labels[status]),
+    el('small',scopeSummary),missingRecommendedScopes.length>0&&el('p',missingRecommendedScopes.join('、'))));
+  if(command){
+    const button=el('button.secondary',{title:command},icon('copy'),'复制命令');
+    button.onclick=()=>run(()=>copy(command,'已复制命令','修复命令'));
+    row.firstChild.append(el('code',command));row.append(button);
+  }
+  return row;
+}
+async function check(button,output,payload,show){
+  const id=version;
+  const current=()=>button.id==='doctor'||id===version;
+  button.disabled=true;output.textContent='检测中…';
+  try{
+    const {data}=await api('/cross-device/'+button.id,{payload,signal:AbortSignal.timeout(35000)});
+    if(!current())return;
+    if(data.available===false)output.textContent='缺少编译产物，请先运行 npm run build。';
+    else output.replaceChildren(...show(data));
+  }catch(e){
+    if(current())output.textContent=e.message==='RELOAD_REQUIRED'?'服务已重启，请刷新页面。':'检测未完成，请核对输入或稍后重试。';
+  }finally{if(current())button.disabled=false}
+}
+$('#doctor').onclick=e=>check(e.currentTarget,$('#diagnosis'),{},data=>[
+  diagnosis('飞书',data.feishu),diagnosis('GitHub',data.github)
+]);
+$('#preview').onclick=e=>check(e.currentTarget,report,{channel,topic:topic.value,content:message.value},data=>[
+  data.ok?el('div.sample',el('strong','预检通过'),el('p.envelope',data.preview),el('small',data.scopeSummary)):
+    el('div.sample.blocked',el('strong','已拦截'),el('p',data.findings.map(f=>f.type).join('、')))
+]);
+
 run(refresh);

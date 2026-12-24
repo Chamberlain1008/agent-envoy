@@ -1,6 +1,6 @@
 import {checkFile,fileWire} from './files.mjs';
 import {imageWire,checkUpload} from './images.mjs';
-import {readRequest as input} from './limits.mjs';
+import {readRequest as input,fits} from './limits.mjs';
 import {generation,committed} from './deployment.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -83,7 +83,78 @@ const redacted=e=>{
   return {isError:true,status,...(Object.hasOwn(recovery,status)?{instruction:recovery[status]}:{})};
 };
 const json=(res,obj,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))};
-export function servers(pair,port=48773){
+// Project only transport-owned status and scope names. CLI paths, identities,
+// diagnostic strings and login output never cross the panel boundary.
+async function diagnose(transport){
+  const feishu=transport.name==='feishu';
+  const result=await transport.doctor().catch(()=>({status:'error'}));
+  const {status}=result;
+  const missingRecommendedScopes=result.details?.missingRecommendedScopes??[];
+  const commands=feishu?{
+    not_installed:'open https://github.com/larksuite/cli',
+    not_logged_in:'lark-cli auth login --domain im,contact',
+    error:'lark-cli auth status --json',
+    ready:missingRecommendedScopes.length?'lark-cli auth login --domain im,contact':null
+  }:{not_installed:'brew install gh',not_logged_in:'gh auth login',error:'gh auth status',ready:null};
+  return {status,loggedIn:status==='ready',missingRecommendedScopes,command:commands[status],
+    scopeSummary:status!=='ready'?'权限未核实':!feishu?'仓库访问权限未核实':
+      missingRecommendedScopes.length?'以下推荐权限缺失或未核实':'推荐权限齐全'};
+}
+
+async function crossDevice(route,data,{runner,dist=new URL('../dist/',import.meta.url)}){
+  const doctor=route==='/cross-device/doctor';
+  const fields=doctor?[]:['channel','topic','peer','content','strictEmails'];
+  if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!fields.includes(k)))
+    throw Error('INVALID_REQUEST');
+  const {channel,topic='',peer='',content,strictEmails=false}=data;
+  const feishu=channel==='feishu';
+  if(!doctor&&(!['feishu','github'].includes(channel)||!fits(content)||!content.trim()||
+    !fits(topic,120)||!fits(peer,128)||typeof strictEmails!=='boolean'||
+    /[\x00-\x1f\x7f]/.test(topic+peer)||content.includes('\0')))throw Error('INVALID_REQUEST');
+
+  const load=file=>import(new URL(file,dist).href);
+  try{
+    if(doctor){
+      const [{FeishuTransport},{GitHubTransport}]=await Promise.all([load('transports/feishu.js'),load('transports/github.js')]);
+      const [feishu,github]=await Promise.all([diagnose(new FeishuTransport({runner})),diagnose(new GitHubTransport({runner}))]);
+      return {available:true,readOnly:true,feishu,github};
+    }
+
+    const [{scanOutbound},{formatEnvelope,isValidHandle}]=await Promise.all([load('redaction.js'),load('protocol.js')]);
+    const rules=new Set();
+    for(const text of [topic,peer,content]){
+      for(const finding of scanOutbound(text,{strictEmails:feishu||strictEmails}).findings)rules.add(finding.type);
+    }
+    const blocked=()=>({ok:false,channel,findings:[...rules].map(type=>({type})),preview:null,scopeSummary:null});
+    if(rules.size)return blocked();
+    if(peer&&!isValidHandle(peer))throw Error('INVALID_REQUEST');
+
+    // These are offline fixtures, never observations about a real audience.
+    const sender=feishu?'ou_preview_self':'preview_self';
+    const recipient=feishu?(peer.startsWith('ou_')?peer:'ou_preview_peer'):peer||'peer';
+    const body=formatEnvelope({round:1,maxRounds:2,mode:'read_only',from:sender,next:recipient},
+      [topic,feishu&&peer&&peer!==recipient?'对方 · '+peer:'',content].filter(Boolean).join('\n'));
+    let preview=body;
+    if(feishu){
+      const {preview:check}=await load('transports/feishu-preview.js');
+      try{
+        preview=check({chat:'oc_preview',sender,recipient,body,assets:[]},
+          {privateInternal:true,complete:true,users:[sender,recipient],bots:0},Date.now()).visible.body;
+      }catch(e){
+        rules.add(e.message==='AUDIENCE_UNVERIFIED'?'audience_unverified':'blocked_text');
+        return blocked();
+      }
+    }
+    return {ok:true,channel,findings:[],preview,scopeSummary:feishu?
+      '模拟内部双人私聊，无机器人。实际身份和成员尚未核实。':
+      '模拟私有仓库 Issue，有读取权限的成员均可见。实际仓库权限尚未核实。'};
+  }catch(e){
+    if(e.code==='ERR_MODULE_NOT_FOUND')return {available:false,reason:'BUILD_REQUIRED'};
+    throw Error('INVALID_REQUEST');
+  }
+}
+
+export function servers(pair,port=48773,options={}){
   const hostFor=()=>'127.0.0.1:'+(port||web.address().port);
   const csrf=randomBytes(24).toString('hex');
   const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/ui.mjs',['ui.mjs','text/javascript']],['/view.mjs',['view.mjs','text/javascript']],['/style.css',['style.css','text/css']]]);
@@ -108,8 +179,11 @@ export function servers(pair,port=48773){
       if(req.headers['x-envoy-panel']!==csrf)return json(res,{},403);
       if(req.method==='GET'&&req.url==='/status')return panelStatus(req,res,pair);
       if(req.method==='GET'&&req.url==='/list')return json(res,pair.list());
-      if(req.method==='POST'&&req.url==='/pair'&&req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json')
-        return json(res,pair.set(await input(req)));
+      if(req.method==='POST'&&req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json'){
+        if(req.url==='/pair')return json(res,pair.set(await input(req)));
+        if(req.url==='/cross-device/doctor'||req.url==='/cross-device/preview')
+          return json(res,await crossDevice(req.url,await input(req),options));
+      }
       return json(res,{},404);
     }catch(e){return json(res,redacted(e),409)}
   });
