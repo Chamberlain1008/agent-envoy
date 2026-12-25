@@ -68,7 +68,7 @@ export async function call(role,id,args,path=socketPath){
   const plain=payload=>rpc(role,id,payload,path);
   let exchange=plain;
   if(args.file!==undefined){
-    if(args.image!==undefined||args.notify_codex!==undefined||!['handoff','open','send'].includes(args.op)||
+    if(args.image!==undefined||!['handoff','open','send'].includes(args.op)||
        typeof args.content!=='string'||!args.content.trim())return {isError:true,status:'BAD_FILE_REQUEST'};
     const info=await plain({op:'doctor',includeContext:false});
     if(info.status!=='READY')return {isError:true,status:info.status};
@@ -109,7 +109,7 @@ export async function call(role,id,args,path=socketPath){
       return plain({...payload,scope:info.scope,upload});
     };
   }
-  if(args.op==='handoff'||(args.op==='open'&&args.context!==undefined))return projectWrite(await handoff(args,exchange),args);
+  if(args.op==='handoff'||(args.op==='open'&&args.context!==undefined))return projectWrite(await handoff(args,exchange,role),args);
   if(args.op==='consult'&&args.wait_reply_sec!==undefined)return consultAndWait(args,exchange);
   if(['read','wait'].includes(args.op)||args.op==='tasks'&&args.action==='claim')return readVisible(args,exchange);
   const result=await exchange(args);

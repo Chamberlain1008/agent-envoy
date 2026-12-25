@@ -142,7 +142,7 @@ export function compactContext(result){
 }
 
 // Use the existing authenticated room protocol so already-running peers receive readable text.
-export async function handoff(args,exchange){
+export async function handoff(args,exchange,role){
   const {topic,room_uri,expected_round,content,context,max_rounds}=args;
   const initial=room_uri===undefined;
   if(args.mode!==undefined&&args.mode!=='read_only'||args.next_turn!==undefined&&args.next_turn!=='peer'||
@@ -159,23 +159,29 @@ export async function handoff(args,exchange){
   const twice=args.two_pass!==undefined;
   if(bg&&args.background!==true)return error('BAD_BACKGROUND');
   if(twice&&(!initial||typeof args.two_pass!=='boolean'||(max_rounds??4)<4))return error('BAD_REVIEW_MODE');
-  const reverse=args.notify_codex!==undefined;
-  if(reverse&&(args.notify_codex!==true||!initial||bg||twice||(max_rounds??2)!==2||
-    args.pair_code===undefined||args.target!==undefined&&args.target!=='codex'))return error('BAD_REVIEW_MODE');
+  if(args.notify_codex!==undefined&&typeof args.notify_codex!=='boolean')return error('BAD_REVIEW_MODE');
+  const explicitReverse=args.notify_codex===true;
+  const suppressReverse=args.notify_codex===false;
+  if(explicitReverse&&(!initial||bg||twice||(max_rounds??2)!==2||
+    args.target!==undefined&&args.target!=='codex'))return error('BAD_REVIEW_MODE');
+  if(suppressReverse&&(!initial||bg||twice||args.target!==undefined&&args.target!=='codex'))
+    return error('BAD_REVIEW_MODE');
   const wait=args.wait_reply_sec;
   if(wait!==undefined&&(!validWait(wait)||bg))return error('BAD_WAIT');
   const onBusy=args.if_busy;
-  if(onBusy!==undefined&&(!['background','wait'].includes(onBusy)||wait===undefined||reverse||bg||(twice&&onBusy!=='wait')||!args.pair_code))
+  if(onBusy!==undefined&&(!['background','wait'].includes(onBusy)||wait===undefined||explicitReverse||suppressReverse||bg||(twice&&onBusy!=='wait')||!args.pair_code))
     return error('BAD_BUSY_POLICY');
-  let scope,reviewGate,role,quickMode,idle;
+  const autoReverseEligible=args.notify_codex===undefined&&initial&&!bg&&!twice&&
+    (max_rounds===undefined||max_rounds===2)&&(args.target===undefined||args.target==='codex');
+  let scope,reviewGate,doctorRole,quickMode,idle,reverse=explicitReverse,effectivePairCode=args.pair_code;
   if(args.pair_code!==undefined&&!/^[0-9a-f]{8}$/.test(args.pair_code))return error('SESSION_CHANGED');
-  if(bg||twice||wait!==undefined||args.pair_code!==undefined){
+  if(bg||twice||wait!==undefined||args.pair_code!==undefined||explicitReverse||(autoReverseEligible&&role==='agy')){
     const info=await exchange({op:'doctor',includeContext:false});
     if(args.pair_code!==undefined&&(info.status!=='READY'||!info.scope||info.pair_code!==args.pair_code))
       return error('SESSION_CHANGED');
     if(wait!==undefined&&(info.status!=='READY'||!info.scope||!['codex','agy'].includes(info.role)))
       return error(info.isError?info.status:info.status==='READY'?'SESSION_CHANGED':info.status);
-    role=info.role;
+    doctorRole=info.role;
     const ready=info.status==='READY'&&info.role==='codex';
     if(bg&&(!ready||!info.background))return error('BACKGROUND_UNAVAILABLE');
     idle=ready&&info.idleWait===true;
@@ -183,9 +189,17 @@ export async function handoff(args,exchange){
     if(onBusy!==undefined&&(!ready||!info.background||!info.quickBusy))return error('BUSY_QUEUE_UNAVAILABLE');
     if(wait!==undefined&&ready&&info.quickBusy)quickMode=onBusy??'stop';
     if(twice&&(!ready||!info.twoPass))return error('TWO_PASS_UNAVAILABLE');
-    if(reverse){
-      if(info.role!=='agy'||!info.reviewGate)return error('REVIEW_DISABLED');
+    if(explicitReverse){
+      if(info.isError)return error(info.status);
+      if(info.status&&info.status!=='READY')return error(info.status==='HELPER'?'NOT_MAIN':info.status);
+      if(info.status!=='READY'||info.role!=='agy'||!info.reviewGate||!info.scope||!info.pair_code)
+        return error('REVIEW_DISABLED');
       reviewGate=info.reviewGate;
+      effectivePairCode=args.pair_code??info.pair_code;
+    }else if(autoReverseEligible&&info.status==='READY'&&info.role==='agy'&&info.reviewGate&&info.scope&&info.pair_code){
+      reverse=true;
+      reviewGate=info.reviewGate;
+      effectivePairCode=args.pair_code??info.pair_code;
     }
     scope=info.scope;
   }
@@ -214,13 +228,13 @@ export async function handoff(args,exchange){
     target.idle_grace=true;target.reviewed_prefix=prefixOf(prior);
   }
   if(merged.evidence?.length>=512)target.context_prefix=prefixOf(prior);
-  const result=await exchange({...target,scope,pair_code:args.pair_code,...(args.background?{background:true,checkpoint:args.checkpoint}:{}),mode:'read_only',next_turn:'peer',content:body});
+  const result=await exchange({...target,scope,pair_code:effectivePairCode,...(args.background?{background:true,checkpoint:args.checkpoint}:{}),mode:'read_only',next_turn:'peer',content:body});
   if(result.status==='TOO_LARGE')return error('HANDOFF_TOO_LARGE');
   if(['OPENED','SENT'].includes(result.status)){
     result.handoff={type:initial?'initial':'delta',changed:Object.keys(fields)};
     if(quickMode==='background'&&result.wake==='scheduled'&&result.job_id)
       return {...result,reply_status:'DEFERRED'};
-    if(wait!==undefined)return waitReply(result,exchange,scope,role,body,wait,reconstruct,prefixOf(prior));
+    if(wait!==undefined)return waitReply(result,exchange,scope,doctorRole,body,wait,reconstruct,prefixOf(prior));
   }
   return result;
 }

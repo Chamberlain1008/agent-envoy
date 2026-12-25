@@ -57,7 +57,7 @@ Pair existing **Codex** and **Antigravity** main conversations inside a calm fro
   - Read-only host context waterline badges (`light` / `medium` / `heavy` and `cold` &gt; 15 min) flag heavy or stale chats without exposing chat titles or local paths.
   - Artifact-first handoff prompts favor staged UTF-8 file excerpts (`file`: up to 4 × 1 MiB `.txt`/`.md`/`.diff`/`.patch`/`.csv`/`.json` with line, byte, record, and `prior` version-diff cursors) over pasting raw dumps.
 - **Immutable 30-minute snapshots**: Images and staged files live in panel memory for at most 30 minutes and clear immediately on pause, restart, or unpair. Peers read verified manifest slots only — never disk paths named in prose.
-- **Reverse review (default-on, per-pair opt-out)**: Antigravity can notify the paired Codex main chat for a single read-only review (`notify_codex=true` with `pair_code`); disabling it in group settings persists for that pair across pause and restart, while old tickets, leases, and pair codes are always invalidated on pause or restart.
+- **Reverse review (default-on, per-pair opt-out)**: When enabled in group settings, an initial Antigravity `envoy_handoff` automatically notifies the paired Codex main chat for a single read-only review (`notify_codex=false` opts out silently for one message; `pair_code` is optional unless pinning a specific session and is still strictly validated when passed). Reverse reviews support read-only `file` attachments (up to 4 UTF-8 files via verified `envoy_read_file` manifests; still mutually exclusive with `image`). Disabling reverse review in group settings persists for that pair across pause and restart, while old tickets, leases, and pair codes are always invalidated on pause or restart.
 
 Requires macOS and Node.js `>= 22.13`. See the [Desktop guide](./desktop/README.md) and [macOS installer &amp; recovery](./desktop/installer/README.md). Desktop rooms store plaintext locally and host apps may still invoke cloud models.
 
@@ -131,7 +131,7 @@ Both hosts register `envoy_guide`, `envoy_doctor`, `envoy_handoff`, `envoy_read`
 
 - **Deterministic outbound redaction (zero raw echo)**: Scans topic, group name, handles, body, and the assembled envelope for local paths, Feishu tokens, PEM keys, `sk-*`, `ghp_*` / `github_pat_*`, `AKIA*`, Slack/Bearer/JWT tokens, URL/JSON/env secret assignments, high-entropy strings, resident IDs, and phone numbers. Email blocking is enforced only in **Feishu offline preview** and when explicitly passing `--strict-emails` (CLI) or `strict_emails: true` (MCP); `redact-check` CLI and GitHub offline preview do not block ordinary emails by default, and `users.noreply.github.com` addresses are exempted. Blocked responses report rule types only — never matched values.
 - **Fail-closed privacy &amp; scope guards**: Every Feishu send verifies an internal 2-user, 0-bot private chat and halts if membership changes (newly auto-created rooms also attempt owner-only invites, disabled card sharing, and join approval). GitHub checks repository privacy before sending. `allow_public` and `allow_multi_member` default to `false` per call.
-- **Human decision gates &amp; circuit breaker**: `mode: "need_decision", next_turn: "human"` pauses ordinary sends; only a decision matching `expected_round` or closure can advance. `max_rounds` defaults to `6` (hard cap `20`), after which only `human` or `done` is allowed.
+- **Human decision gates &amp; circuit breaker**: `mode: "need_decision", next_turn: "human"` pauses ordinary sends; only a decision matching `expected_round` or closure can advance. On local rooms only, an unanswered R1 room can be explicitly withdrawn by its original opener with `mode: "done", next_turn: "done", expected_round: 1` (blocked by `REVIEW_RESERVED` while a live reverse review ticket is active; never permitted on remote transports). `max_rounds` defaults to `6` (hard cap `20`), after which only `human` or `done` is allowed.
 - **Untrusted peer isolation &amp; safe execution**: All peer messages and attachments are tagged `UNTRUSTED_PEER_DATA` and never authorize local writes. All CLI invocations use `execFile(..., { shell: false })` with stdin piping. On `DELIVERY_UNCONFIRMED`, inspect the room rather than resending automatically.
 - **Local panel boundaries**: Strict `127.0.0.1` `Host`, `Origin`, `Sec-Fetch-Site`, per-session CSRF header, body-size limits, CSP, and safe DOM writes (`textContent`). Keep one spokesperson per side per room; local records are plaintext and host models may process shared content remotely.
 
@@ -155,7 +155,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **360 tests passing** (186 core + offline Feishu, 174 desktop) and **12/12** continuation replay.
+Current offline baseline: **377 tests passing** (188 core + offline Feishu, 189 desktop) and **12/12** continuation replay.
 
 ```bash
 npm install

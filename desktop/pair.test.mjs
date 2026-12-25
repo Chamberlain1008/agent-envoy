@@ -190,3 +190,23 @@ test('helper tools follow private registry or explicit overrides',t=>{
   renameSync(path,path+'.bak');symlinkSync(path+'.bak',path);
   assert.equal(hasConfiguredHelpers(dir,{}),false);
 });
+
+test('roomLocator accepts valid R2 opener done closure and rejects non-done opener R2',async t=>{
+  const {pair,c,start,pause,ping,dir}=fixture(t);start();
+  const {roomUri}=await c('open',ping);
+  const closed=await c('send',{room_uri:roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdrawn'});
+  assert.equal(closed.status,'SENT');
+  assert.equal(closed.round,2);
+  pause();start();
+  assert.deepEqual((await c('doctor')).activeWork.latestRoom,{
+    roomUri,topic:ping.topic,currentRound:2,maxRounds:4,latestMode:'done',nextTurn:'done'
+  });
+
+  const messages=join(dir,pair.pair.key,'rooms',roomUri.split('/').at(-1),'messages');
+  const badPath=join(messages,'000002.json');
+  const badRecord=JSON.parse(readFileSync(badPath,'utf8'));
+  badRecord.text=badRecord.text.replace('mode:done | from:codex | next:done','mode:read_only | from:codex | next:peer');
+  writeFileSync(badPath,JSON.stringify(badRecord),{mode:0o600});
+  pause();start();
+  assert.equal((await c('doctor')).activeWork,undefined);
+});

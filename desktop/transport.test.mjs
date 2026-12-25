@@ -162,6 +162,27 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.equal(receipt.reply.content,'second reply');
  assert.equal(receipt.reply.untrusted,true);
  assert.ok(!JSON.stringify(receipt).includes('Second evaluation'));
+ // Auto-wake with omitted notify_codex and omitted pair_code; opt-out and withdraw R1.
+ const autoPosts=[];
+ pair.reverse.queue=async(id,key)=>{autoPosts.push({id,key});return true};
+ const autoReq=await g('handoff',{topic:'Auto wake',content:'Auto review without params'});
+ assert.equal(autoReq.wake,'codex_queued');
+ assert.equal(autoPosts.length,1);
+ assert.equal(autoPosts[0].id,codex);
+ const autoClaim=await c('review',{ticket:autoPosts[0].key});
+ assert.equal(autoClaim.status,'REVIEW');
+ assert.equal((await c('review',{ticket:autoPosts[0].key,lease:autoClaim.lease,content:'auto reply'})).status,'REPLIED');
+ assert.equal((await g('handoff',{topic:'Wrong code',content:'blocked',pair_code:pair_code==='00000000'?'ffffffff':'00000000'})).status,'SESSION_CHANGED');
+ assert.equal(autoPosts.length,1);
+ const silentReq=await g('handoff',{topic:'Opt out',content:'silent message',notify_codex:false});
+ assert.equal(silentReq.wake,'codex_read_or_wait');
+ assert.equal(autoPosts.length,1);
+ const withdrawn=await g('send',{room_uri:silentReq.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdrawn'});
+ assert.equal(withdrawn.status,'SENT');
+ assert.equal((await c('read',{room_uri:'envoy://local/inbox'})).status,'INBOX_EMPTY');
+ assert.deepEqual((await g('doctor')).activeWork.latestRoom,{
+   roomUri:silentReq.roomUri,topic:'Opt out',currentRound:2,maxRounds:4,latestMode:'done',nextTurn:'done'
+ });
  // Drive both recovery paths over the real MCP schemas, not just Pair.handle.
  clearTimeout(pair.timer);pair.schedule=()=>{};pair.notify=async()=>false;
  const missed=await c('handoff',{topic:'offline',content:'review it',context:{goal:'one risk'},background:true,pair_code});
@@ -253,6 +274,10 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  const read=tools.find(t=>t.name==='envoy_read');
  assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
  assert.equal(read.description.includes('job_id'),role==='agy');
+ if(role==='agy'){
+   const ho=tools.find(t=>t.name==='envoy_handoff');
+   assert.equal(ho.inputSchema.properties.notify_codex.type,'boolean');
+ }
  const names=tools.map(t=>t.name);
  const common=['guide','read_file','doctor','handoff','read','send'];
  assert.deepEqual(names.sort(),[...common,...(role==='codex'?['review','tasks','get_attachment']:['turn'])].map(k=>'envoy_'+k).sort());

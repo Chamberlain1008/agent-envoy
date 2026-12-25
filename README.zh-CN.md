@@ -57,7 +57,7 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
   - 只读读取宿主上下文水位（`轻量` / `中等` / `偏重` 及超过 15 分钟的 `已冷`），不读取或展示对话标题与本机路径。
   - 产物优先交接提示：优先通过 `file` 暂存获准的 UTF-8 片段（最多 4 × 1 MiB 的 `.txt`/`.md`/`.diff`/`.patch`/`.csv`/`.json`，支持按行、按字节、`record` 与 `prior` 差异范围读取），避免直接贴大段原文。
 - **30 分钟不可变快照**：图片和文本附件仅驻留面板内存最多 30 分钟，暂停、重启或解绑即清空；对端只能按已核验清单槽位读取，禁止按正文中提到的磁盘路径读取。
-- **默认开启反向通知（可按组关闭）**：Antigravity 可通过 `notify_codex=true` 与当前 `pair_code` 向配对的 Codex 主对话发起一次只读评审；在组合设置中手动关闭后会为本组持久化记住该偏好，而暂停或重启始终会轮换会话校验码并作废旧凭单与租约。
+- **默认开启反向通知（可按组关闭）**：组合开启该开关时，Antigravity 首次调用 `envoy_handoff` 默认自动通知配对的 Codex 主对话进行一次只读评审（传 `notify_codex=false` 可单次静默关闭；`pair_code` 可选，仅在需要绑定特定会话时传入，传入时仍严格校验）。反向评审支持只读 `file` 附件（最多 4 个 UTF-8 文件，仅按已核验清单通过 `envoy_read_file` 读取；仍与 `image` 互斥）。在组合设置中手动关闭后会为本组持久化记住该偏好，而暂停或重启始终会轮换会话校验码并作废旧凭单与租约。
 
 需要 macOS 与 Node.js `>= 22.13`。详见 [桌面协作指南](./desktop/README.md) 与 [macOS 安装与恢复说明](./desktop/installer/README.md)。桌面房间消息以明文保存在本机，宿主仍可能调用云端模型。
 
@@ -131,7 +131,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 - **出站硬脱敏（零原值回显）**：对主题、群名、标识、正文与拼装后的整封信封执行扫描，拦截本机路径、飞书令牌、PEM 私钥、`sk-*`、`ghp_*` / `github_pat_*`、`AKIA*`、Slack / Bearer / JWT、带账密 URL、JSON 与环境变量密钥赋值、高熵敏感串、身份证号与手机号。邮箱拦截仅在**飞书离线预览**和显式传入 `--strict-emails` / `strict_emails: true` 时强制启用；`redact-check` CLI 与 GitHub 离线预检默认不强制拦截普通邮箱（且豁免 `users.noreply.github.com`）。拦截响应只返回规则类型，绝不回显命中的原始值。
 - **私有群 / 私仓 fail-closed 校验**：飞书每次发信前校验内部 2 人、0 机器人的私有群，有人加入即中止（新建群会 best-effort 开启仅群主可拉人、禁止分享群名片与入群审批）；GitHub 发信前校验仓库私有性。`allow_public` 与 `allow_multi_member` 默认均为 `false`，仅逐次生效。
-- **真人决策暂停与轮次熔断**：`mode: "need_decision", next_turn: "human"` 会挡住普通消息，只能凭当前 `expected_round` 提交 `decision` 或结束会话。`max_rounds` 默认 `6`（上限 `20`），到顶仅允许交给 `human` 或 `done`。
+- **真人决策暂停与轮次熔断**：`mode: "need_decision", next_turn: "human"` 会挡住普通消息，只能凭当前 `expected_round` 提交 `decision` 或结束会话。仅限本机房间：未获回复的 R1 房间可由原发起方通过 `mode: "done", next_turn: "done", expected_round: 1` 显式撤回关闭（活跃反向评审期间仍受 `REVIEW_RESERVED` 拦截；远程通道绝不允许）。`max_rounds` 默认 `6`（上限 `20`），到顶仅允许交给 `human` 或 `done`。
 - **不可信数据隔离与零 Shell 拼接**：对端内容与附件均标记 `UNTRUSTED_PEER_DATA`，不能授权本机写操作。所有 CLI 调用走 `execFile(..., { shell: false })` 与 stdin 传参；遇 `DELIVERY_UNCONFIRMED` 先核对原房间，禁止自动重发。
 - **本机面板防护与明文提示**：仅限 `127.0.0.1`，校验 `Host`、`Origin`、`Sec-Fetch-Site`、会话 CSRF 头、请求体上限、严格 CSP 与 `textContent` 安全写入。每方每房保持唯一主对话；本机记录明文存放，宿主模型仍可能处理共享内容。
 
@@ -155,7 +155,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**360 项测试全部通过**（186 项核心与离线飞书测试、174 项桌面测试）+ **12/12** 续接回放。
+当前离线基线：**377 项测试全部通过**（188 项核心与离线飞书测试、189 项桌面测试）+ **12/12** 续接回放。
 
 ```bash
 npm install

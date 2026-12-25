@@ -570,3 +570,89 @@ it("defaultLocalBase honors ENVOY_LOCAL_DIR, falls back to legacy dir only when 
   process.env.ENVOY_LOCAL_DIR = custom;
   assert.equal(defaultLocalBase(home), custom);
 });
+
+it("local unanswered R1 opener withdrawal clears AMBIGUOUS_INBOX and preserves strict guards", async t => {
+  const { a, b, start, client } = await hosts(t);
+  const first = await start({ topic: "first", nextTurn: "peer" });
+  const second = await start({ topic: "second", nextTurn: "agy" });
+  assert.equal((await b.inbox({ selfHandle: "agy" })).status, "AMBIGUOUS_INBOX");
+
+  assert.equal((await a.send({ roomUri: first.roomUri, selfHandle: "codex", mode: "done", nextTurn: "done", content: "withdraw" })).status, "NOT_YOUR_TURN");
+  assert.equal((await a.send({ roomUri: first.roomUri, selfHandle: "codex", mode: "done", nextTurn: "done", expectedRound: 2, content: "withdraw" })).status, "STALE_DECISION_CURSOR");
+  assert.equal((await a.send({ roomUri: first.roomUri, selfHandle: "codex", mode: "read_only", nextTurn: "done", expectedRound: 1, content: "withdraw" })).status, "NOT_YOUR_TURN");
+  assert.equal((await a.send({ roomUri: first.roomUri, selfHandle: "codex", mode: "done", nextTurn: "peer", expectedRound: 1, content: "withdraw" })).status, "NOT_YOUR_TURN");
+  assert.equal((await b.send({ roomUri: second.roomUri, selfHandle: "other", mode: "done", nextTurn: "done", expectedRound: 1, content: "withdraw" })).status, "UNKNOWN_NEXT_TURN");
+
+  const withdrawn = await a.send({ roomUri: first.roomUri, selfHandle: "codex", mode: "done", nextTurn: "done", expectedRound: 1, content: "withdrawn" });
+  assert.equal(withdrawn.status, "SENT");
+  assert.equal(withdrawn.round, 2);
+  for (const selfHandle of [undefined, "codex", "agy"]) {
+    const state = await client().read(first.roomUri, selfHandle ? { selfHandle } : undefined);
+    assert.equal(state.currentRound, 2);
+    assert.equal(state.latestMode, "done");
+    assert.equal(state.nextTurn, "done");
+    assert.deepEqual(state.anomalies, []);
+  }
+  assert.equal((await b.send({ ...reply, roomUri: first.roomUri, expectedRound: 2 })).status, "ROOM_CLOSED");
+
+  const unique = await b.inbox({ selfHandle: "agy" });
+  assert.equal(unique.status, "PEER_TURN_ARRIVED");
+  if ("roomUri" in unique) assert.equal(unique.roomUri, second.roomUri);
+
+  // Wildcard target can also be withdrawn by its opener at R1.
+  const wildcard = await start({ target: "peer", nextTurn: "peer" });
+  assert.equal((await a.send({ roomUri: wildcard.roomUri, selfHandle: "codex", mode: "done", nextTurn: "done", expectedRound: 1, content: "cancel" })).status, "SENT");
+  assert.equal((await client().read(wildcard.roomUri, { selfHandle: "codex" })).nextTurn, "done");
+
+  // Named expectedPeer R1 room can also be withdrawn by its opener.
+  const named = await start({ target: "agy", nextTurn: "agy" });
+  assert.equal((await a.send({ roomUri: named.roomUri, selfHandle: "codex", mode: "done", nextTurn: "done", expectedRound: 1, content: "cancel" })).status, "SENT");
+  assert.equal((await client().read(named.roomUri, { selfHandle: "agy" })).latestMode, "done");
+
+  // Once answered, opener cannot withdraw out of turn on round >= 2.
+  const active = await start({ topic: "active", nextTurn: "peer" });
+  assert.equal((await b.send({ ...reply, roomUri: active.roomUri, expectedRound: 1 })).status, "SENT");
+  assert.equal((await a.send({ roomUri: active.roomUri, selfHandle: "codex", mode: "read_only", nextTurn: "peer", expectedRound: 2, content: "follow" })).status, "SENT");
+  assert.equal((await a.send({ roomUri: active.roomUri, selfHandle: "codex", mode: "done", nextTurn: "done", expectedRound: 3, content: "no" })).status, "NOT_YOUR_TURN");
+});
+
+it("rejects opener R1 non-done replays in local fold and rejects R1 done withdrawal on remote transports", async t => {
+  const { base, a, start } = await hosts(t);
+  const { room, roomUri } = await start({ target: "agy", nextTurn: "peer" });
+  const local = new LocalTransport(base);
+  await local.send({
+    room, expectedSelf: "codex", idempotencyKey: "bad-r2-non-done",
+    formattedBody: formatEnvelope({ round: 2, maxRounds: 6, mode: "read_only", from: "codex", next: "peer" }, "not done"),
+  });
+  const after = await a.read(roomUri, { selfHandle: "codex" });
+  assert.equal(after.currentRound, 1);
+  assert.deepEqual(after.anomalies, [{ id: "lm_000002", code: "OUT_OF_TURN" }]);
+
+  for (const transport of ["github", "feishu"] as const) {
+    const uri = transport === "github"
+      ? "envoy://github/org/private-ops#7"
+      : "envoy://feishu/oc_testchat/om_root";
+    const messages = [{
+      id: "m1", authorId: "alice", isRoot: true,
+      text: formatEnvelope({ round: 1, maxRounds: 6, mode: "read_only", from: "alice", next: "peer" }, "hi"),
+    }];
+    const stub: EnvoyTransport = {
+      name: transport,
+      async doctor() { return { transport, status: "ready", identity: "alice", askUserConsentFirst: true, consentPrompt: "", installSteps: [], loginSteps: [] }; },
+      async open() { throw new Error("unused"); },
+      async send() { throw new Error("remote withdrawal must never send"); },
+      async read() { return { selfIdentity: "alice", messages: [...messages] }; },
+    };
+    const engine = new EnvoyEngine({ transports: { [transport]: stub } });
+    const rejected = await engine.send({ roomUri: uri, selfHandle: "alice", mode: "done", nextTurn: "done", expectedRound: 1, content: "withdraw" });
+    assert.equal(rejected.status, "NOT_YOUR_TURN");
+
+    messages.push({
+      id: "m2", authorId: "alice", isRoot: false,
+      text: formatEnvelope({ round: 2, maxRounds: 6, mode: "done", from: "alice", next: "done" }, "forged withdraw"),
+    });
+    const folded = await engine.read(uri, { selfHandle: "alice" });
+    assert.equal(folded.currentRound, 1);
+    assert.deepEqual(folded.anomalies, [{ id: "m2", code: "OUT_OF_TURN" }]);
+  }
+});

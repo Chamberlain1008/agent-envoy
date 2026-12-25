@@ -302,3 +302,34 @@ test('pause cancels a live join and clears the pending reference',async t=>{
  assert.equal(p.turns.slot,undefined);
  assert.equal(p.turns.waiters.size,0);
 });
+
+test('AGY auto-wake over RPC omits notify_codex and pair_code, blocks withdrawal while reserved, and withdraws when opted out',async t=>{
+ const {d,post,get,make,c,g,posts}=await setup(t);
+ await post(make(0));
+ await post(make(1));
+ const [{id,pairCode},{id:otherId}]=d.status().groups;
+ await post({action:'reverse',id:otherId,enabled:false});
+
+ const auto=await g(0,{op:'handoff',topic:'rpc auto',content:'private auto body',
+   context:{goal:'g',progress:'p',constraints:'c',deliverable:'d'}});
+ assert.equal(auto.wake,'codex_queued');
+ assert.equal(posts.length,1);
+ const statusJson=await (await get()).text();
+ for(const hidden of [posts[0][1],auto.roomUri,'private auto body','rpc auto'])assert.ok(!statusJson.includes(hidden));
+ assert.equal((await g(0,{op:'send',room_uri:auto.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdraw'})).status,'REVIEW_RESERVED');
+ const claim=await c(0,{op:'review',ticket:posts[0][1]});
+ assert.equal((await c(0,{op:'review',ticket:posts[0][1],lease:claim.lease,content:'ok'})).status,'REPLIED');
+
+ const silent=await g(0,{op:'handoff',topic:'rpc silent',content:'silent body',notify_codex:false});
+ assert.equal(silent.wake,'codex_read_or_wait');
+ assert.equal(posts.length,1);
+ assert.equal((await g(0,{op:'send',room_uri:silent.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdrawn'})).status,'SENT');
+ assert.deepEqual((await g(0,{op:'doctor'})).activeWork.latestRoom,{
+   roomUri:silent.roomUri,topic:'rpc silent',currentRound:2,maxRounds:4,latestMode:'done',nextTurn:'done'
+ });
+
+ assert.equal((await g(1,{op:'handoff',topic:'disabled auto',content:'stay silent'})).wake,'codex_read_or_wait');
+ assert.equal((await g(1,{op:'handoff',topic:'disabled explicit',content:'blocked',notify_codex:true})).status,'REVIEW_DISABLED');
+ assert.equal((await g(0,{op:'handoff',topic:'bad code',content:'blocked',pair_code:pairCode==='00000000'?'ffffffff':'00000000'})).status,'SESSION_CHANGED');
+ assert.equal(posts.length,1);
+});

@@ -11,6 +11,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {fileURLToPath} from 'node:url';
 import {Files,loadFile,fileMax,missingFile,checkFile} from './files.mjs';
 
+import {Desk} from './desk.mjs';
 import {Pair} from './pair.mjs';
 import {servers} from './panel.mjs';
 
@@ -152,4 +153,99 @@ test('version ranges preserve UTF-8 boundaries and distinguish deletion from an 
  assert.deepEqual(bounds(compare(c,d)),[6,6,6]);
  assert.throws(()=>compare(d,b),/FILE_VERSION_MISMATCH/);
  files.clear();
+});
+
+test('AGY reverse review supports single and multi-file read-only slicing with zero leaks, blocks bad files and image mix, and warns on expiry',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'erf-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const dir=join(home,'.local/state/envoy-pair'),outbox=join(dir,'outbox');
+ mkdirSync(outbox,{recursive:true,mode:0o700});
+ const codex=randomUUID(),agy=randomUUID(),posts=[];
+ const list=()=>({codex:[{id:codex,title:'C'}],agy:[{id:agy,title:'G'}]});
+ const desk=new Desk(dir,list,async()=>true,async()=>true,async()=>true,undefined,async(id,ticket)=>{
+   posts.push({id,ticket});return true;
+ });
+ const {rpc}=servers(desk,0);
+ t.after(()=>{
+   for(const p of desk.pairs.values()){clearTimeout(p.timer);clearTimeout(p.reverse.pending?.timer);p.internal.clear()}
+   rpc.close();
+ });
+ rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+ const gid=desk.set({revision:desk.revision,action:'create',name:'Review',codex,agy,start:true}).selected;
+ const pair=desk.pairs.get(gid);
+ async function connect(role){
+   const client=new Client({name:'fixture',version:'1'});
+   await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],
+     env:{HOME:home,CODEX_THREAD_ID:role==='codex'?codex:''},stderr:'ignore'}));
+   t.after(()=>client.close());
+   return async(op,args)=>JSON.parse((await client.callTool({name:'envoy_'+op,arguments:args,
+     ...(role==='agy'?{_meta:{'antigravity.google/root_conversation_id':agy}}:{})})).content[0].text);
+ }
+ const c=await connect('codex'),g=await connect('agy');
+ const put=(name,body)=>writeFileSync(join(outbox,name),body,{mode:0o600});
+ const secretFile='secret.txt';
+ put(secretFile,'api_key=abcdefg');
+ assert.equal((await g('handoff',{file:secretFile,topic:'bad',content:'review',notify_codex:true})).status,'FILE_BLOCKED');
+ assert.equal(posts.length,0);
+ put('ok.md','synthetic-single-body');
+ assert.equal((await g('handoff',{file:'ok.md',image:'qa.png',topic:'mix',content:'review',notify_codex:true})).status,'BAD_FILE_REQUEST');
+ assert.equal((await g('handoff',{file:'ok.md',image:'qa.png',topic:'mix2',content:'review'})).status,'BAD_FILE_REQUEST');
+ assert.equal(posts.length,0);
+
+ const singleName='audit-note.md';
+ const singleBody='line-one\n'+'a'.repeat(16380)+'🌊\nsynthetic-tail-token';
+ put(singleName,singleBody);
+ const single=await g('handoff',{file:singleName,topic:'single',content:'check file',context:{goal:'verify'}});
+ assert.equal(single.wake,'codex_queued');
+ assert.equal(posts.length,1);
+ assert.equal(posts[0].id,codex);
+ const statusSingle=JSON.stringify([desk.status(),posts]);
+ assert.ok(!statusSingle.includes(singleName)&&!statusSingle.includes('synthetic-tail-token'));
+ const rev1=await c('review',{ticket:posts[0].ticket});
+ assert.equal(rev1.status,'REVIEW');
+ assert.equal(rev1.attachments.length,1);
+ assert.equal(rev1.attachmentWarning,undefined);
+ assert.match(rev1.instruction,/envoy_read_file.*envoy_get_attachment/);
+ const m1=rev1.attachments[0];
+ const q1={room_uri:single.roomUri,attachment_id:m1.id,sha256:m1.sha256};
+ const sliceA=await c('read_file',q1);
+ assert.equal(sliceA.partial,true);
+ const sliceB=await c('read_file',{...q1,offset:sliceA.next});
+ assert.equal(sliceB.next,null);
+ assert.equal(sliceA.text+sliceB.text,singleBody);
+ assert.equal((await c('read_file',{...q1,line:3})).text,'synthetic-tail-token');
+ assert.equal((await c('review',{ticket:posts[0].ticket,lease:rev1.lease,content:'single checked'})).status,'REPLIED');
+
+ put('rows.csv','h1,h2\nr1,"v1-synthetic"\nr2,v2');
+ put('items.json','["alpha",{"key":"beta-synthetic"}]');
+ const batchName='batch-note.md';
+ put(batchName,'batch-md-synthetic');
+ const batch=await g('handoff',{file:['rows.csv','items.json',batchName],topic:'batch',content:'check batch',context:{goal:'verify batch'}});
+ assert.equal(batch.wake,'codex_queued');
+ assert.equal(posts.length,2);
+ const statusBatch=JSON.stringify([desk.status(),posts]);
+ for(const hidden of ['rows.csv','items.json',batchName,'v1-synthetic','beta-synthetic','batch-md-synthetic'])
+   assert.ok(!statusBatch.includes(hidden));
+ const rev2=await c('review',{ticket:posts[1].ticket});
+ assert.equal(rev2.status,'REVIEW');
+ assert.deepEqual(rev2.attachments.map(x=>[x.slot,x.format]),[[1,'csv'],[2,'json'],[3,'md']]);
+ const readSlot=(i,extra={})=>c('read_file',{room_uri:batch.roomUri,attachment_id:rev2.attachments[i].id,sha256:rev2.attachments[i].sha256,...extra});
+ assert.equal((await readSlot(0,{record:2})).text,'r1,"v1-synthetic"\n');
+ assert.equal((await readSlot(1,{record:2})).text,'{"key":"beta-synthetic"}');
+ assert.equal((await readSlot(2)).text,'batch-md-synthetic');
+ assert.equal((await c('review',{ticket:posts[1].ticket,lease:rev2.lease,content:'batch checked'})).status,'REPLIED');
+
+ const expireName='expiring.md';
+ put(expireName,'temporary-body');
+ const expiring=await g('handoff',{file:expireName,topic:'expire',content:'check expiry'});
+ assert.equal(expiring.wake,'codex_queued');
+ assert.equal(posts.length,3);
+ const expId=expiring.attachments[0].id,expSha=expiring.attachments[0].sha256;
+ pair.files.clear();
+ const rev3=await c('review',{ticket:posts[2].ticket});
+ assert.equal(rev3.status,'REVIEW');
+ assert.deepEqual(rev3.attachments,[]);
+ assert.match(rev3.attachmentWarning,/File unavailable/);
+ assert.equal((await c('read_file',{room_uri:expiring.roomUri,attachment_id:expId,sha256:expSha})).status,'FILE_UNAVAILABLE');
+ assert.equal((await c('review',{ticket:posts[2].ticket,lease:rev3.lease,content:'held: expired'})).status,'REPLIED');
 });

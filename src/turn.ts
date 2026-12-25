@@ -34,6 +34,21 @@ function outOfTurn(state: RoomReadResult, author: string) {
   return previous;
 }
 
+export function canWithdrawUnansweredR1(
+  state: RoomReadResult,
+  author: string | undefined,
+  mode: string,
+  next: string,
+) {
+  return state.transport === "local"
+    && state.currentRound === 1
+    && (state.nextTurn === "peer"
+      || Boolean(state.localBinding?.expectedPeer && state.nextTurn === state.localBinding.expectedPeer))
+    && mode === "done"
+    && next === "done"
+    && sameIdentity("local", author, state.lastAuthorId);
+}
+
 export function fold(state: RoomReadResult) {
   const { participants, anomalies, selfIdentity } = state;
   const activeConflicts = new Set<string>();
@@ -70,8 +85,10 @@ export function fold(state: RoomReadResult) {
         note("INVALID_TRANSITION");
         continue;
       }
-      // The exact next round is the wire cursor for an emergency close by an existing participant.
-      const closing = h.mode === "done" && h.next === "done" && hasBystander(state) && isParticipant(state, author);
+      // The exact next round is the wire cursor for an emergency close by an existing participant
+      // or an explicit withdrawal of an unanswered local R1 room by its original opener.
+      const closing = (h.mode === "done" && h.next === "done" && hasBystander(state) && isParticipant(state, author))
+        || canWithdrawUnansweredR1(state, author, h.mode, h.next);
       if (gate !== "HUMAN" && !closing && outOfTurn(state, author)) {
         note("OUT_OF_TURN");
         continue;

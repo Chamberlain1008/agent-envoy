@@ -293,10 +293,13 @@ test('default-on reverse review reaches one Codex main, respects per-group opt-o
   assert.equal((await f.ask({},1)).status,'REVIEW_DISABLED');
   assert.equal(f.posts.length,0);
   assert.equal(f.d.status().groups[0].reverse.enabled,true);
-  for(const args of [{max_rounds:4},{background:true},{two_pass:true},{pair_code:undefined}])
+  for(const args of [{max_rounds:4},{background:true},{two_pass:true},{notify_codex:'true'}])
     assert.equal((await f.ask(args)).status,'BAD_REVIEW_MODE');
-  const regular=await f.ask({notify_codex:undefined});
-  assert.equal(regular.wake,'codex_read_or_wait');
+  const optedOut=await f.ask({notify_codex:false});
+  assert.equal(optedOut.wake,'codex_read_or_wait');
+  assert.equal(f.posts.length,0);
+  const disabledAuto=await f.ask({notify_codex:undefined},1);
+  assert.equal(disabledAuto.wake,'codex_read_or_wait');
   assert.equal(f.posts.length,0);
   const request=await f.ask(),room_uri=request.roomUri;
   assert.equal(request.wake,'codex_queued');assert.equal(f.posts.length,1);
@@ -405,6 +408,8 @@ test('Codex review wake is a fixed notification and includes a usable fallback p
   await enqueueReview(id,ticket,(_file,args,_options,cb)=>{
     assert.deepEqual(args.slice(0,4),['queue','--thread',id,'--message']);
     assert.ok(args[4].includes(ticket)&&args[4].includes('envoy_review')&&args[4].includes('node ~/.local/share/envoy-desktop/desktop/codex.mjs'));
+    assert.ok(args[4].includes('envoy_read_file')&&args[4].includes('envoy_get_attachment'));
+    assert.ok(args[4].includes('禁止读取本机磁盘路径')&&args[4].includes('修改文件')&&args[4].includes('继续委派或转发'));
     assert.ok(!args[4].includes(secret));cb(null,'Queued message test for thread '+id+'.');
   });
   assert.throws(()=>enqueueReview(id,'bad'),/INVALID_WAKE/);
@@ -950,4 +955,99 @@ test('swapping main chats resets reverse to default-on; create handles explicit 
   writeFileSync(groupsFile,JSON.stringify(explicitTrue),{mode:0o600});
   f.restart();assert.equal(f.d.autoRestore().restored,3);
   assert.equal(f.d.status().groups.find(g=>g.id===id).reverse.enabled,true);
+});
+
+test('AGY auto-wake promotes omitted notify_codex and pair_code, supports opt-out, fails closed on stale session/gate, and preserves Codex zero-doctor direct calls',async t=>{
+  const f=reverseTest(t);
+  const ctx={goal:'read',progress:'ready',constraints:'only this',deliverable:'one answer'};
+  const agyCall=(params,i=0,role='agy')=>handoff({topic:'auto',content:'check auto',context:ctx,...params},a=>f.exec(f.g[i],a.op,a),role);
+
+  // Explicit notify_codex: false stays silent with and without pair_code; non-initial rejected.
+  const silentNoCode=await agyCall({notify_codex:false});
+  assert.equal(silentNoCode.wake,'codex_read_or_wait');
+  assert.equal(f.posts.length,0);
+  const silentWithCode=await agyCall({notify_codex:false,pair_code:f.d.status().groups[0].pairCode,content:'check silent 2'});
+  assert.equal(silentWithCode.wake,'codex_read_or_wait');
+  assert.equal(f.posts.length,0);
+  assert.equal((await agyCall({notify_codex:false,room_uri:silentNoCode.roomUri,expected_round:1,topic:undefined})).status,'BAD_REVIEW_MODE');
+
+  // max_rounds: 4 with omitted notify_codex stays silent.
+  const fourRounds=await agyCall({max_rounds:4,content:'four round silent'});
+  assert.equal(fourRounds.wake,'codex_read_or_wait');
+  assert.equal(f.posts.length,0);
+
+  // Omitted notify_codex and omitted pair_code with role='agy' auto-promotes when group enabled.
+  const auto=await agyCall({});
+  assert.equal(auto.wake,'codex_queued');
+  assert.equal(f.posts.length,1);
+  const [to,ticket]=f.posts[0];
+  assert.equal(to,f.c[0]);
+  const received=await f.exec(f.c[0],'review',{ticket});
+  assert.equal(received.status,'REVIEW');
+  assert.equal((await f.exec(f.c[0],'review',{ticket,lease:received.lease,content:'auto reviewed'})).status,'REPLIED');
+
+  // Explicit notify_codex: true with omitted pair_code succeeds when enabled, fails closed when disabled or called by codex.
+  const explicitNoCode=await agyCall({notify_codex:true,content:'explicit without pair code'});
+  assert.equal(explicitNoCode.wake,'codex_queued');
+  const ticket2=f.posts[1][1];
+  const rev2=await f.exec(f.c[0],'review',{ticket:ticket2});
+  assert.equal((await f.exec(f.c[0],'review',{ticket:ticket2,lease:rev2.lease,content:'done'})).status,'REPLIED');
+
+  f.set('reverse',{id:f.otherId,enabled:false});
+  assert.equal((await agyCall({notify_codex:undefined},1)).wake,'codex_read_or_wait');
+  assert.equal((await agyCall({notify_codex:true},1)).status,'REVIEW_DISABLED');
+  assert.equal((await handoff({topic:'codex-try',content:'x',notify_codex:true,context:ctx},a=>f.exec(f.c[0],a.op,a),'codex')).status,'REVIEW_DISABLED');
+
+  // Omitting role still promotes when doctor was already queried (e.g. pair_code supplied).
+  const viaCode=await handoff({topic:'via code',content:'code promotes',context:ctx,pair_code:f.d.status().groups[0].pairCode},a=>f.exec(f.g[0],a.op,a));
+  assert.equal(viaCode.wake,'codex_queued');
+  const ticket3=f.posts[2][1];
+  const rev3=await f.exec(f.c[0],'review',{ticket:ticket3});
+  assert.equal((await f.exec(f.c[0],'review',{ticket:ticket3,lease:rev3.lease,content:'done 3'})).status,'REPLIED');
+
+  // Stale pair_code fails closed across undefined / true / false.
+  const wrongCode=f.d.status().groups[0].pairCode==='00000000'?'ffffffff':'00000000';
+  for(const notify_codex of [undefined,true,false]){
+    assert.equal((await agyCall({notify_codex,pair_code:wrongCode,content:'stale'})).status,'SESSION_CHANGED');
+  }
+
+  // Stale reviewGate fails closed even when pair_code is omitted.
+  const staleGate=await handoff({topic:'stale gate',content:'blocked',context:ctx,notify_codex:true},a=>{
+    if(a.op==='doctor')return {status:'READY',role:'agy',scope:f.p.revision,pair_code:f.d.status().groups[0].pairCode,reviewGate:'stale-gate'};
+    return f.exec(f.g[0],a.op,a).catch(e=>({status:e.message}));
+  },'agy');
+  assert.equal(staleGate.status,'REVIEW_DISABLED');
+
+  // Direct Codex handoff without 3rd arg never triggers an extra doctor call.
+  let doctorCalls=0;
+  const mock=await handoff({topic:'codex direct',content:'plain',context:ctx},async a=>{
+    if(a.op==='doctor')doctorCalls++;
+    return {status:'OPENED',roomUri:'envoy://local/rm_'+'a'.repeat(24),round:1,wake:'notified'};
+  });
+  assert.equal(mock.status,'OPENED');
+  assert.equal(doctorCalls,0);
+});
+
+test('opener R1 withdrawal is blocked during REVIEW_RESERVED, allowed after revoke, and recovered by doctor across restart',async t=>{
+  const f=reverseTest(t);
+  const req=await handoff({topic:'reserved',content:'withdraw test',context:{goal:'g',progress:'p',constraints:'c',deliverable:'d'}},
+    a=>f.exec(f.g[0],a.op,a),'agy');
+  assert.equal(req.wake,'codex_queued');
+  await assert.rejects(f.exec(f.g[0],'send',{room_uri:req.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdraw'}),/REVIEW_RESERVED/);
+
+  f.toggle(false);
+  const closed=await f.exec(f.g[0],'send',{room_uri:req.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdrawn'});
+  assert.equal(closed.status,'SENT');
+  assert.equal(closed.round,2);
+  const doc=await f.exec(f.g[0],'doctor');
+  assert.deepEqual(doc.activeWork.latestRoom,{
+    roomUri:req.roomUri,topic:'reserved',currentRound:2,maxRounds:2,latestMode:'done',nextTurn:'done'
+  });
+
+  f.set('pause',{id:f.id});
+  f.set('start',{id:f.id});
+  const docAfter=await f.exec(f.g[0],'doctor');
+  assert.deepEqual(docAfter.activeWork.latestRoom,{
+    roomUri:req.roomUri,topic:'reserved',currentRound:2,maxRounds:2,latestMode:'done',nextTurn:'done'
+  });
 });

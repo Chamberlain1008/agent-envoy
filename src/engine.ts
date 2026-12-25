@@ -1,6 +1,6 @@
 import { LOCAL_INBOX } from "./inbox.js";
 import { ReadDeadlineExceeded } from "./exec.js";
-import { canJoin, CONCURRENT_SESSION_HINT, evaluateTurn, fold, hasBystander, isParticipant } from "./turn.js";
+import { canJoin, canWithdrawUnansweredR1, CONCURRENT_SESSION_HINT, evaluateTurn, fold, hasBystander, isParticipant } from "./turn.js";
 import {
   computeIdempotencyKey,
   feishuNext,
@@ -304,6 +304,8 @@ export class EnvoyEngine {
         input.expectedRound !== state.currentRound) return reject("STALE_DECISION_CURSOR");
     const emergencyClose = hasBystander(state) && isParticipant(state, state.selfIdentity) &&
       input.mode === "done" && input.nextTurn === "done" && input.expectedRound === state.currentRound;
+    const withdrawClose = input.expectedRound === 1 &&
+      canWithdrawUnansweredR1(state, state.selfIdentity, input.mode, input.nextTurn);
     if (hasBystander(state) && !emergencyClose) {
       return { ...reject("IGNORED_BYSTANDER"), instruction: BYSTANDER_HINT };
     }
@@ -311,7 +313,7 @@ export class EnvoyEngine {
       return reject("WAITING_FOR_HUMAN_DECISION");
     }
     if (!emergencyClose && turn === "UNKNOWN_NEXT_TURN") return reject(turn);
-    if (!emergencyClose && turn === "PEER_TURN") {
+    if (!emergencyClose && !withdrawClose && turn === "PEER_TURN") {
       const rejected = reject("NOT_YOUR_TURN");
       if (state.activeSelfConflictIds.length) {
         return { ...rejected, activeSelfConflictIds: state.activeSelfConflictIds, hint: CONCURRENT_SESSION_HINT };

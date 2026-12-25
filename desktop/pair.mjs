@@ -61,8 +61,9 @@ function roomLocator(root,id){
   const match=/^\{"seq":([1-6]),"id":"lm_00000\1","authorId":"(codex|agy)","authorName":"\2","text":"(\[ENVOY [^"\\]+\])\\n/.exec(raw);
   if(!match||Number(match[1])!==n)return;
   const {header:h}=parseEnvelope(match[3]);
+  const withdrawn=n===2&&h.mode==='done'&&h.next==='done'&&h.from===meta.opener;
   if(!h||h.round!==n||h.maxRounds<n||h.maxRounds>6||h.from!==match[2]||
-     h.from!==(n%2?meta.opener:peer(meta.opener))||!['read_only','propose','done'].includes(h.mode)||
+     (!withdrawn&&h.from!==(n%2?meta.opener:peer(meta.opener)))||!['read_only','propose','done'].includes(h.mode)||
      !['done','peer',peer(h.from)].includes(h.next)||(h.mode==='done')!==(h.next==='done'))return;
   return {roomUri:'envoy://local/'+id,topic:meta.topic,currentRound:n,maxRounds:h.maxRounds,latestMode:h.mode,nextTurn:h.next};
 }
@@ -575,7 +576,6 @@ export class Pair {
         check(this.tasks.rows().length<64,'QUEUE_FULL');
       };
       if(background)prepareQueue();
-      check(a.file_data===undefined||!review,'BAD_FILE_REQUEST');
       const file=this.files.prepare(a,op);
       const image=this.images.prepare(a,op);
       const data={...opts,strictEmails:true,mode,nextTurn,content:a.content};
