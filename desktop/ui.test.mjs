@@ -156,16 +156,24 @@ test('prompt editor exposes only supported routes, uses explicit modes and scope
       assert.equal(helperToast(message,[{helpers:none},{helpers}],helpers),message);
     }
   }
-  const {modesFor,composePrompt}=await import('./ui.mjs');
+  const {modesFor,composePrompt,eventNames}=await import('./ui.mjs');
+  assert.equal(eventNames.review_waiting,'AGY 评审已排队，等待 Codex 空闲');
   assert.deepEqual(modesFor('agy',false).map(x=>x[0]),['message']);
+  assert.deepEqual(modesFor('agy',true).map(x=>x[0]),['quick','twice','message']);
   assert.throws(()=>composePrompt('agy','quick','abcd1234',false),/SESSION_CHANGED/);
   assert.throws(()=>composePrompt('codex','quick',undefined,false),/SESSION_CHANGED/);
   const text=composePrompt('codex','quick','abcd1234',true,'我的问题');
   assert.match(text,/wait_reply_sec=40/);assert.doesNotMatch(text,/background=true|notify_codex/);
-  assert.match(text,/envoy_handoff.*pair_code=abcd1234.*不匹配即停.*Gemini.*只读评审.*获准的产物片段或行号.*只调用一次.*超时保留原房间，不重发/);
+  assert.match(text,/envoy_handoff.*pair_code=abcd1234.*不匹配即停.*Gemini.*只读评审.*已共享背景默认不传 context.*长文案改用 file 只读切片.*获准的产物片段或行号.*只调用一次.*超时保留原房间，不重发/);
   assert.ok(text.endsWith('我的问题'));
   assert.match(composePrompt('codex','background','abcd1234',false),/background=true/);
   assert.match(composePrompt('codex','twice','abcd1234',false),/two_pass=true.*expected_round=2/);
+  const agyTwice=composePrompt('agy','twice','abcd1234',true,'追问');
+  assert.match(agyTwice,/wait_reply_sec=40.*max_rounds=4.*expected_round=2.*仅提交改动字段/);
+  assert.doesNotMatch(agyTwice,/if_busy|two_pass/);
+  assert.ok(agyTwice.endsWith('追问'));
+  assert.match(composePrompt('agy','message','abcd1234',true),/notify_codex=false/);
+  assert.doesNotMatch(composePrompt('agy','message','abcd1234',false),/notify_codex/);
   const helper=uid(),quick=promptFor('agy',null,helper,'abcd1234');
   assert.ok(quick.includes('helper_code='+helper.slice(-8))&&!quick.includes(helper));
   assert.doesNotMatch(quick,/envoy_contacts|envoy_handoff|notify_codex/);
@@ -231,7 +239,7 @@ test('only an opted-in Codex quick prompt can ask for automatic deferral while A
   assert.doesNotMatch(composePrompt(...q),/if_busy|DEFERRED/);
   assert.match(composePrompt(...q,true),/wait_reply_sec=40.*if_busy="background".*DEFERRED/);
   assert.ok(composePrompt(...q,true).endsWith('一句问题'));
-  for(const [role,mode] of [['agy','quick'],['codex','twice'],['codex','background']])
+  for(const [role,mode] of [['agy','quick'],['agy','twice'],['codex','twice'],['codex','background']])
     assert.throws(()=>composePrompt(role,mode,'cafe0123',true,'',true),/BAD_BUSY_POLICY/);
 });
 

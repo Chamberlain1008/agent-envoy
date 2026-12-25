@@ -54,10 +54,10 @@ Pair existing **Codex** and **Antigravity** main conversations inside a calm fro
 - **Background, quick, and two-pass flows**: Queue long reviews without blocking Codex, run single-call quick Q&amp;A (up to 40 s reply wait, with optional `if_busy="background"` fallback), or run structured two-pass reviews sending only changed fields.
 - **Anti-bloat safeguards (C1)**:
   - Outbound stills automatically scale down to a `<= 1600px` long edge (`full_res: true` opt-out for tiny text or pixel checks; up to 2 PNG/JPEG/WebP images per turn).
-  - Read-only host context waterline badges (`light` / `medium` / `heavy` and `cold` &gt; 15 min) flag heavy or stale chats without exposing chat titles or local paths.
+  - Read-only host context waterline badges (`light` / `medium` / `heavy` and `cold` &gt; 15 min) flag heavy or stale chats with a sharper `contextHint` to omit `context` and stage long specs as `file` slices — plus a non-blocking `slimHint` on sends when either host is `heavy` and the caller passed `>= 3` context fields or `> 1500` inline chars without a `file` attachment (without exposing chat titles or local paths).
   - Artifact-first handoff prompts favor staged UTF-8 file excerpts (`file`: up to 4 × 1 MiB `.txt`/`.md`/`.diff`/`.patch`/`.csv`/`.json` with line, byte, record, and `prior` version-diff cursors) over pasting raw dumps.
 - **Immutable 30-minute snapshots**: Images and staged files live in panel memory for at most 30 minutes and clear immediately on pause, restart, or unpair. Peers read verified manifest slots only — never disk paths named in prose.
-- **Reverse review (default-on, per-pair opt-out)**: When enabled in group settings, an initial Antigravity `envoy_handoff` automatically notifies the paired Codex main chat for a single read-only review (`notify_codex=false` opts out silently for one message; `pair_code` is optional unless pinning a specific session and is still strictly validated when passed). Reverse reviews support read-only `file` attachments (up to 4 UTF-8 files via verified `envoy_read_file` manifests; still mutually exclusive with `image`). Disabling reverse review in group settings persists for that pair across pause and restart, while old tickets, leases, and pair codes are always invalidated on pause or restart.
+- **Reverse review (default-on, per-pair opt-out, multi-round &amp; queued)**: When enabled in group settings, Antigravity `envoy_handoff` automatically notifies the paired Codex main chat for read-only reviews — supporting initial `max_rounds` 2–6 (default `2`) and even-round delta follow-ups in the same room (`notify_codex=false` opts out silently on initial or follow-up handoffs; `pair_code` is optional unless pinning a specific session and is still strictly validated when passed). When Codex is busy with an active review or ready/posting/queued/claimed task receipt, up to 4 reverse reviews queue FIFO in-session while earlier task return receipts keep priority (overflow and same-room re-queue reject `CLAIM_BUSY`). Reverse reviews support read-only `file` attachments (up to 4 UTF-8 files via verified `envoy_read_file` manifests; still mutually exclusive with `image`). Disabling reverse review in group settings persists for that pair across pause and restart, while old tickets, queued items, leases, and pair codes are always invalidated on disable, pause, or restart.
 
 Requires macOS and Node.js `>= 22.13`. See the [Desktop guide](./desktop/README.md) and [macOS installer &amp; recovery](./desktop/installer/README.md). Desktop rooms store plaintext locally and host apps may still invoke cloud models.
 
@@ -155,7 +155,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **377 tests passing** (188 core + offline Feishu, 189 desktop) and **12/12** continuation replay.
+Current offline baseline: **381 tests passing** (188 core + offline Feishu, 193 desktop) and **12/12** continuation replay.
 
 ```bash
 npm install

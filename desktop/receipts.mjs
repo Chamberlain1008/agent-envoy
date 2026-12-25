@@ -45,16 +45,16 @@ export class LateReplies{
       this.entries.delete(done.id);
     }
     const id=randomUUID(),now=Date.now();
-    const {lastRoom,last}=this.pair.reverse;
-    const closed=lastRoom===uri&&last?.event!=='review_done'?last?.event:undefined;
+    const {lastRoom,lastRound,last}=this.pair.reverse;
+    const closed=lastRoom===uri&&(lastRound===undefined||lastRound===sent)&&last?.event!=='review_done'?last?.event:undefined;
     this.entries.set(id,{id,role,sent,created:Date.parse(room.messages[sent-1].createdAt)||now,
       expires:now+ttl,room:uri,digest:fingerprint,closed});
     this.pair.onChange?.();
     return id;
   }
-  closeReview(uri,event){
-    const row=this.find(uri,1);
-    if(row&&!row.arrived)row.closed=event;
+  closeReview(uri,event,round=1){
+    const row=this.find(uri,round);
+    if(row&&!row.arrived){row.closed=event;this.pair.onChange?.()}
   }
   arrived(role,uri,round){
     if(!this.entries.size)return;

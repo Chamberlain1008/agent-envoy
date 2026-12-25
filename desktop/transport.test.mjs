@@ -270,13 +270,15 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  const {tools}=await client.listTools();
  const {encodingForModel}=createRequire(new URL('./meter/package.json',import.meta.url))('js-tiktoken');
  const tokens=encodingForModel('gpt-4o').encode(JSON.stringify(tools)).length;
- assert.ok(tokens<=(role==='codex'?2050:1750),role+' menu: '+tokens+' tokens');
+ assert.ok(tokens<=(role==='codex'?2020:1670),role+' menu: '+tokens+' tokens');
  const read=tools.find(t=>t.name==='envoy_read');
  assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
  assert.equal(read.description.includes('job_id'),role==='agy');
+ const ho=tools.find(t=>t.name==='envoy_handoff');
+ assert.equal(ho.inputSchema.properties.context.description,'Omit when background is shared; only missing/changed fields.');
  if(role==='agy'){
-   const ho=tools.find(t=>t.name==='envoy_handoff');
    assert.equal(ho.inputSchema.properties.notify_codex.type,'boolean');
+   assert.equal(ho.inputSchema.properties.notify_codex.description,'Default on when enabled; false=no wake.');
  }
  const names=tools.map(t=>t.name);
  const common=['guide','read_file','doctor','handoff','read','send'];

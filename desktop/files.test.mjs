@@ -249,3 +249,55 @@ test('AGY reverse review supports single and multi-file read-only slicing with z
  assert.equal((await c('read_file',{room_uri:expiring.roomUri,attachment_id:expId,sha256:expSha})).status,'FILE_UNAVAILABLE');
  assert.equal((await c('review',{ticket:posts[2].ticket,lease:rev3.lease,content:'held: expired'})).status,'REPLIED');
 });
+
+test('multi-round AGY reverse review attaches staged file on R3 delta follow-up and passes previousReply',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'erf-mr-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const dir=join(home,'.local/state/envoy-pair'),outbox=join(dir,'outbox');
+ mkdirSync(outbox,{recursive:true,mode:0o700});
+ const codex=randomUUID(),agy=randomUUID(),posts=[];
+ const list=()=>({codex:[{id:codex,title:'C'}],agy:[{id:agy,title:'G'}]});
+ const desk=new Desk(dir,list,async()=>true,async()=>true,async()=>true,undefined,async(id,ticket)=>{
+   posts.push({id,ticket});return true;
+ });
+ const {rpc}=servers(desk,0);
+ t.after(()=>{
+   for(const p of desk.pairs.values()){clearTimeout(p.timer);clearTimeout(p.reverse.pending?.timer);for(const q of p.reverse.backlog??[])clearTimeout(q.timer);p.internal.clear()}
+   rpc.close();
+ });
+ rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+ desk.set({revision:desk.revision,action:'create',name:'MultiReview',codex,agy,start:true});
+ async function connect(role){
+   const client=new Client({name:'fixture',version:'1'});
+   await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],
+     env:{HOME:home,CODEX_THREAD_ID:role==='codex'?codex:''},stderr:'ignore'}));
+   t.after(()=>client.close());
+   return async(op,args)=>JSON.parse((await client.callTool({name:'envoy_'+op,arguments:args,
+     ...(role==='agy'?{_meta:{'antigravity.google/root_conversation_id':agy}}:{})})).content[0].text);
+ }
+ const c=await connect('codex'),g=await connect('agy');
+ const r1=await g('handoff',{topic:'mr',max_rounds:4,content:'r1 question',context:{goal:'verify multi',progress:'v1'}});
+ assert.equal(r1.wake,'codex_queued');
+ assert.equal(posts.length,1);
+ const rev1=await c('review',{ticket:posts[0].ticket});
+ assert.equal(rev1.round,1);assert.equal(rev1.maxRounds,4);assert.equal(rev1.previousReply,undefined);
+ assert.equal((await c('review',{ticket:posts[0].ticket,lease:rev1.lease,content:'r2 feedback'})).status,'REPLIED');
+
+ writeFileSync(join(outbox,'delta.md'),'delta-synthetic-line-1\ndelta-synthetic-tail',{mode:0o600});
+ const r3=await g('handoff',{room_uri:r1.roomUri,expected_round:2,content:'r3 delta question',context:{progress:'v2'},file:'delta.md'});
+ assert.equal(r3.wake,'codex_queued');
+ assert.equal(r3.round,3);
+ assert.equal(posts.length,2);
+ const rev3=await c('review',{ticket:posts[1].ticket});
+ assert.equal(rev3.round,3);assert.equal(rev3.maxRounds,4);
+ assert.equal(rev3.previousReply,'r2 feedback');
+ assert.deepEqual(rev3.handoff.fields,{goal:'verify multi',progress:'v2'});
+ assert.equal(rev3.attachments.length,1);
+ const att=rev3.attachments[0];
+ assert.equal(att.round,3);
+ const sliced=await c('read_file',{room_uri:r1.roomUri,attachment_id:att.id,sha256:att.sha256,line:2});
+ assert.equal(sliced.text,'delta-synthetic-tail');
+ assert.equal((await c('review',{ticket:posts[1].ticket,lease:rev3.lease,content:'r4 closed'})).status,'REPLIED');
+ const final=await g('read',{room_uri:r1.roomUri});
+ assert.equal(final.currentRound,4);assert.equal(final.latestMode,'done');assert.equal(final.nextTurn,'done');
+});

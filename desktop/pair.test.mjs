@@ -35,7 +35,7 @@ test('doctor reports paired numeric context only and tolerates unavailable hosts
   const info=await c('doctor');
   assert.equal(lookup.mock.callCount(),2);
   assert.deepEqual(info.context,{self,peer});
-  assert.match(info.contextHint,/已共享背景/);
+  assert.equal(info.contextHint,'当前对话上下文偏重：默认省略 context（不重复填 goal/progress/constraints/deliverable），超过约 1000 字长文案改走 file 只读切片，只传本轮核心问题。');
   assert.doesNotMatch(JSON.stringify(info),/private/);
   assert.deepEqual((await g('doctor')).context,{self:peer,peer:self});
   assert.equal((await c('doctor',{id:other})).context,undefined);
@@ -209,4 +209,63 @@ test('roomLocator accepts valid R2 opener done closure and rejects non-done open
   writeFileSync(badPath,JSON.stringify(badRecord),{mode:0o600});
   pause();start();
   assert.equal((await c('doctor')).activeWork,undefined);
+});
+
+test('heavy-chat slimHint is non-blocking and triggers only when a host is heavy with bloated context or inline text without file',async t=>{
+  const {pair,c,g,start,dir}=fixture(t);start();
+  const {handoff}=await import('./handoff.mjs');
+  const {mkdirSync}=await import('node:fs');
+  const outbox=join(dir,'outbox');
+  mkdirSync(outbox,{mode:0o700});
+  const light={unit:'tokens',value:100,level:'light'};
+  const medium={unit:'steps',value:300,level:'medium'};
+  const heavy={unit:'steps',value:1200,level:'heavy'};
+  const coldLight={unit:'tokens',value:100,level:'light',cold:true};
+  let hostLevels={codex:light,agy:light};
+  pair.available=(role,id)=>({id,context:hostLevels[role]});
+  const expected='Heavy chat: next time omit shared context fields and stage long (>1500 char) specs as read-only file attachments.';
+  const ctx3={goal:'g',progress:'p',constraints:'c'};
+  const ctx2={goal:'g',progress:'p'};
+
+  // Light chat: never emits slimHint even with >=3 context fields or >1500 inline chars.
+  const lightBloated=await handoff({topic:'light',content:'a'.repeat(1600),context:ctx3},a=>c(a.op,a));
+  assert.equal(lightBloated.status,'OPENED');
+  assert.equal(lightBloated.slimHint,undefined);
+
+  // Medium or cold-only chat: never emits slimHint.
+  hostLevels={codex:medium,agy:coldLight};
+  const medBloated=await handoff({topic:'med',content:'a'.repeat(1600),context:ctx3},a=>c(a.op,a));
+  assert.equal(medBloated.status,'OPENED');
+  assert.equal(medBloated.slimHint,undefined);
+
+  // Peer heavy (self light) + 3 context fields -> emits non-blocking slimHint.
+  hostLevels={codex:light,agy:heavy};
+  const heavyCtx=await handoff({topic:'hctx',content:'short',context:ctx3},a=>c(a.op,a));
+  assert.equal(heavyCtx.status,'OPENED');
+  assert.equal(heavyCtx.slimHint,expected);
+
+  // Self heavy (peer light) + >1500 inline chars without file -> emits non-blocking slimHint.
+  const heavyInline=await handoff({topic:'hinline',content:'q'.repeat(1501),context:ctx2},a=>g(a.op,a));
+  assert.equal(heavyInline.status,'OPENED');
+  assert.equal(heavyInline.slimHint,expected);
+
+  // Heavy + <=1500 chars and <3 fields -> no slimHint.
+  const heavyLean=await handoff({topic:'hlean',content:'q'.repeat(1500),context:ctx2},a=>g(a.op,a));
+  assert.equal(heavyLean.status,'OPENED');
+  assert.equal(heavyLean.slimHint,undefined);
+
+  // Heavy + >1500 chars WITH file attachment and <3 fields -> no slimHint.
+  const raw='long spec '.repeat(160);
+  const tag=(await import('node:crypto')).createHash('sha256').update(Buffer.from(raw)).digest('hex').slice(0,16);
+  const heavyFile=await handoff({topic:'hfile',content:'q'.repeat(1501)+'\n[Envoy file '+tag+' · use verified attachments only]',context:ctx2},
+    a=>a.op==='open'?c('open',{...a,scope:pair.revision,file_data:Buffer.from(raw).toString('base64'),file_kind:'md'}):c(a.op,a));
+  assert.equal(heavyFile.status,'OPENED');
+  assert.equal(heavyFile.slimHint,undefined);
+
+  // Standalone Pair without available adapter still detects heavy context via list().
+  pair.available=undefined;
+  pair.list=()=>({codex:[{id:pair.pair.codex,context:heavy}],agy:[{id:pair.pair.agy,context:light}]});
+  const listHeavy=await handoff({topic:'listheavy',content:'short',context:ctx3},a=>c(a.op,a));
+  assert.equal(listHeavy.status,'OPENED');
+  assert.equal(listHeavy.slimHint,expected);
 });

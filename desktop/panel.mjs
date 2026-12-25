@@ -80,7 +80,7 @@ const recovery={
   IMAGE_CAPACITY:'No message sent. Pair image allowance is full (16 images or 16 MiB). Allow earlier images to expire.',
   PEER_BUSY:'AGY is busy. Nothing was written or sent. Stop here. Do not retry or switch to background without user consent.',
   STALE_CHAT:'The chosen chat is unavailable. Check the group. Do not choose another chat or resend.',
-  BAD_REVIEW_MODE:'Only a paired AGY main with current pair_code can request one new two-turn read-only review.',
+  BAD_REVIEW_MODE:'Only a paired AGY main can request a read-only reverse review (max_rounds 2-6 or valid even-round follow-up).',
   REVIEW_DISABLED:'AGY notifications are off for this group. No room was created. Do not resend.',
   REVIEW_DUPLICATE:'This review was already submitted. Read the original room. Do not repeat.',
   CLAIM_BUSY:'A prior notification is still pending. Finish the original task first. Do not poll or auto-retry.',

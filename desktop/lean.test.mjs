@@ -107,6 +107,12 @@ test('preserve uncertain receipts, recovery handles, warnings, and attachment me
   assert.equal(projectWrite(out,{detail:'compact'}),out);
   const {messageId,warnings,...keep}=out;
   assert.deepEqual(projectWrite(out,{}),keep);
+  const queued={status:'OPENED',wake:'codex_queued',roomUri:'uri',round:1,transport:'local',messageId:'m1',
+    warnings:[],slimHint:'Heavy chat: trim next time.',queued:true,queuePosition:2};
+  assert.deepEqual(projectWrite(queued,{}),{
+    status:'OPENED',wake:'codex_queued',roomUri:'uri',round:1,
+    slimHint:'Heavy chat: trim next time.',queued:true,queuePosition:2
+  });
 });
 
 test('previous answer retained only on exact independent opt-in, missing references recover verbatim',async t=>{

@@ -18,9 +18,11 @@ export const safe=s=>scanOutbound(s,{strictEmails:true}).ok &&
   !/\b(?:password|passwd|api[_-]?key|secret|cookie|authorization|(?:access|auth|refresh)[_-]?token)["']?\s*[:=]\s*["']?[^\s"',;}]{6,}/i.test(s) &&
   !/(?:^|[\s"'(=])\/(?:Users|home)\/[^/\s]+\//m.test(s);
 const roomPattern=/^envoy:\/\/local\/rm_[a-f0-9]{24}$/;
-function validTarget({topic,room_uri,expected_round,max_rounds,target}){
+const checksumPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{8}){7}$/;
+function validTarget({topic,room_uri,expected_round,max_rounds,target,notify_codex}){
   if(room_uri===undefined){
     if(!clean(topic)||topic.length>100||expected_round!==undefined)return false;
+    if(notify_codex===true)return true;
     return max_rounds===undefined||(Number.isInteger(max_rounds)&&max_rounds>=2&&max_rounds<=6);
   }
   return typeof room_uri==='string'&&roomPattern.test(room_uri)&&
@@ -47,6 +49,23 @@ function checksum(base,fields,request){
 }
 function encode(base,fields,request,merged){
   return prefix+JSON.stringify({base,fields,request,checksum:checksum(base,merged,request)},null,2);
+}
+
+export function parseHandoffV2(body){
+  if(!clean(body)||!envelope(body)||!body.startsWith(prefix))return null;
+  let item;
+  try{item=JSON.parse(body.slice(prefix.length))}catch{return null}
+  if(!item||typeof item!=='object'||Array.isArray(item)||
+     !Number.isSafeInteger(item.base)||item.base<0||!valid(item.fields,false)||!clean(item.request)||
+     typeof item.checksum!=='string'||!checksumPattern.test(item.checksum))return null;
+  const canonical=prefix+JSON.stringify({base:item.base,fields:item.fields,request:item.request,checksum:item.checksum},null,2);
+  return body===canonical?item:null;
+}
+
+export function deltaBrief(body,expectedRound){
+  if(!Number.isSafeInteger(expectedRound)||expectedRound<2||expectedRound%2!==0)return false;
+  const item=parseHandoffV2(body);
+  return !!item&&item.base===expectedRound&&[item.request,...Object.values(item.fields)].every(safe);
 }
 
 // A reverse wake accepts only the canonical initial envelope, including raw
@@ -162,18 +181,20 @@ export async function handoff(args,exchange,role){
   if(args.notify_codex!==undefined&&typeof args.notify_codex!=='boolean')return error('BAD_REVIEW_MODE');
   const explicitReverse=args.notify_codex===true;
   const suppressReverse=args.notify_codex===false;
-  if(explicitReverse&&(!initial||bg||twice||(max_rounds??2)!==2||
-    args.target!==undefined&&args.target!=='codex'))return error('BAD_REVIEW_MODE');
-  if(suppressReverse&&(!initial||bg||twice||args.target!==undefined&&args.target!=='codex'))
+  const validMaxRounds=max_rounds===undefined||(Number.isInteger(max_rounds)&&max_rounds>=2&&max_rounds<=6);
+  if(explicitReverse&&(bg||twice||(initial?(!validMaxRounds||args.target!==undefined&&args.target!=='codex'):
+    (expected_round<2||expected_round%2!==0))))return error('BAD_REVIEW_MODE');
+  if(suppressReverse&&(bg||twice||args.target!==undefined&&args.target!=='codex'))
     return error('BAD_REVIEW_MODE');
   const wait=args.wait_reply_sec;
   if(wait!==undefined&&(!validWait(wait)||bg))return error('BAD_WAIT');
   const onBusy=args.if_busy;
   if(onBusy!==undefined&&(!['background','wait'].includes(onBusy)||wait===undefined||explicitReverse||suppressReverse||bg||(twice&&onBusy!=='wait')||!args.pair_code))
     return error('BAD_BUSY_POLICY');
-  const autoReverseEligible=args.notify_codex===undefined&&initial&&!bg&&!twice&&
-    (max_rounds===undefined||max_rounds===2)&&(args.target===undefined||args.target==='codex');
+  const autoReverseEligible=args.notify_codex===undefined&&!bg&&!twice&&
+    (initial?validMaxRounds&&(args.target===undefined||args.target==='codex'):(expected_round>=2&&expected_round%2===0));
   let scope,reviewGate,doctorRole,quickMode,idle,reverse=explicitReverse,effectivePairCode=args.pair_code;
+  let autoReverseReady=false,candidateGate,candidateCode;
   if(args.pair_code!==undefined&&!/^[0-9a-f]{8}$/.test(args.pair_code))return error('SESSION_CHANGED');
   if(bg||twice||wait!==undefined||args.pair_code!==undefined||explicitReverse||(autoReverseEligible&&role==='agy')){
     const info=await exchange({op:'doctor',includeContext:false});
@@ -197,9 +218,15 @@ export async function handoff(args,exchange,role){
       reviewGate=info.reviewGate;
       effectivePairCode=args.pair_code??info.pair_code;
     }else if(autoReverseEligible&&info.status==='READY'&&info.role==='agy'&&info.reviewGate&&info.scope&&info.pair_code){
-      reverse=true;
-      reviewGate=info.reviewGate;
-      effectivePairCode=args.pair_code??info.pair_code;
+      if(initial){
+        reverse=true;
+        reviewGate=info.reviewGate;
+        effectivePairCode=args.pair_code??info.pair_code;
+      }else{
+        autoReverseReady=true;
+        candidateGate=info.reviewGate;
+        candidateCode=info.pair_code;
+      }
     }
     scope=info.scope;
   }
@@ -210,6 +237,16 @@ export async function handoff(args,exchange,role){
     if(room.roomUri!==room_uri||room.currentRound!==expected_round)return error('STALE_DECISION_CURSOR');
     const base=reconstruct(room);
     if(!base||base.owner!==room.selfIdentity)return error('NO_OWN_HANDOFF');
+    if(explicitReverse){
+      if(base.owner!=='agy'||!Number.isInteger(room.maxRounds)||room.maxRounds<=expected_round)
+        return error('BAD_REVIEW_MODE');
+    }else if(autoReverseReady){
+      if(base.owner==='agy'&&Number.isInteger(room.maxRounds)&&room.maxRounds>expected_round&&room.maxRounds<=6){
+        reverse=true;
+        reviewGate=candidateGate;
+        effectivePairCode=args.pair_code??candidateCode;
+      }
+    }
     previous=base.fields;prior=room.messages;
   }
   const fields={};
@@ -221,7 +258,7 @@ export async function handoff(args,exchange,role){
   if(!fits(body)||!fits(JSON.stringify(merged)))return error('HANDOFF_TOO_LARGE');
   const target=initial?{op:'open',topic:topic.trim(),max_rounds,target:args.target,two_pass:args.two_pass}:
     {op:'send',room_uri,expected_round};
-  if(reverse)Object.assign(target,{notify_codex:true,max_rounds:2,reviewGate});
+  if(reverse)Object.assign(target,{notify_codex:true,reviewGate,...(initial?{max_rounds:max_rounds??2}:{})});
   if(quickMode)target.quick_mode=quickMode;
   if(quickMode==='wait'&&args.detail==='lean'&&!args.file&&!args.image)target.short_turn=true;
   if(idle&&!bg&&(!quickMode||quickMode==='wait')){

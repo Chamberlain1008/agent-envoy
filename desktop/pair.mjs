@@ -13,9 +13,9 @@ import {openSync,closeSync,readSync,fstatSync,lstatSync,opendirSync,constants} f
 import { existsSync, readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { EnvoyEngine } from '../dist/engine.js';
 import { LocalTransport } from '../dist/transports/local.js';
-import {initialBrief,compactContext} from './handoff.mjs';
+import {initialBrief,compactContext,parseHandoffV2} from './handoff.mjs';
 import { LateReplies } from './receipts.mjs';
-import { ReverseReviews } from './reverse.mjs';
+import { ReverseReviews,receiptBusy } from './reverse.mjs';
 import { Consultations } from './consult.mjs';
 import { Tasks,validateTask,pump } from './tasks.mjs';
 import { uuid } from './catalog.mjs';
@@ -180,8 +180,10 @@ export class Pair {
       try{
         await pump(this,rev);
         if(this.active&&this.revision===rev){
-          const next=this.nextDelay(this.tasks.rows());
+          const rows=this.tasks.rows();
+          const next=this.nextDelay(rows);
           if(next!==undefined)this.schedule(next);
+          if(!rows.some(receiptBusy))void this.reverse.pump();
         }
       }catch{if(this.active&&this.revision===rev){this.record('queue_error');this.schedule(15000)}}
       finally{this.pumping=false;if(this.reschedule)this.schedule()}
@@ -242,7 +244,7 @@ export class Pair {
     if(receipts.length)work.uncollectedReceipts=receipts.slice(0,3);
     return Object.keys(work).length?{activeWork:work}:{};
   }
-  doctorContext(role){
+  hostContext(role){
     const context={};
     for(const host of roles){
       try{
@@ -250,9 +252,13 @@ export class Pair {
         if(info)context[host===role?'self':'peer']=info;
       }catch{} // Missing or locked host metadata must not affect pairing.
     }
+    return context;
+  }
+  doctorContext(role){
+    const context=this.hostContext(role);
     if(!Object.keys(context).length)return {};
     const hint=Object.values(context).some(x=>x.level==='heavy'||x.cold===true);
-    return {context,...(hint?{contextHint:'当前对话上下文偏重：已共享背景免填重复 context，只传本轮问题、行号或局部文件，不复述已知背景。'}:{})};
+    return {context,...(hint?{contextHint:'当前对话上下文偏重：默认省略 context（不重复填 goal/progress/constraints/deliverable），超过约 1000 字长文案改走 file 只读切片，只传本轮核心问题。'}:{})};
   }
   // The write already committed. Wait only BEFORE the first notification.
   // Called without awaiting from dispatch so its finally releases the pair lock.
@@ -546,6 +552,8 @@ export class Pair {
           }
         }
         this.schedule();
+        if(['FINISHED','CANCELLED','HELD','CHECKPOINT_CHANGED','SUPERSEDED','CONTEXT_MISMATCH'].includes(out.status))
+          void this.reverse.pump();
         return out;
       }
       if(op==='contacts'||op==='consult')return await this.internal.ask(role,{op,...a});
@@ -556,7 +564,7 @@ export class Pair {
         (mode==='done')===(nextTurn==='done'),'READ_ONLY_PAIR');
       if(a.two_pass!==undefined)check(typeof a.two_pass==='boolean'&&role==='codex'&&op==='open'&&
         (a.max_rounds??4)>=4&&initialBrief(a.content),'BAD_REVIEW_MODE');
-      if(op==='send')check(!this.reverse.pending||uri!==this.reverse.pending.room,'REVIEW_RESERVED');
+      if(op==='send'&&a.notify_codex===undefined&&a.reviewGate===undefined)check(!this.reverse.isReserved(uri),'REVIEW_RESERVED');
       review=this.reverse.reserve(role,op,a);
       let background=validateTask(a,role);
       const quick=a.quick_mode!==undefined;
@@ -593,6 +601,12 @@ export class Pair {
       this.roomStats.wrote(result);
       this.files.bind(file,result,role);
       this.images.bind(image,result,role);
+      const parsed=parseHandoffV2(a.content);
+      if(parsed&&(Object.keys(parsed.fields).length>=3||(!file&&parsed.request.length>1500))){
+        const hostContext=this.hostContext(role);
+        if(Object.values(hostContext).some(x=>x?.level==='heavy'))
+          result.slimHint='Heavy chat: next time omit shared context fields and stage long (>1500 char) specs as read-only file attachments.';
+      }
       if(role==='agy'&&mode==='read_only'&&nextTurn==='peer'&&result.round%2===0&&a.content.length>=128&&a.content.trim()===a.content&&!a.content.includes('\r')&&!file&&!image)
         result.reply_ref=reference(rev,result.roomUri,role,result.round,a.content,'retained-reply-v1');
       if(typeof a.context_prefix==='string'&&/^[A-Za-z0-9_-]{22}$/.test(a.context_prefix))

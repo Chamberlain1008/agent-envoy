@@ -44,6 +44,7 @@ export const states={
 export const eventNames={
   returns_deferred:'开始暂存后台回信',returns_resumed:'恢复自动续接',
   reverse_enabled:'已允许 AGY 通知 Codex',reverse_disabled:'已关闭 AGY 主动通知',
+  review_waiting:'AGY 评审已排队，等待 Codex 空闲',
   review_queued:'已收到 AGY 评审请求',review_claimed:'正在评审 AGY 的请求',review_done:'已回复 AGY',
   review_manual:'通知未确认，需手动查收',review_expired:'评审通知已过期',review_invalid:'评审未完成，需核对原会话',
   review_revoked:'已撤销本次评审请求',
@@ -150,7 +151,7 @@ export function promptFor(role,task,helper,pairCode,reverse=false){
 
 export const modesFor=(role,enabled)=>role==='codex'?
   [['background','后台评审'],['quick','快速问答'],['twice','两轮复核']]:
-  [...(enabled?[['quick','快速问答']]:[]),['message','普通留言']];
+  [...(enabled?[['quick','快速问答'],['twice','两轮复核']]:[]),['message','普通留言']];
 export const modeHint={
   background:'发出后可以继续用 Codex。回信会在原对话排队处理。',
   quick:'一次调用，最多等 40 秒。迟到的回信可在任务队列中查收。',
@@ -162,13 +163,17 @@ export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=f
   if(!roles.includes(role)||!modesFor(role,enabled).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
     throw Error('SESSION_CHANGED');
   const peer=role==='codex'?'Gemini':'Codex';
-  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。已共享背景可省略 context，只传本轮问题和必要的局部差异、获准的产物片段或行号。请对方先说结论、分歧和具体改法，不复述背景。';
+  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。已共享背景默认不传 context，长文案改用 file 只读切片，只传本轮问题和必要的局部差异、获准的产物片段或行号。请对方先说结论、分歧和具体改法，不复述背景。';
   const how={
     background:'带 background=true，发出即交还对话，收到回执再继续。',
     quick:'只调用一次，带 '+(role==='agy'?'notify_codex=true、':'')+'wait_reply_sec=40'+
       (deferBusy?'、if_busy="background"。若返回 DEFERRED 就交还对话，等待后台回信。':'。')+'超时保留原房间，不重发。',
-    twice:'两轮均带 if_busy=wait、wait_reply_sec=40。首轮加 two_pass=true、max_rounds=4。核对回复后在原房间带 expected_round=2 提交改动摘要和第二问。超时保留原房间，不重发。',
-    message:'普通留言，不主动唤醒，保留房间供对方查收。'
+    twice:role==='codex'?
+      '两轮均带 if_busy=wait、wait_reply_sec=40。首轮加 two_pass=true、max_rounds=4。核对回复后在原房间带 expected_round=2 提交改动摘要和第二问。超时保留原房间，不重发。':
+      '两轮均带 wait_reply_sec=40。首轮加 max_rounds=4。核对回复后在原房间带 expected_round=2 仅提交改动字段和第二问。超时保留原房间，不重发。',
+    message:role==='agy'&&enabled?
+      '带 notify_codex=false 发送普通留言，不主动唤醒，保留房间供对方查收。':
+      '普通留言，不主动唤醒，保留房间供对方查收。'
   };
   return start+how[mode]+'\n'+(question.trim()||'指出关键遗漏、理由和具体改法。');
 }
