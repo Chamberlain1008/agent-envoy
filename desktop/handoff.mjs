@@ -27,10 +27,14 @@ function validTarget({topic,room_uri,expected_round,max_rounds,target}){
     Number.isSafeInteger(expected_round)&&expected_round>0&&
     [topic,max_rounds,target].every(v=>v===undefined);
 }
-function valid(fields,initial){
+function valid(fields,legacyInitial=false){
   return !!fields && typeof fields==='object' && !Array.isArray(fields) &&
-    Object.entries(fields).every(([key,value])=>keys.includes(key)&&clean(value)) &&
-    (!initial||required.every(k=>Object.hasOwn(fields,k)));
+    [Object.prototype,null].includes(Object.getPrototypeOf(fields)) &&
+    Reflect.ownKeys(fields).every(key=>{
+      const field=Object.getOwnPropertyDescriptor(fields,key);
+      return keys.includes(key)&&field.enumerable&&clean(field.value);
+    }) &&
+    (!legacyInitial||required.every(k=>Object.hasOwn(fields,k)));
 }
 
 // Check the merged state, not just the patch. Stable key order also works
@@ -52,7 +56,7 @@ export function initialBrief(body){
   const v2=body.startsWith(prefix);
   let item;
   try{item=JSON.parse(body.slice((v2?prefix:legacy).length))}catch{return false}
-  return item?.base===0&&valid(item.fields,true)&&clean(item.request)&&
+  return item?.base===0&&valid(item.fields,!v2)&&clean(item.request)&&
     [item.request,...Object.values(item.fields)].every(safe)&&
     body===(v2?encode(0,item.fields,item.request,item.fields):legacy+JSON.stringify({base:0,fields:item.fields,request:item.request},null,2));
 }
@@ -79,13 +83,13 @@ export function reconstruct(room){
     if(digest&&!v2)return;
     let item;
     try{item=JSON.parse(m.body.slice((v2?prefix:legacy).length))}catch{return}
-    if(!valid(item?.fields,!i)||!clean(item.request)||item.base!==i||m.header.mode!=='read_only')return;
+    if(!valid(item?.fields,!v2&&!i)||!clean(item.request)||item.base!==i||m.header.mode!=='read_only')return;
     for(const [k,v] of Object.entries(item.fields)){
       fields[k]=v;sources[k]=i+1;
     }
     request=item.request;round=i+1;
     if(v2){
-      if(!fits(m.body)||!fits(JSON.stringify(fields))||m.body!==encode(i,item.fields,request,fields))return;
+      if(![request,...Object.values(item.fields)].every(safe)||!fits(m.body)||!fits(JSON.stringify(fields))||m.body!==encode(i,item.fields,request,fields))return;
       digest=item.checksum;
     }else if(Object.hasOwn(item,'checksum'))return;
   }
@@ -144,10 +148,10 @@ export async function handoff(args,exchange){
   if(args.mode!==undefined&&args.mode!=='read_only'||args.next_turn!==undefined&&args.next_turn!=='peer'||
      args.transport!==undefined&&args.transport!=='local')return error('READ_ONLY_PAIR');
   if(!validTarget(args))return error('INVALID_HANDOFF_TARGET');
-  const input=context===undefined&&!initial?{}:context;
-  if(!valid(input,initial)||!clean(content))return {
+  const input=context===undefined?{}:context;
+  if(!valid(input)||!clean(content))return {
     ...error('INVALID_HANDOFF_CONTEXT'),
-    instruction:'Summarize the scoped task yourself. Include goal, progress, constraints, deliverable and the current question in content. Evidence is optional.'
+    instruction:'Provide a question in content and only necessary context fields.'
   };
   if(![content,...Object.values(input),...(initial?[topic]:[])].every(safe))
     return error('BLOCKED_BY_REDACTION_GATE');

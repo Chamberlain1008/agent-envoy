@@ -106,7 +106,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 除新命令 `agent-envoy` / `agent-envoy-mcp` 外，仍保留旧别名 `lark-agent-envoy` / `lark-agent-envoy-mcp`。若不使用远程 CLI，可让两个本机 MCP 宿主同时启动 `dist/mcp.js`，设置不同的 `ENVOY_SELF_HANDLE`，通过 `envoy://local/inbox` 按角色发现。默认目录为 `~/.local/state/agent-envoy`；当新目录不存在而仅存在旧目录时会自动回退到 `~/.local/state/lark-agent-envoy`。若两端混用新旧版本，建议显式设置同一个绝对路径 `ENVOY_LOCAL_DIR`。
 
-### 核心 MCP 工具
+### 标准版 MCP 工具
 
 | 工具 | 作用 |
 | --- | --- |
@@ -117,7 +117,13 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 | `envoy_read` | 读取房间历史（或 `envoy://local/inbox`），对端消息强制包进 `UNTRUSTED_PEER_DATA`。 |
 | `envoy_wait` | 等待下一棒、`HUMAN` 挂起、`DONE` 或未审阅并发冲突（超时返回 `WAITING_FOR_PEER`）。 |
 
-桌面配对版额外注册以下工具：双端共用 `envoy_handoff`、`envoy_contacts`、`envoy_consult`、`envoy_note`、`envoy_read_file`、`envoy_get_attachment`；仅 Codex 注册 `envoy_tasks`、`envoy_review`、`envoy_selftest`；仅 Antigravity 注册 `envoy_turn`。详见 [SKILL.md](./SKILL.md)。
+### 桌面配对工具
+
+双端共用 `envoy_guide`、`envoy_doctor`、`envoy_handoff`、`envoy_read`、`envoy_send` 和 `envoy_read_file`。发起评审只需主题和问题，已共享的背景可省略，追问只补变化。等待回信时用 `envoy_read` 传房间地址和 `after_round`，可选 `timeout_sec`，最长 90 秒。上下文压缩后，在原对话用 `envoy_doctor` 找回 `pair_code` 和 `activeWork`，再按 `latestRoom.roomUri` 默认精简读取。超时或投递结果不明时不要重发。
+
+- Codex 另有 `envoy_tasks`、`envoy_review` 和取图工具 `envoy_get_attachment`，共 9 个。用户明确要求连接测试时，用 `envoy_doctor` 传 `selftest=true`。
+- Antigravity 另有 `envoy_turn`，共 7 个。用 `envoy_read_file` 传房间地址和已核验清单中的附件 ID，仅取图时省略 `sha256`。
+- 首次添加同端助手后，重载两端 MCP 即可启用 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。可设 `ENVOY_MCP_HELPERS=1` 强制启用或设为 `0` 关闭。
 
 ---
 
@@ -149,7 +155,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**356 项测试全部通过**（186 项核心与离线飞书测试、170 项桌面测试）+ **12/12** 续接回放。
+当前离线基线：**360 项测试全部通过**（186 项核心与离线飞书测试、174 项桌面测试）+ **12/12** 续接回放。
 
 ```bash
 npm install

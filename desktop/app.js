@@ -1,4 +1,4 @@
-import {roles,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt} from './ui.mjs';
+import {roles,helperToast,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt} from './ui.mjs';
 import {$,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
 const session=$('meta[name=session]').content,modal=$('#modal');
@@ -301,7 +301,7 @@ async function choose(role,kind){
         if(main){draft[role]=row.id;modal.close();render();return}
         const helpers=structuredClone(group.helpers);
         helpers[role].push(row.id);
-        return applyHelpers(helpers,group,revision,'已添加助手');
+        return applyHelpers(helpers,group,revision,helperToast('已添加助手',state.groups,helpers));
       });
       return el('div.result',b,row.otherGroup&&minor('group','前往占用这个对话的组合','arrow',{'data-id':row.otherGroup}));
     }));
@@ -394,7 +394,7 @@ function saveDraft(start){
   const data={name:d.name.trim()||generatedName(d,list,state.groups),codex:d.codex,agy:d.agy,helpers:d.helpers,start};
   if(d.id)data.id=d.id;
   const revision=d.id?d.revision:state.revision;
-  const submit=()=>change(d.id?'update':'create',data,start?'协作已开始':'已保存组合',revision);
+  const submit=()=>change(d.id?'update':'create',data,helperToast(start?'协作已开始':'已保存组合',state.groups,d.helpers),revision);
   const old=state.groups.find(g=>g.id===d.id);
   if(old&&roles.some(r=>old[r]!==d[r]))
     return confirmDialog('确认更换主对话？','新搭档将从独立的空白记录开始。原房间不会转交，原对话也不会被删除。','更换主对话',submit,false);

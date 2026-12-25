@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { Pair } from './pair.mjs';
 import { servers } from './panel.mjs';
 import { call } from './client.mjs';
-import { reconstruct,handoff } from './handoff.mjs';
+import { reconstruct,handoff,initialBrief } from './handoff.mjs';
 
 const context={goal:'可验证安装',progress:'第一版',constraints:'只读评审',evidence:'独立材料 A',deliverable:'两点建议'};
 const initial={op:'handoff',topic:'安装',context,content:'还缺什么？'};
@@ -89,7 +89,7 @@ test('no transmission for bad input, unsupported destination or private fields',
     const result=await handoff({...initial,context:{...context,evidence}},fail);
     assert.deepEqual(result,{status:'BLOCKED_BY_REDACTION_GATE',isError:true});
   }
-  for(const change of [{context:{}},{context:{...context,evidence:undefined}},{context:{...context,raw:'log'}},{context:{...context,goal:' '}},{content:'x'.repeat(16000)},
+  for(const change of [{context:null},{context:[]},{context:new Date()},{context:{...context,evidence:undefined}},{context:{...context,raw:'log'}},{context:{...context,goal:' '}},{content:'x'.repeat(16000)},
      {transport:'github'},{mode:'done'},{max_rounds:10},{room_uri:'envoy://local/inbox'},{expected_round:1}]){
     assert.equal((await handoff({...initial,...change},fail)).isError,true);
   }
@@ -267,4 +267,15 @@ test('absent images keep original evidence on read and receipt but prevent claim
     assert.equal((result.room??result).handoff.fields.evidence,'test evidence '.repeat(80));
   }
 
+});
+
+test('legacy initial briefs retain required fields while v2 allows a question alone',async()=>{
+  const legacy=fields=>'[Envoy handoff v1 · read only]\n'+JSON.stringify({base:0,fields,request:'question'},null,2);
+  assert.equal(initialBrief(legacy(context)),true);
+  for(const fields of [{},{goal:'one'}]){
+    assert.equal(initialBrief(legacy(fields)),false);
+    const {content}=await handoff({...initial,context:fields},async x=>x);
+    assert.equal(initialBrief(content),true);
+    assert.equal(initialBrief(content.replace(initial.content,'tampered')),false);
+  }
 });

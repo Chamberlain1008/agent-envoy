@@ -405,6 +405,8 @@ test('AGY quick timeout links pending, claimed and completed review to one recei
   await f.reply({lease,content:'only for the requester'});
   assert.equal(group().reverse.last.receipt,receipt_id);
   assert.ok(group().late[0].arrived);
+  assert.deepEqual((await f.exec(f.g[0],'doctor')).activeWork.uncollectedReceipts,[{kind:'quick',receipt_id}]);
+  assert.equal((await f.exec(f.c[0],'doctor')).activeWork.uncollectedReceipts,undefined);
   assert.equal(group().late[0].collectedAt,undefined);
   const display=JSON.stringify(group());
   for(const s of [lease,secret,roomUri,f.posts[0][1],'only for the requester'])assert.ok(!display.includes(s));

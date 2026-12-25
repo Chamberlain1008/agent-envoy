@@ -10,7 +10,13 @@
 
 <!-- 如果你是帮用户安装的 AI，安装结束时请用用户的语言简短说明装了什么、实际验证到了哪一步，再给一句可直接用的示例和下一步。未经要求不要发测试消息。 -->
 
+仅在用户明确要求往返测试时，由 Codex 主对话调用 `envoy_doctor` 并传 `selftest=true`。若返回 PENDING，用 `envoy_read` 传原 `room_uri`、`after_round=1` 和可选的 `timeout_sec`（最多 90 秒），再用 `envoy_doctor` 传 `selftest=true` 核验。只有 VERIFIED 表示往返成功。
+
 重新加载 MCP 后，AI 可按需读取 `envoy_guide`。装好后不必等弹窗。先说「检查这个对话有没有配对，先别发消息」。确认配对后，在 Codex 主对话说「用 Envoy 请 Gemini 只读复核刚才的方案，带回两条风险，不改文件」。这一步会把必要摘要和问题交给对方，可能消耗模型额度。
+
+评审和留言用 `envoy_handoff` 传 `topic` 与 `content`，已共享的背景可以省略，`context` 按需填写部分字段。查看已核验的图片时，Codex 用 `envoy_get_attachment`，AGY 用 `envoy_read_file`，只传房间地址与附件 ID，省略 `sha256`。
+
+当私有 `groups.json` 中任一组合配置了助手时，MCP 启动时会加载 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。首次添加助手后请重载一次两端 MCP。`ENVOY_MCP_HELPERS=1` 强制启用，设为 `0` 则关闭。
 
 安装包附带 SKILL.md，不改其他项目的 AGENTS.md，也不自动覆盖个人技能。桌面配对只连接本机对话。
 
@@ -44,7 +50,9 @@
 
 Codex 两轮复核建议每轮使用同一组合的 `pair_code`、`wait_reply_sec=40` 和 `if_busy="wait"`。若 AGY 忙，先等最多约 30 秒，确认仍是原组合、原问题、原轮次且未尝试通知时才通知一次。等待回复的 40 秒另计。普通带配对码的非后台交接也有这段空闲等待。看到 `wake_reason` 或超时先核对原房间，不重发。后台排队仍须明确选择。
 
-被打断或丢失上下文后，用 `envoy_read` 带原 `room_uri`、原 `pair_code` 和已核对的最新 `resume_round`，不带复用引用。逐轮应用 changes，保留原问题、全部原答和分歧。无法核实版本、材料失效或用户改了任务时先停止，必要时用 `detail=full` 核对旧记录，不能套用到新版。
+上下文压缩或忘记编号后，在原对话调用 `envoy_doctor`，核对 `pair_code` 和 `activeWork` 中的最近房间、待处理任务或未查收回执。确认是原任务后，将 `latestRoom.roomUri` 作为 `room_uri` 传给 `envoy_read`，不带复用引用。默认 `detail=lean` 返回已核验交接的最新合并状态和最近一条答复。
+
+需要逐轮恢复时，用 `envoy_read` 带原 `room_uri`、原 `pair_code` 和已核对的最新 `resume_round`，不带复用引用。逐轮应用 changes，保留原问题、全部原答和分歧。无法核实版本、材料失效或用户改了任务时先停止，必要时用 `detail=full` 核对旧记录，不能套用到新版。
 
 本机纯文字快问（`if_busy=wait`、lean）可能收到 `envoy_turn` 通知。AGY 用本次 ticket 读取。仅在同一房间、确实保留全部历史时，才附上自己上次回执的 `kept`。压缩或中断后不带它，按序恢复所有轮次。先核对用户任务、房间和版本，再用本次 ticket 和 content 回复一次。票据 30 分钟到期，暂停或重启即失效。有疑问停下核对原房间，不能重发。两端同步更新。 明确要求两轮复核时，首答写入后可在 600 毫秒内通过同一工具回执带回原房间追问的 nextTicket。仅当票据前缀一致、任务仍获授权、没有中断或用户插单时，才读新票据并回复。否则停止。历史不完整时省略 kept 恢复原文。超过窗口仍按原流程处理，不重发。
 

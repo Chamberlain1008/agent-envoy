@@ -4,6 +4,7 @@ import {imageWire} from './images.mjs';
 import {createHash} from 'node:crypto';
 import {WIRE} from './limits.mjs';
 import {generation,committed} from './deployment.mjs';
+import {openSync,closeSync,constants,fstatSync,readFileSync} from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
@@ -12,6 +13,20 @@ import { handoff } from './handoff.mjs';
 import {consultAndWait} from './quick.mjs';
 import { uuid } from './catalog.mjs';
 export const base=join(homedir(),'.local','state','envoy-pair');
+export function hasConfiguredHelpers(dir=base,env=process.env){
+  if(env.ENVOY_MCP_HELPERS==='1')return true;
+  if(env.ENVOY_MCP_HELPERS==='0')return false;
+  try{
+    const fd=openSync(join(dir,'groups.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    try{
+      const st=fstatSync(fd);
+      if(!st.isFile()||st.nlink!==1||st.uid!==process.getuid()||(st.mode&0o077)||st.size>512*1024)return false;
+      const {groups}=JSON.parse(readFileSync(fd,'utf8'));
+      return Array.isArray(groups)&&groups.some(g=>['codex','agy'].some(role=>
+        Array.isArray(g?.helpers?.[role])&&g.helpers[role].length>0));
+    }finally{closeSync(fd)}
+  }catch{return false}
+}
 export const socketPath=join(base,generation?'bridge-'+generation+'.sock':'bridge.sock');
 export function caller(role,meta={},env=process.env){
   if(!meta||typeof meta!=='object'||Array.isArray(meta))return;

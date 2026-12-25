@@ -1,4 +1,9 @@
 export const roles=['codex','agy'];
+export function helperToast(message,groups,helpers){
+  const hasHelpers=h=>roles.some(role=>h[role].length>0);
+  return hasHelpers(helpers)&&!groups.some(g=>hasHelpers(g.helpers))
+    ?message+'（首次启用请重载一次两端 MCP）':message;
+}
 export const brand={codex:'Codex',agy:'Antigravity'};
 export const short=id=>id?.slice(-8);
 export const folded=s=>s.normalize('NFKC').toLowerCase();
@@ -128,7 +133,7 @@ export function promptFor(role,task,helper,pairCode,reverse=false){
     if(!locatorPattern.test(task.id)||!/^[0-9a-f]{8}$/.test(pairCode))throw Error('STALE_JOB');
     const bind='pair_code='+pairCode+' 和 job_id='+task.id;
     if(task.state==='manual_agy')return '请用本机 Envoy 的 envoy_read，只传 '+bind+
-      '。仅在 MANUAL_REQUEST 时按给定材料做只读评审，用 envoy_send 带 replyWith 的全部字段和 content 回复一次。其他状态停止。不要搜索其他房间、执行操作或转发。';
+      '。仅在 MANUAL_REQUEST 时按给定材料做只读评审，用 envoy_send 带 replyWith 的全部字段和 content 回复一次。发送成功后在对话中只回 ✓，不复述评审。其他状态停止。不要搜索其他房间、执行操作或转发。';
     if(task.state==='superseded')return '请用本机 Envoy 的 envoy_tasks，action=list，只查 '+bind+
       '。该任务已被新版替代，只汇报状态，不要认领、套用或重发。';
     if(task.state==='held')return '请用本机 Envoy 的 envoy_tasks，action=list，只查 '+bind+
@@ -140,7 +145,7 @@ export function promptFor(role,task,helper,pairCode,reverse=false){
   }
   const guard=pairCode?'用本机 Envoy 的 envoy_handoff，带上 pair_code='+pairCode+'，不匹配就停止。':'请用本机 Envoy。';
   if(pairCode)return composePrompt(role,role==='codex'?'background':reverse?'quick':'message',pairCode,reverse);
-  return guard+'把当前讨论的目标、限制、已验证进展和必要证据整理成摘要，交给对方做一次只读评审。请重点看遗漏。';
+  return guard+'请对方只读评审。已共享背景可省略 context，只传本轮问题和必要行号或局部差异。请对方先说结论、分歧和具体改法，不复述背景。';
 }
 
 export const modesFor=(role,enabled)=>role==='codex'?
@@ -157,7 +162,7 @@ export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=f
   if(!roles.includes(role)||!modesFor(role,enabled).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
     throw Error('SESSION_CHANGED');
   const peer=role==='codex'?'Gemini':'Codex';
-  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。简述目标、进展、约束和必要证据，优先给获准的产物片段或行号。';
+  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。已共享背景可省略 context，只传本轮问题和必要的局部差异、获准的产物片段或行号。请对方先说结论、分歧和具体改法，不复述背景。';
   const how={
     background:'带 background=true，发出即交还对话，收到回执再继续。',
     quick:'只调用一次，带 '+(role==='agy'?'notify_codex=true、':'')+'wait_reply_sec=40'+

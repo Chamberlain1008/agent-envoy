@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -36,8 +37,10 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  const connect=async(role,id,metadata)=>{
    const client=new Client({name:'envoy-synthetic-test',version:'1'});
    await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],
-     env:{HOME:home,CODEX_THREAD_ID:role==='codex'?id:''},stderr:'ignore'}));
+     env:{HOME:home,ENVOY_MCP_HELPERS:'1',CODEX_THREAD_ID:role==='codex'?id:''},stderr:'ignore'}));
    t.after(()=>client.close());
+   const names=(await client.listTools()).tools.map(x=>x.name);
+   for(const name of ['envoy_contacts','envoy_consult','envoy_note'])assert.ok(names.includes(name));
    return async(op,args={},root=id)=>{
      const result=await client.callTool({name:'envoy_'+op,arguments:args,...(metadata?{_meta:metadata}:role==='agy'&&root?{_meta:{'antigravity.google/root_conversation_id':root}}:{})});
      return JSON.parse(result.content[0].text);
@@ -45,22 +48,49 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  };
  const c=await connect('codex',codex),g=await connect('agy',agy);
  const args={topic:'synthetic',content:'PING 01234567'};
- assert.equal((await c('open',args)).status,'PAIR_PAUSED');
+ assert.equal((await c('handoff',args)).status,'PAIR_PAUSED');
  assert.equal((await post('start')).status,200);
  assert.equal((await g('doctor')).status,'READY');
  const fromMeta=await connect('codex',undefined,{threadId:codex});
  assert.equal((await fromMeta('doctor')).status,'READY');
  const conflict=await connect('codex',codex,{threadId:other});
- assert.equal((await conflict('open',args)).status,'NO_THREAD_ID');
+ assert.equal((await conflict('handoff',args)).status,'NO_THREAD_ID');
  assert.equal(notifications.length,0);
- assert.equal((await g('open',args,other)).status,'NOT_MAIN');
- assert.equal((await g('open',args,'')).status,'NO_THREAD_ID');
- const {roomUri:room_uri}=await c('open',args);
+ assert.equal((await g('handoff',args,other)).status,'NOT_MAIN');
+ assert.equal((await g('handoff',args,'')).status,'NO_THREAD_ID');
+ const {roomUri:room_uri}=await c('handoff',args);
  assert.ok(room_uri);assert.equal(notifications.length,1);assert.equal(notifications[0].id,agy);
  assert.equal((await g('read',{room_uri})).currentRound,1);
- const pending=c('wait',{room_uri,after_round:1,timeout_sec:6});
+ for(const option of [{usage:true},{room_uri},{context_usage:true}])
+   assert.deepEqual(await c('doctor',{selftest:true,...option}),{isError:true,status:'BAD_USAGE_REQUEST'});
+ for(const option of [{resume_round:1},{prior_context:'a'.repeat(22)},{prior_reply:'b'.repeat(22)},
+   {receipt_id:randomUUID()}])
+   assert.deepEqual(await c('read',{room_uri,timeout_sec:1,...option}),{isError:true,status:'BAD_CONTEXT_OPTIONS'});
+ assert.deepEqual(await g('read',{room_uri,timeout_sec:1,job_id:randomUUID()}),{isError:true,status:'BAD_CONTEXT_OPTIONS'});
+ for(const uri of [undefined,'envoy://local/inbox'])
+   assert.deepEqual(await g('read',{room_uri:uri,after_round:1}),{isError:true,status:'BAD_CONTEXT_OPTIONS'});
+ const pending=c('read',{room_uri,after_round:1,timeout_sec:6});
  assert.equal((await g('send',{room_uri,content:'PONG 01234567',mode:'done',next_turn:'done',expected_round:1})).status,'SENT');
  assert.equal((await pending).status,'DONE');
+ const probe=await c('doctor',{selftest:true});
+ assert.equal(probe.status,'PENDING');
+ for(const detail of [undefined,'full']){
+   const timeout=await c('read',{room_uri:probe.roomUri,after_round:1,timeout_sec:1,detail});
+   assert.equal(timeout.status,'WAITING_FOR_PEER');
+   assert.match(timeout.instruction,/envoy_read.*room_uri.*after_round/);
+   assert.doesNotMatch(timeout.instruction,/envoy_wait/);
+ }
+ const wait=t.mock.method(pair.engine,'wait',async()=>({
+   status:'CONCURRENT_CONFLICT_DETECTED',instruction:'Review conflicts before resuming envoy_wait.'
+ }));
+ const collision=await c('read',{room_uri:probe.roomUri,after_round:1,detail:'full'});
+ wait.mock.restore();
+ assert.equal(collision.status,'CONCURRENT_CONFLICT_DETECTED');
+ assert.match(collision.instruction,/single spokesperson.*envoy_read.*room_uri.*after_round/);
+ assert.doesNotMatch(collision.instruction,/envoy_wait/);
+ const ping=await g('read',{room_uri:probe.roomUri});
+ await g('send',{room_uri:probe.roomUri,content:ping.messages[0].body.replace('PING','PONG'),expected_round:1,mode:'done',next_turn:'done'});
+ assert.equal((await c('doctor',{selftest:true})).status,'VERIFIED');
  const context={goal:'review',progress:'draft',constraints:'read only',deliverable:'risk'};
  const task=await c('handoff',{topic:'check',content:'What changed?',context});
  assert.equal(task.status,'OPENED');
@@ -88,11 +118,11 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.equal((await g('read',room)).handoff.fields.evidence,large.evidence);
  assert.equal((await g('read',{...room,detail:'full'})).messages.length,3);
  await g('send',{...room,expected_round:3,content:'final answer',mode:'done',next_turn:'done'});
- const got=await c('wait',{...room,after_round:3,known_context:two.context_ref});
+ const got=await c('read',{...room,after_round:3,known_context:two.context_ref});
  assert.equal(got.room.messages[0].body,'final answer');
  assert.equal(got.room.handoff.omitted,'evidence');
  const {pair_code}=await g('doctor');
- const review={context,topic:'Synthetic QA',content:'Review supplied evidence',notify_codex:true,pair_code};
+ const review={context:{constraints:'review only'},topic:'Synthetic QA',content:'Review supplied evidence',notify_codex:true,pair_code};
  assert.equal((await g('handoff',review)).status,'REVIEW_DISABLED');
  pair.reverse.toggle(true);
  const enabled=await g('doctor');
@@ -107,14 +137,14 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.equal(received.status,'REVIEW');
  assert.equal(received.handoff.request,review.content);
  assert.equal((await c('review',{ticket,lease:received.lease,content:'Synthetic feedback'})).status,'REPLIED');
- const answer=await g('wait',{room_uri:request.roomUri,after_round:1,timeout_sec:2});
+ const answer=await g('read',{room_uri:request.roomUri,after_round:1,timeout_sec:2});
  assert.equal(answer.status,'DONE');assert.equal(answer.room.messages[0].body,'Synthetic feedback');
  assert.equal((await c('review',{ticket})).status,'INVALID_TICKET');
  // A single MCP call sends and waits while leaving the pair free for Codex.
  let signal;
  const posted=new Promise(r=>signal=r);
  pair.reverse.queue=async(id,key)=>{signal({id,key});return true};
- const combined=g('handoff',{...review,content:'Second evaluation',wait_reply_sec:5});
+ const combined=g('handoff',{...review,context:undefined,content:'Second evaluation',wait_reply_sec:5});
  const next=await Promise.race([posted,combined]);
  assert.equal(next.id,codex);
  const start=await c('review',{ticket:next.key});
@@ -127,10 +157,13 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.ok(!JSON.stringify(receipt).includes('Second evaluation'));
  // Drive both recovery paths over the real MCP schemas, not just Pair.handle.
  clearTimeout(pair.timer);pair.schedule=()=>{};pair.notify=async()=>false;
- const missed=await c('handoff',{topic:'offline',content:'review it',context,background:true,pair_code});
+ const missed=await c('handoff',{topic:'offline',content:'review it',context:{goal:'one risk'},background:true,pair_code});
  assert.equal(missed.wake,'scheduled');
  await pump(pair,pair.revision);
  const ref={pair_code,job_id:missed.job_id};
+ const manual={job_id:missed.job_id,state:'manual_agy',round:1};
+ assert.deepEqual((await g('doctor')).activeWork.pendingJobs,[manual]);
+ assert.deepEqual((await c('doctor')).activeWork.pendingJobs,[{...manual,room_uri:missed.roomUri}]);
  const dispatch=await g('read',ref);
  assert.equal(dispatch.status,'MANUAL_REQUEST');
  assert.equal(dispatch.room.handoff.request,'review it');
@@ -141,14 +174,25 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.equal(decision.status,'CLAIMED');
  assert.equal((await c('tasks',{...ref,action:'finish',lease:decision.lease})).status,'FINISHED');
  pair.helpers={codex:[other],agy:[]};pair.available=(_role,id)=>({id,busy:false});
+ pair.list=()=>({codex:[{id:codex},{id:other}],agy:[{id:agy},{id:other}]});
  pair.internal.queue=async()=>true;
+ assert.equal((await c('contacts',{pair_code}))[0].id,other);
  const internal=await c('consult',{target:other,content:'caller',pair_code});
  assert.equal(internal.status,'INTERNAL_SENT');
  const helper={id:other,role:'codex',op:'note',ticket:internal.ticket};
  await pair.handle(helper);
  await pair.handle({...helper,content:'helper advice'});
  const receipt_id=pair.internal.status().at(-1).receipt;
+ assert.deepEqual((await c('doctor')).activeWork.uncollectedReceipts,[{kind:'consult',receipt_id}]);
+ assert.equal((await g('doctor')).activeWork.uncollectedReceipts,undefined);
  assert.equal((await c('note',{receipt_id,pair_code})).untrustedReply,'helper advice');
+ assert.equal((await c('doctor')).activeWork.uncollectedReceipts,undefined);
+ pair.helpers.agy=[other];pair.notify=async()=>true;
+ assert.equal((await g('contacts',{pair_code}))[0].id,other);
+ const chat=await g('consult',{target:other,content:'advice?',pair_code});
+ assert.equal((await g('note',{ticket:chat.ticket},other)).untrustedQuestion,'advice?');
+ assert.equal((await g('note',{ticket:chat.ticket,content:'ok'},other)).status,'INTERNAL_ONLY');
+ assert.equal((await g('note',{ticket:chat.ticket,pair_code})).untrustedReply,'ok');
  pair.available=(role,id)=>({id,busy:role==='agy'});
  const quick={pair_code,wait_reply_sec:5,topic:'busy',context,content:'one notification'};
  const stopped=await c('handoff',quick);
@@ -177,7 +221,7 @@ test('MCP background returns immediately and a completed review wakes just the s
    env:{HOME:home,CODEX_THREAD_ID:codex},stderr:'ignore'}));
  t.after(()=>client.close());
  const invoke=async(name,args)=>JSON.parse((await client.callTool({name:'envoy_'+name,arguments:args})).content[0].text);
- const job=await invoke('handoff',{background:true,topic:'review',content:'help',context:{goal:'a',constraints:'b',progress:'c',deliverable:'d'}});
+ const job=await invoke('handoff',{background:true,topic:'review',content:'help'});
  assert.equal(job.wake,'scheduled');
  async function until(array){for(let i=0;i<100&&!array.length;i++)await new Promise(r=>setTimeout(r,20))}
  await until(events);assert.deepEqual(events,[agy]);
@@ -195,11 +239,21 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  await client.connect(new StdioClientTransport({command:process.execPath,
    args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],env:{HOME:home,CODEX_THREAD_ID:''}}));
  t.after(()=>client.close());
+ const {tools}=await client.listTools();
+ const {encodingForModel}=createRequire(new URL('./meter/package.json',import.meta.url))('js-tiktoken');
+ const tokens=encodingForModel('gpt-4o').encode(JSON.stringify(tools)).length;
+ assert.ok(tokens<=(role==='codex'?2050:1750),role+' menu: '+tokens+' tokens');
+ const read=tools.find(t=>t.name==='envoy_read');
+ assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
+ assert.equal(read.description.includes('job_id'),role==='agy');
+ const names=tools.map(t=>t.name);
+ const common=['guide','read_file','doctor','handoff','read','send'];
+ assert.deepEqual(names.sort(),[...common,...(role==='codex'?['review','tasks','get_attachment']:['turn'])].map(k=>'envoy_'+k).sort());
  assert.match(client.getInstructions(),/envoy_guide/);
  const result=await client.callTool({name:'envoy_guide',arguments:{}});
  const guide=JSON.parse(result.content[0].text);
  assert.equal(guide.edition,'desktop');
  assert.equal(guide.host,role);
- assert.equal(guide.next.some(s=>s.includes('envoy_selftest')),role==='codex');
+ assert.equal(guide.next.some(s=>s.includes('selftest=true')),role==='codex');
  assert.deepEqual(readdirSync(home),[]);
 });

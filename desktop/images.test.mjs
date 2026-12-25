@@ -113,26 +113,31 @@ test('MCP local image handoff, native image response, reply, identity and sessio
  assert.equal(context.mock.callCount(),0);
  assert.deepEqual(pairRead.attachments.map(x=>[x.slot,x.width,x.height]),[[1,1800,900],[2,1000,2000]]);
  assert.equal(pairRead.attachmentWarning,undefined);
- for(const x of pairRead.attachments)assert.equal((await g('get_attachment',{room_uri:batch.roomUri,attachment_id:x.id})).status,'IMAGE');
+ for(const x of pairRead.attachments)assert.equal((await g('read_file',{room_uri:batch.roomUri,attachment_id:x.id})).status,'IMAGE');
  assert.equal((await c('handoff',{...req,image:[image,'alias.png']})).status,'INVALID_IMAGE');
  assert.equal(notices.length,1);
  const sent=await c('handoff',req);
  assert.equal(sent.status,'OPENED',JSON.stringify(sent).slice(0,230));
  const room_uri=sent.roomUri;
- assert.match(notices[0],/envoy_get_attachment/);
+ assert.match(notices[0],/envoy_read_file without sha256/);
  const read=await g('read',{room_uri});
  assert.equal(read.detail,'compact');
  assert.deepEqual(read.attachments,sent.attachments);
  assert.ok(!JSON.stringify(read).includes(image)&&JSON.stringify(read).length<8000);
  const get={room_uri,attachment_id:read.attachments[0].id};
- const got=await g('get_attachment',get);
+ for(const option of [{line:1},{offset:0},{limit:1},{record:1},{prior:{attachment_id:get.attachment_id,sha256:'a'.repeat(64)}}]){
+   const bad=await g('read_file',{...get,...option});
+   assert.equal(bad.isError,true);
+   assert.equal(bad.status,'BAD_CONTEXT_OPTIONS');
+ }
+ const got=await g('read_file',get);
  assert.equal(got.blocks[1].type,'image');
  assert.equal(got.blocks[1].mimeType,'image/png');
  const bytes=Buffer.from(got.blocks[1].data,'base64');
  assert.ok(bytes.length>96*1024&&!bytes.includes('synthetic-private'));
  assert.equal(raster(bytes).width,240);
- assert.equal((await g('get_attachment',get,randomUUID())).status,'NOT_MAIN');
- assert.equal((await g('get_attachment',{...get,room_uri:'envoy://local/rm_'+'f'.repeat(24)})).status,'ATTACHMENT_UNAVAILABLE');
+ assert.equal((await g('read_file',get,randomUUID())).status,'NOT_MAIN');
+ assert.equal((await g('read_file',{...get,room_uri:'envoy://local/rm_'+'f'.repeat(24)})).status,'ATTACHMENT_UNAVAILABLE');
  writeFileSync(join(outbox,'wide.png'),sample(2400,1200));
  const reply=await g('send',{room_uri,image:'wide.png',full_res:true,expected_round:1,mode:'done',next_turn:'done',content:'checked'});
  assert.equal(reply.status,'SENT');
@@ -141,9 +146,9 @@ test('MCP local image handoff, native image response, reply, identity and sessio
  assert.equal(later.attachments[1].width,2400);
  assert.equal((await c('get_attachment',{room_uri,attachment_id:later.attachments[1].id})).status,'IMAGE');
  pair.pause();
- assert.equal((await g('get_attachment',get)).status,'PAIR_PAUSED');
+ assert.equal((await g('read_file',get)).status,'PAIR_PAUSED');
  pair.set({action:'start',revision:pair.revision,codex,agy});
- assert.equal((await g('get_attachment',get)).status,'ATTACHMENT_UNAVAILABLE');
+ assert.equal((await g('read_file',get)).status,'ATTACHMENT_UNAVAILABLE');
  assert.match((await g('read',{room_uri})).attachmentWarning,/expired/);
  pair.pause();
 });

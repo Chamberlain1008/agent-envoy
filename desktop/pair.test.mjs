@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, chmodSync, renameSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Pair } from './pair.mjs';
-import { caller } from './client.mjs';
+import { caller,hasConfiguredHelpers } from './client.mjs';
 
 function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),'envoy-pair-'));
@@ -35,7 +35,7 @@ test('doctor reports paired numeric context only and tolerates unavailable hosts
   const info=await c('doctor');
   assert.equal(lookup.mock.callCount(),2);
   assert.deepEqual(info.context,{self,peer});
-  assert.match(info.contextHint,/摘录/);
+  assert.match(info.contextHint,/已共享背景/);
   assert.doesNotMatch(JSON.stringify(info),/private/);
   assert.deepEqual((await g('doctor')).context,{self:peer,peer:self});
   assert.equal((await c('doctor',{id:other})).context,undefined);
@@ -142,4 +142,51 @@ test('one challenge per active session, mismatch never verifies, restart cannot 
     assert.equal(pair.events.filter(e=>e.kind==='verified').length,good?1:0);
     pause();await assert.rejects(c('selftest'),/PAIR_PAUSED/);start();
   }
+});
+
+test('doctor locates only active pair metadata, skipping preflights and recovering from disk',async t=>{
+  const {pair,c,g,start,pause,ping,other,dir}=fixture(t);start();
+  assert.equal((await c('doctor')).activeWork,undefined);
+  const {roomUri}=await c('open',ping);
+  const latest={roomUri,topic:ping.topic,currentRound:1,maxRounds:4,latestMode:'read_only',nextTurn:'peer'};
+  const spy=t.mock.method(pair,'activeWork');
+  assert.equal((await c('doctor',{includeContext:false})).activeWork,undefined);
+  assert.equal(spy.mock.callCount(),0);
+  assert.deepEqual((await g('doctor')).activeWork,{latestRoom:latest});
+  await c('open',{...ping,topic:'another'});
+  await g('read',{room_uri:roomUri});
+  assert.deepEqual((await c('doctor')).activeWork.latestRoom,latest);
+  await g('send',{room_uri:roomUri,expected_round:1,mode:'done',next_turn:'done',content:'private reply'});
+  Object.assign(latest,{currentRound:2,latestMode:'done',nextTurn:'done'});
+  assert.deepEqual((await c('doctor')).activeWork,{latestRoom:latest});
+  pause();start();
+  assert.deepEqual((await c('doctor')).activeWork,{latestRoom:latest});
+  const messages=join(dir,pair.pair.key,'rooms',roomUri.split('/').at(-1),'messages');
+  rmSync(join(messages,'000002.json'));
+  writeFileSync(join(messages,'000002.json'),'invalid private content',{mode:0o600});
+  assert.doesNotMatch(JSON.stringify(await c('doctor')),/private|PING/);
+  pause();start(other);
+  assert.equal((await g('doctor')).activeWork,undefined);
+});
+
+test('helper tools follow private registry or explicit overrides',t=>{
+  const {dir}=fixture(t),path=join(dir,'groups.json');
+  assert.equal(hasConfiguredHelpers(dir,{}),false);
+  assert.equal(hasConfiguredHelpers(dir,{ENVOY_MCP_HELPERS:'1'}),true);
+  const save=helpers=>writeFileSync(path,JSON.stringify({groups:[null,{helpers}]}),{mode:0o600});
+  save({agy:[],codex:'wrong'});
+  assert.equal(hasConfiguredHelpers(dir,{}),false);
+  for(const role of ['codex','agy']){
+    save({[role]:[randomUUID()]});
+    assert.equal(hasConfiguredHelpers(dir,{}),true);
+    assert.equal(hasConfiguredHelpers(dir,{ENVOY_MCP_HELPERS:'0'}),false);
+  }
+  chmodSync(path,0o644);
+  assert.equal(hasConfiguredHelpers(dir,{}),false);
+  chmodSync(path,0o600);
+  writeFileSync(path,readFileSync(path,'utf8')+' '.repeat(512*1024));
+  assert.equal(hasConfiguredHelpers(dir,{}),false);
+  save({agy:['helper']});
+  renameSync(path,path+'.bak');symlinkSync(path+'.bak',path);
+  assert.equal(hasConfiguredHelpers(dir,{}),false);
 });

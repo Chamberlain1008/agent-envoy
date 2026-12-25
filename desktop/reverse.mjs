@@ -92,7 +92,7 @@ export class ReverseReviews{
     t.timer.unref();
     p.record('review_queued','codex');
     result.wake='codex_queued';
-    result.instruction='Use envoy_wait on this room after_round=1 for up to 90 s or read this same room later. Never repeat or auto-forward.';
+    result.instruction='Use envoy_read on this room with after_round=1 and optional timeout_sec up to 90 or read this same room later. Never repeat or auto-forward.';
   }
   async handle(role,a){
     ensure(role==='codex','BAD_TARGET');
@@ -115,6 +115,7 @@ export class ReverseReviews{
       this.finish('review_invalid');
       throw Error('INVALID_REVIEW');
     }
+    p.latestUri=t.room;
     if(!reply){
       t.lease=randomUUID();t.claimedAt=Date.now();p.record('review_claimed','codex');
       return {status:'REVIEW',attachments:p.images.list(t.room),handoff:brief,lease:t.lease,expires:t.expires,
@@ -129,7 +130,8 @@ export class ReverseReviews{
         mode:'done',nextTurn:'done',content:a.content.trim()});
       ok=out.status==='SENT'&&out.round===2;
       ensure(ok,'INVALID_REVIEW');
-      return {status:'REPLIED',instruction:'Stop. No forwarding or further turns.'};
+      p.latestUri=t.room;
+      return {status:'REPLIED',instruction:'Reply only ✓ in chat. Do not repeat the review, forward or continue.'};
     }finally{this.finish(ok?'review_done':'review_invalid')}
   }
 }

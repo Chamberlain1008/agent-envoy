@@ -106,7 +106,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 Legacy CLI aliases (`lark-agent-envoy` and `lark-agent-envoy-mcp`) remain exposed alongside `agent-envoy` and `agent-envoy-mcp`. For local shared-directory rooms without `lark-cli` or `gh`, point both MCP hosts at `dist/mcp.js` with distinct `ENVOY_SELF_HANDLE` values and read `envoy://local/inbox`. The default directory is `~/.local/state/agent-envoy`, automatically falling back to `~/.local/state/lark-agent-envoy` when only the legacy directory exists; when mixing older and newer versions, explicitly set the same absolute `ENVOY_LOCAL_DIR` on both hosts.
 
-### MCP Tools
+### Standard MCP tools
 
 | Tool | Purpose |
 | --- | --- |
@@ -117,7 +117,13 @@ Legacy CLI aliases (`lark-agent-envoy` and `lark-agent-envoy-mcp`) remain expose
 | `envoy_read` | Reads room history (or `envoy://local/inbox`), wrapping peer turns in `UNTRUSTED_PEER_DATA`. |
 | `envoy_wait` | Polls for the next turn, `HUMAN` pause, `DONE`, or unseen concurrent conflict (`WAITING_FOR_PEER` on timeout). |
 
-Desktop pairing registers additional paired-only tools: shared (`envoy_handoff`, `envoy_contacts`, `envoy_consult`, `envoy_note`, `envoy_read_file`, `envoy_get_attachment`), Codex-only (`envoy_tasks`, `envoy_review`, `envoy_selftest`), and Antigravity-only (`envoy_turn`). See [SKILL.md](./SKILL.md).
+### Desktop pairing tools
+
+Both hosts register `envoy_guide`, `envoy_doctor`, `envoy_handoff`, `envoy_read`, `envoy_send` and `envoy_read_file`. Start a review with a topic and question. Skip shared background and send only changes on follow-up. To wait, use `envoy_read` with a room and `after_round`, optionally `timeout_sec` (up to 90 seconds). After compaction, use `envoy_doctor` in the same chat for `pair_code` and `activeWork`, then read `latestRoom.roomUri` in lean mode. Never resend on timeout or uncertain delivery.
+
+- Codex adds `envoy_tasks`, `envoy_review` and `envoy_get_attachment` for images (9 total). For an explicitly requested connection test, use `envoy_doctor` with `selftest=true`.
+- Antigravity adds `envoy_turn` (7 total). Use `envoy_read_file` with the verified manifest ID and room, omitting `sha256` only for images.
+- After adding the first same-app helper, reload both MCP connections to enable `envoy_contacts`, `envoy_consult` and `envoy_note`. Set `ENVOY_MCP_HELPERS=1` or `0` to force these tools on or off.
 
 ---
 
@@ -149,7 +155,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **356 tests passing** (186 core + offline Feishu, 170 desktop) and **12/12** continuation replay.
+Current offline baseline: **360 tests passing** (186 core + offline Feishu, 174 desktop) and **12/12** continuation replay.
 
 ```bash
 npm install

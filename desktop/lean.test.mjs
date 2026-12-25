@@ -198,6 +198,7 @@ test('short turn: explicit complete retention, cold replay, changed evidence and
   const a=await ask(),b=await ask();
   assert.ok(notices.every(x=>!x.includes('diagram')&&!x.includes('envoy://')&&!x.includes('first?')));
   assert.deepEqual((await a.turn()).fields,context);
+  assert.equal(pair.latestUri,a.uri);
   assert.deepEqual((await b.turn()).fields,context);
   const content='反对，需核对末片与历史。'.repeat(100);
   const {kept}=await a.turn({content}),other=await b.turn({content});
@@ -382,4 +383,26 @@ test('the verified prefix is stable across varying field order, complete cold hi
  assert.deepEqual(v.fields,context);
  assert.equal(w.request,'different?');
  assert.notEqual(v.request,w.request);
+});
+
+test('quick two-pass turns merge omitted, empty and partial briefs through delta and recovery',async t=>{
+  const {ask,c,pair}=ticketSetup(t);
+  const delta={progress:'next'};
+  for(const [context,changes] of [[undefined,delta],[{},delta],[{constraints:'no edits'},delta],[{},{}]]){
+    const first=await ask({context});
+    assert.deepEqual((await first.turn()).fields,context??{});
+    const {kept}=await first.turn({content:'first reply'});
+    const room_uri=first.uri;
+    const second=await ask({room_uri,expected_round:2,content:'verify',context:changes});
+    assert.deepEqual((await second.turn({kept})).fields,{...context,...changes});
+    const cold=await second.turn();
+    assert.deepEqual(cold.turns[0].changes,context??{});
+    assert.deepEqual(cold.turns[2].changes,changes);
+    await second.turn({content:'second reply'});
+    const view=await readVisible({op:'read',room_uri},c);
+    assert.deepEqual(view.handoff.fields,{...context,...changes});
+    assert.deepEqual(view.messages.map(m=>m.body),['second reply']);
+    const restored=await readVisible({op:'read',room_uri,pair_code:pair.revision.slice(-8),resume_round:4},c);
+    assert.equal(restored.turns.length,4);
+  }
 });

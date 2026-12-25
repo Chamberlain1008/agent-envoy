@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {choices,generatedName,ranked,duration,promptFor,searchTargets} from './ui.mjs';
+import {helperToast,choices,generatedName,ranked,duration,promptFor,searchTargets} from './ui.mjs';
 import {randomUUID as uid} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {catalog,available,classifyContext} from './catalog.mjs';
@@ -147,6 +147,15 @@ test('only active opt-in AGY prompts include reverse review, never helper or rec
 });
 
 test('prompt editor exposes only supported routes, uses explicit modes and scoped helper IDs',async()=>{
+  const none={codex:[],agy:[]};
+  for(const message of ['已保存组合','协作已开始','已添加助手']){
+    assert.equal(helperToast(message,[],none),message);
+    for(const role of ['codex','agy']){
+      const helpers={...none,[role]:[uid()]};
+      assert.equal(helperToast(message,[{helpers:none}],helpers),message+'（首次启用请重载一次两端 MCP）');
+      assert.equal(helperToast(message,[{helpers:none},{helpers}],helpers),message);
+    }
+  }
   const {modesFor,composePrompt}=await import('./ui.mjs');
   assert.deepEqual(modesFor('agy',false).map(x=>x[0]),['message']);
   assert.throws(()=>composePrompt('agy','quick','abcd1234',false),/SESSION_CHANGED/);

@@ -177,6 +177,7 @@ export class TextTurns{
         return {status:'CONTEXT_MISMATCH',isError:true,instruction:'Verify ticket. Read without kept to recover all turns.'};
       const {turns}=history,last=turns.at(-1);
       const changes=last.changes;
+      pair.latestUri=uri;
       item.read=true;
       item.readAt??=Date.now();
       // Make common fields byte-stable even when callers supply keys in
