@@ -16,6 +16,9 @@ export class ReverseReviews{
   constructor(pair,queue){
     this.pair=pair;this.queue=queue;this.seen=new Map();
   }
+  arm(){
+    this.gate=this.pair.pair?.reverse!==false&&typeof this.queue==='function'?randomUUID():null;
+  }
   toggle(enable){
     ensure(this.pair.active&&typeof enable==='boolean','BAD_ACTION');
     ensure(!enable||typeof this.queue==='function','REVIEW_UNAVAILABLE');

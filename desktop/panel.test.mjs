@@ -111,11 +111,12 @@ test('idle conditional heartbeat has no payload, silent changes cannot return st
 test('panel switches only its selected group, reports progress and never exposes request data',async t=>{
   const {d,post,get,make,c,g,posts}=await setup(t);
   for(const i of [0,1])await post(make(i));
-  const [{id,pairCode}]=d.status().groups,rev=d.revision;
-  const toggle={action:'reverse',id,enabled:true};
-  assert.equal((await post(toggle,{Origin:'https://foreign.invalid'})).status,403);
-  assert.equal((await post(toggle)).status,200);
-  assert.equal((await post({...toggle,revision:rev})).status,409);
+  const [{id,pairCode},{id:otherId}]=d.status().groups,rev=d.revision;
+  assert.deepEqual((await (await get()).json()).groups.map(x=>x.reverse.enabled),[true,true]);
+  const disableOther={action:'reverse',id:otherId,enabled:false};
+  assert.equal((await post(disableOther,{Origin:'https://foreign.invalid'})).status,403);
+  assert.equal((await post(disableOther)).status,200);
+  assert.equal((await post({...disableOther,revision:rev})).status,409);
   const state=await get(),tag=state.headers.get('etag');
   assert.deepEqual((await state.json()).groups.map(x=>x.reverse.enabled),[true,false]);
   const open=await g(0,{op:'handoff',notify_codex:true,pair_code:pairCode,topic:'private',content:'scoped subject',
@@ -126,10 +127,16 @@ test('panel switches only its selected group, reports progress and never exposes
   for(const item of [ticket,receipt.lease,open.roomUri,'scoped subject','private',d.pairs.get(id).reverse.gate])
     assert.ok(!display.includes(item));
   assert.ok(JSON.parse(display).groups[0].reverse.pending.claimedAt);
-  assert.equal((await post({...toggle,enabled:false})).status,200);
+  const toggle={action:'reverse',id,enabled:false};
+  assert.equal((await post(toggle)).status,200);
   assert.equal((await c(0,{op:'review',ticket,lease:receipt.lease,content:'late'})).status,'INVALID_TICKET');
   assert.equal((await post({action:'pause',id})).status,200);
   assert.equal((await post(toggle)).status,409);
+  assert.equal((await post({action:'pause',id:otherId})).status,200);
+  assert.equal((await post({action:'start',id:otherId})).status,200);
+  assert.equal(d.status().groups.find(x=>x.id===otherId).reverse.enabled,false);
+  assert.equal((await post({action:'reverse',id:otherId,enabled:true})).status,200);
+  assert.equal(d.status().groups.find(x=>x.id===otherId).reverse.enabled,true);
 });
 
 test('one-call internal helper uses a scoped short ID, receives only own answer and blocks ambiguous codes',async t=>{

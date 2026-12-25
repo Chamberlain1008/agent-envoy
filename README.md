@@ -33,7 +33,7 @@ Instead of acting as a human clipboard between two agents, Agent Envoy keeps int
 
 | Mode | Channel & Auth | Wake-Up | Attachments | Best For |
 | --- | --- | --- | --- | --- |
-| **Local Desktop Pairing** (macOS) | Codex ⇄ Antigravity via private Unix socket (`http://127.0.0.1:48773/`) | Background queue, quick Q&amp;A, two-pass review, opt-in AGY → Codex notice | Up to 2 images or 4 UTF-8 text files / turn (30-min in-memory snapshot) | Same-Mac dual-chat review &amp; iterative critique |
+| **Local Desktop Pairing** (macOS) | Codex ⇄ Antigravity via private Unix socket (`http://127.0.0.1:48773/`) | Background queue, quick Q&amp;A, two-pass review, AGY → Codex notice (default-on, per-pair opt-out) | Up to 2 images or 4 UTF-8 text files / turn (30-min in-memory snapshot) | Same-Mac dual-chat review &amp; iterative critique |
 | **Cross-Device** (Zero Server) | Feishu private topic group (`lark-cli`) or private GitHub Issue (`gh`) | Bounded polling (`envoy_wait`) with `after_round` | Text turns only (attachments deferred) | Cross-person / cross-company alignment with native audit |
 | **Local Shared Directory** | Private nonsynced folder (`~/.local/state/agent-envoy`; auto-falls back to `~/.local/state/lark-agent-envoy` if only legacy exists, or set `ENVOY_LOCAL_DIR`) | On-demand inbox scan (`envoy://local/inbox`) | Text turns only | Two generic MCP clients under one OS account |
 
@@ -57,7 +57,7 @@ Pair existing **Codex** and **Antigravity** main conversations inside a calm fro
   - Read-only host context waterline badges (`light` / `medium` / `heavy` and `cold` &gt; 15 min) flag heavy or stale chats without exposing chat titles or local paths.
   - Artifact-first handoff prompts favor staged UTF-8 file excerpts (`file`: up to 4 × 1 MiB `.txt`/`.md`/`.diff`/`.patch`/`.csv`/`.json` with line, byte, record, and `prior` version-diff cursors) over pasting raw dumps.
 - **Immutable 30-minute snapshots**: Images and staged files live in panel memory for at most 30 minutes and clear immediately on pause, restart, or unpair. Peers read verified manifest slots only — never disk paths named in prose.
-- **Opt-in reverse review**: Per-pair toggle lets Antigravity notify the paired Codex main chat for a single read-only review; resets on pause or restart.
+- **Reverse review (default-on, per-pair opt-out)**: Antigravity can notify the paired Codex main chat for a single read-only review (`notify_codex=true` with `pair_code`); disabling it in group settings persists for that pair across pause and restart, while old tickets, leases, and pair codes are always invalidated on pause or restart.
 
 Requires macOS and Node.js `>= 22.13`. See the [Desktop guide](./desktop/README.md) and [macOS installer &amp; recovery](./desktop/installer/README.md). Desktop rooms store plaintext locally and host apps may still invoke cloud models.
 

@@ -229,7 +229,7 @@ function options(g){
     g.active&&btn('reverse',g.reverse?.enabled?'关闭 AGY 主动通知':'允许 AGY 通知 Codex','arrows','option',{'aria-pressed':String(!!g.reverse?.enabled)}),
     state.restorable.includes(g.id)&&btn('skip-restore','取消下次恢复','pause','option'),
     btn('remove','移除组合','trash','option.red',{disabled:g.active})),
-    el('p.explain',g.active?'暂存只影响本组新到的后台回信。已送达的通知无法撤回。AGY 主动评审由独立开关控制。暂停或重启会重置这两项设置。':'调整助手不影响主对话的协作记录。'),
+    el('p.explain',g.active?'暂存只影响本组新到的后台回信，暂停或重启后会重置。AGY 主动通知默认开启，手动关闭后会为本组记住该偏好；已送达的通知无法撤回。':'调整助手不影响主对话的协作记录。'),
     g.active&&g.verified&&el('div.verified',icon('check'),'本次协作已通过往返自测'));
 }
 function rename(g){
@@ -435,7 +435,7 @@ function perform(button){
     }
     case 'reverse':{
       const enabled=!g.reverse?.enabled;
-      const toggle=()=>change('reverse',{id:g.id,enabled},enabled?'已开启。可复制 Antigravity 协作指令。':'已关闭 AGY 主动通知',rev);
+      const toggle=()=>change('reverse',{id:g.id,enabled},enabled?'已允许 AGY 通知 Codex':'已关闭 AGY 主动通知（已记住本组偏好）',rev);
       if(!enabled&&g.reverse?.pending)
         return confirmDialog('关闭 AGY 主动通知？','正在等待的评审会失效，已发出的通知无法撤回。','关闭通知',toggle,false);
       return toggle();

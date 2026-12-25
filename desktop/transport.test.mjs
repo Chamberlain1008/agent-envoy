@@ -124,7 +124,13 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.equal(got.room.handoff.omitted,'evidence');
  const {pair_code}=await g('doctor');
  const review={context:{constraints:'review only'},topic:'Synthetic QA',content:'Review supplied evidence',notify_codex:true,pair_code};
+ const initialDoc=await g('doctor');
+ assert.equal(initialDoc.can_notify_codex,true);
+ assert.equal(initialDoc.reviewGate,undefined);assert.equal(initialDoc.scope,undefined);
+ pair.reverse.toggle(false);
+ assert.equal((await g('doctor')).can_notify_codex,undefined);
  assert.equal((await g('handoff',review)).status,'REVIEW_DISABLED');
+ assert.equal(reviewTickets.length,0);
  pair.reverse.toggle(true);
  const enabled=await g('doctor');
  assert.equal(enabled.can_notify_codex,true);
@@ -307,7 +313,9 @@ test('startupAutoRestore respects ENVOY_NO_AUTO_RESTORE, skips empty list scan, 
  assert.deepEqual(desk1.restorable,[]);
  const groups=desk1.status().groups;
  assert.equal(groups.find(g=>g.id===g1).active,true);
+ assert.equal(groups.find(g=>g.id===g1).reverse.enabled,true);
  assert.equal(groups.find(g=>g.id===g2).active,false);
+ assert.equal(groups.find(g=>g.id===g2).reverse.enabled,false);
 
  client=new Client({name:'envoy-auto-restore-test',version:'1'});
  await client.connect(new StdioClientTransport({command:process.execPath,

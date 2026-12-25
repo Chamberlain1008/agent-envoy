@@ -139,11 +139,19 @@ export class Desk{
         this.revision=randomUUID();
         p.record(a.enabled?'returns_deferred':'returns_resumed','codex');
         p.schedule();break;
-      case 'reverse':
+      case 'reverse':{
         ensure(p.active,'PAIR_PAUSED');
         ensure(!p.busy,'BUSY');
+        ensure(typeof a.enabled==='boolean','BAD_ACTION');
+        ensure(!a.enabled||typeof p.reverse.queue==='function','REVIEW_UNAVAILABLE');
+        const entry={...g};
+        if(!a.enabled)entry.reverse=false;else delete entry.reverse;
+        const next=groups.map(row=>row===g?entry:row);
+        save(next);
+        p.pair=entry;
         p.reverse.toggle(a.enabled);
-        this.revision=randomUUID();this.changed();break;
+        break;
+      }
       case 'skip_restore':
         ensure(!p.active&&remember.delete(g.id),'NOTHING_TO_RESTORE');
         save(groups);break;

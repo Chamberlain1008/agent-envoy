@@ -157,6 +157,7 @@ export class Pair {
     this.latestUri=undefined;this.counts=new ReadCounts();
     this.tasks=tasks;this.engine=engine;this.nextRecovery=0;this.deferred=false;this.retryHead=null;
     this.revision=randomUUID();this.active=true;this.hosts.clear();
+    this.reverse.arm();
     this.record('start');this.schedule();
   }
   pause(){

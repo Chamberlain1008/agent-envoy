@@ -275,21 +275,24 @@ test('expiry diagnostic scoped to original helper and main, no repeated delivery
 
 function reverseTest(t){
   const f=fixture(t),id=f.create(0,profile(f));
-  f.create(1);
+  const otherId=f.create(1);
   const p=f.d.pairs.get(id);
   const toggle=enabled=>f.set('reverse',{id,enabled});
   const ask=(params={},i=0)=>handoff({topic:'review',content:secret,notify_codex:true,
     context:{goal:'read',progress:'ready',constraints:'only this',deliverable:'one answer'},
     pair_code:f.d.status().groups[i].pairCode,...params},a=>f.exec(f.g[i],a.op,a));
   const reply=(args={})=>f.exec(f.c[0],'review',{ticket:f.posts[0]?.[1],...args});
-  return Object.assign(f,{id,p,toggle,ask,reply});
+  return Object.assign(f,{id,otherId,p,toggle,ask,reply});
 }
-test('explicit, session-only reverse review reaches one Codex main and ends after one leased answer',async t=>{
+test('default-on reverse review reaches one Codex main, respects per-group opt-out and ends after one leased answer',async t=>{
   const f=reverseTest(t);
-  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
-  assert.equal(f.posts.length,0);
-  f.toggle(true);
+  assert.deepEqual(f.d.status().groups.map(g=>g.reverse.enabled),[true,true]);
+  assert.ok(f.p.reverse.gate);
+  assert.deepEqual(f.p.events.map(e=>e.kind),['start']);
+  f.set('reverse',{id:f.otherId,enabled:false});
   assert.equal((await f.ask({},1)).status,'REVIEW_DISABLED');
+  assert.equal(f.posts.length,0);
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
   for(const args of [{max_rounds:4},{background:true},{two_pass:true},{pair_code:undefined}])
     assert.equal((await f.ask(args)).status,'BAD_REVIEW_MODE');
   const regular=await f.ask({notify_codex:undefined});
@@ -324,7 +327,8 @@ test('explicit, session-only reverse review reaches one Codex main and ends afte
   assert.equal(f.posts.length,1);assert.equal(f.d.status().groups[0].reverse.pending,undefined);
 });
 test('gate rotation, pause, restart, late native messages and mismatched room bodies stop a reverse review',async t=>{
-  const f=reverseTest(t);f.toggle(true);
+  const f=reverseTest(t);
+  assert.ok(f.p.reverse.gate);
   const old=(await f.exec(f.g[0],'doctor'));
   const stale=await handoff({...open,context:{goal:'a',progress:'b',constraints:'c',deliverable:'d'},
     pair_code:old.pair_code,notify_codex:true},a=>{
@@ -337,16 +341,33 @@ test('gate rotation, pause, restart, late native messages and mismatched room bo
   f.toggle(false);f.toggle(true);
   await assert.rejects(f.reply({lease,content:'late'}),/INVALID_TICKET/);
   await f.ask({content:'new task'});
+  const beforeGate=f.p.reverse.gate,beforeCode=f.d.status().groups[0].pairCode,beforeTicket=f.posts[1][1];
+  const {lease:beforeLease}=await f.exec(f.c[0],'review',{ticket:beforeTicket});
   f.set('pause',{id:f.id});f.set('start',{id:f.id});
-  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
-  await assert.rejects(f.reply({ticket:f.posts[1][1]}),/INVALID_TICKET/);
-  f.toggle(true);await f.ask({content:'after restart'});
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
+  assert.notEqual(f.p.reverse.gate,beforeGate);
+  const afterCode=f.d.status().groups[0].pairCode;
+  assert.notEqual(afterCode,beforeCode);
+  assert.equal((await f.ask({pair_code:beforeCode})).status,'SESSION_CHANGED');
+  await assert.rejects(f.exec(f.g[0],'open',{topic:'review',content:secret,notify_codex:true,scope:f.p.revision,pair_code:afterCode,max_rounds:2,mode:'read_only',next_turn:'peer',reviewGate:beforeGate}),/BAD_REVIEW_MODE/);
+  const staleGateRes=await handoff({...open,context:{goal:'a',progress:'b',constraints:'c',deliverable:'d'},
+    pair_code:afterCode,notify_codex:true},a=>{
+    if(a.op==='doctor')return {status:'READY',role:'agy',scope:f.p.revision,pair_code:afterCode,reviewGate:beforeGate};
+    return f.exec(f.g[0],a.op,a).catch(e=>({status:e.message}));
+  });
+  assert.equal(staleGateRes.status,'REVIEW_DISABLED');
+  await assert.rejects(f.exec(f.c[0],'review',{ticket:beforeTicket}),/INVALID_TICKET/);
+  await assert.rejects(f.exec(f.c[0],'review',{ticket:beforeTicket,lease:beforeLease,content:'late'}),/INVALID_TICKET/);
+  await f.ask({content:'after restart'});
   const read=f.p.engine.read.bind(f.p.engine);
   f.p.engine.read=async(...args)=>{const r=await read(...args);r.messages[0].body+=' ';return r};
   await assert.rejects(f.reply({ticket:f.posts[2][1]}),/INVALID_REVIEW/);
   assert.equal(f.p.reverse.pending,null);
+  const preRestartGate=f.p.reverse.gate,preRestartCode=f.d.status().groups[0].pairCode;
   f.restart();f.set('restore_available');
-  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
+  assert.notEqual(f.d.pairs.get(f.id).reverse.gate,preRestartGate);
+  assert.notEqual(f.d.status().groups[0].pairCode,preRestartCode);
 });
 test('review TTL and ambiguous desktop submission release the slot without automatic replay',async t=>{
   const f=reverseTest(t);f.toggle(true);
@@ -572,12 +593,13 @@ test('helper text boundary enforced on both ends without consuming a ticket on r
   assert.equal((await f.exec(f.c[0],'note',{ticket})).untrustedReply,content);
 });
 
-test('autoRestore reactivates recent groups with fresh sessions, resets session switches, preserves durable state and recent across consecutive restarts',async t=>{
+test('autoRestore reactivates recent groups with fresh sessions, preserves reverse opt-out, resets deferReturns and keeps durable state across consecutive restarts',async t=>{
   const f=fixture(t),a=f.create(0,profile(f)),b=f.create(1),paused=f.create(3);
   f.set('pause',{id:paused});
-  f.set('reverse',{id:a,enabled:true});
+  f.set('reverse',{id:a,enabled:false});
   f.set('defer_returns',{id:a,enabled:true});
   const oldPairCode=f.d.status().groups.find(g=>g.id===a).pairCode;
+  const oldGateB=f.d.pairs.get(b).reverse.gate;
   const {roomUri}=await ping(f,0);
   const {ticket}=await f.exec(f.c[0],'consult',{target:f.c[2],content:'check'});
   f.d.pairs.get(b).schedule=()=>{};
@@ -607,10 +629,12 @@ test('autoRestore reactivates recent groups with fresh sessions, resets session 
   assert.ok(ga1.pairCode&&ga1.pairCode!==oldPairCode);
   assert.equal(ga1.events[0].kind,'start');
   assert.equal(gb1.active,true);
-  assert.equal(gb1.reverse.enabled,false);
+  assert.equal(gb1.reverse.enabled,true);
+  assert.notEqual(f.d.pairs.get(b).reverse.gate,oldGateB);
   assert.equal(gb1.deferReturns,false);
   assert.equal(gb1.queue[0].id,job.job_id);
   assert.equal(gp1.active,false);
+  assert.equal(gp1.reverse.enabled,false);
 
   const staleHandoff=await handoff({...open,pair_code:oldPairCode,context:{
     goal:'review',constraints:'readonly',progress:'draft',deliverable:'answer'
@@ -621,6 +645,7 @@ test('autoRestore reactivates recent groups with fresh sessions, resets session 
   await assert.rejects(f.exec(f.c[2],'note',{ticket}),/INVALID_TICKET/);
   assert.equal((await f.exec(f.g[0],'read',{room_uri:roomUri,pair_code:ga1.pairCode})).messages[0].body,secret);
 
+  const gateB1=f.d.pairs.get(b).reverse.gate;
   f.restart();
   assert.deepEqual(f.d.restorable,[a,b]);
   const r2=f.d.autoRestore();
@@ -628,6 +653,9 @@ test('autoRestore reactivates recent groups with fresh sessions, resets session 
   clearTimeout(f.d.pairs.get(b).timer);
   const groups2=f.d.status().groups;
   assert.deepEqual([a,b,paused].map(id=>groups2.find(g=>g.id===id).active),[true,true,false]);
+  assert.equal(groups2.find(g=>g.id===a).reverse.enabled,false);
+  assert.equal(groups2.find(g=>g.id===b).reverse.enabled,true);
+  assert.notEqual(f.d.pairs.get(b).reverse.gate,gateB1);
   assert.notEqual(groups2.find(g=>g.id===a).pairCode,ga1.pairCode);
   assert.equal(readFileSync(groupsFile,'utf8'),groupsBefore);
 });
@@ -708,4 +736,218 @@ test('autoRestore does not call list when restorable is empty',t=>{
   f.d.list=()=>{calls++;return f.list()};
   assert.deepEqual(f.d.autoRestore(),{restored:0,skipped:[]});
   assert.equal(calls,0);
+});
+
+test('standalone Pair and Desk without queueReview stay disabled and reject toggle(true) without mutating groups.json',t=>{
+  const root=mkdtempSync(join(tmpdir(),'envoy-noqueue-'));
+  const codex=randomUUID(),agy=randomUUID();
+  const list=()=>({codex:[{title:'C',id:codex}],agy:[{title:'G',id:agy}]});
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+
+  const desk=new Desk(root,list,async()=>true,async()=>true);
+  const id=desk.set({revision:desk.revision,action:'create',name:'无回调组合',codex,agy,start:true}).selected;
+  const pair=desk.pairs.get(id);
+  assert.equal(desk.status().groups[0].reverse.enabled,false);
+  assert.equal(pair.reverse.gate,null);
+  assert.deepEqual(pair.events.map(e=>e.kind),['start']);
+  const groupsFile=join(root,'groups.json');
+  const beforeBytes=readFileSync(groupsFile,'utf8'),beforeRev=desk.revision;
+  assert.throws(()=>desk.set({revision:desk.revision,action:'reverse',id,enabled:true}),/REVIEW_UNAVAILABLE/);
+  assert.equal(readFileSync(groupsFile,'utf8'),beforeBytes);
+  assert.equal(desk.revision,beforeRev);
+  assert.equal(pair.reverse.gate,null);
+
+  const soloDir=mkdtempSync(join(tmpdir(),'envoy-solo-'));
+  t.after(()=>rmSync(soloDir,{recursive:true,force:true}));
+  const solo=new Pair(soloDir,list,async()=>true);
+  solo.set({revision:solo.revision,action:'start',codex,agy});
+  assert.equal(solo.reverse.status().enabled,false);
+  assert.equal(solo.reverse.gate,null);
+  assert.throws(()=>solo.reverse.toggle(true),/REVIEW_UNAVAILABLE/);
+});
+
+test('per-group reverse opt-out persists across lifecycle ops, re-enabling clears it, and toggle rejects bad input or concurrent writes atomically',async t=>{
+  const f=reverseTest(t),{id,p}=f;
+  const groupsFile=join(f.root,'groups.json');
+  const savedGroup=()=>JSON.parse(readFileSync(groupsFile,'utf8')).groups.find(g=>g.id===id);
+  assert.equal(Object.hasOwn(savedGroup(),'reverse'),false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
+  assert.ok(p.reverse.gate);
+  assert.deepEqual(p.events.map(e=>e.kind),['start']);
+
+  for(const bad of ['false',null,undefined,0,1]){
+    const before=readFileSync(groupsFile,'utf8'),gate=p.reverse.gate;
+    assert.throws(()=>f.set('reverse',{id,enabled:bad}),/BAD_ACTION/);
+    assert.equal(readFileSync(groupsFile,'utf8'),before);
+    assert.equal(p.reverse.gate,gate);
+  }
+
+  const concurrent=new Desk(f.root,f.list,async()=>true,async()=>true,async()=>true,undefined,async()=>true);
+  concurrent.set({revision:concurrent.revision,action:'start',id});
+  const concurrentGate=concurrent.pairs.get(id).reverse.gate;
+  assert.ok(concurrentGate);
+  const writer=new Desk(f.root,f.list,async()=>true,async()=>true,async()=>true,undefined,async()=>true);
+  writer.set({revision:writer.revision,action:'rename',id:f.otherId,name:'再次并发变更'});
+  assert.throws(()=>concurrent.set({revision:concurrent.revision,action:'reverse',id,enabled:false}),/PROFILES_CHANGED/);
+  assert.equal(concurrent.pairs.get(id).reverse.gate,concurrentGate);
+  for(const pair of [...concurrent.pairs.values(),...writer.pairs.values()]){clearTimeout(pair.timer);clearTimeout(pair.reverse.pending?.timer);pair.internal.clear()}
+  f.restart();
+  f.set('restore_available');
+  const activeP=()=>f.d.pairs.get(id);
+
+  f.toggle(false);
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal(activeP().events[0].kind,'reverse_disabled');
+  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
+  assert.equal((await f.exec(f.g[0],'doctor')).reviewGate,undefined);
+
+  f.set('rename',{id,name:'改名后仍关闭'});
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+
+  f.set('helpers',{id,helpers:{codex:[],agy:[]}});
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+
+  f.set('pause',{id});f.set('start',{id});
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
+
+  f.set('pause',{id});
+  f.set('update',{id,name:'同主对话更新暂停',codex:f.c[0],agy:f.g[0],helpers:{codex:[],agy:[]},start:false});
+  assert.equal(savedGroup().reverse,false);
+  f.set('start',{id});
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
+
+  f.set('pause',{id});
+  f.set('update',{id,name:'同主对话更新直启',codex:f.c[0],agy:f.g[0],helpers:{codex:[],agy:[]},start:true});
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
+
+  f.restart();f.set('restore_available');
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
+
+  f.restart();assert.equal(f.d.autoRestore().restored,2);
+  assert.equal(savedGroup().reverse,false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,false);
+  assert.equal((await f.ask()).status,'REVIEW_DISABLED');
+
+  f.toggle(true);
+  assert.equal(Object.hasOwn(savedGroup(),'reverse'),false);
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
+  assert.equal(f.d.pairs.get(id).events[0].kind,'reverse_enabled');
+  assert.equal((await f.ask()).wake,'codex_queued');
+
+  const g1=f.d.pairs.get(id).reverse.gate;
+  f.set('pause',{id});f.set('start',{id});
+  const g2=f.d.pairs.get(id).reverse.gate;
+  assert.ok(g2&&g2!==g1);
+  assert.equal(Object.hasOwn(savedGroup(),'reverse'),false);
+  f.restart();f.set('restore_available');
+  const g3=f.d.pairs.get(id).reverse.gate;
+  assert.ok(g3&&g3!==g2);
+  f.restart();assert.equal(f.d.autoRestore().restored,2);
+  const g4=f.d.pairs.get(id).reverse.gate;
+  assert.ok(g4&&g4!==g3);
+});
+
+test('default-on pause and restart always rotate gate and pairCode and invalidate prior ticket, lease and stale reviewGate',async t=>{
+  const f=reverseTest(t),{id,p}=f;
+  const gate1=p.reverse.gate,code1=f.d.status().groups[0].pairCode;
+  assert.ok(gate1&&code1);
+  const req1=await f.ask({content:'first round'});
+  assert.equal(req1.wake,'codex_queued');
+  const ticket1=f.posts[0][1];
+  const {lease:lease1}=await f.exec(f.c[0],'review',{ticket:ticket1});
+
+  f.set('pause',{id});f.set('start',{id});
+  const gate2=f.d.pairs.get(id).reverse.gate,code2=f.d.status().groups[0].pairCode;
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
+  assert.ok(gate2&&gate2!==gate1);
+  assert.ok(code2&&code2!==code1);
+  await assert.rejects(f.exec(f.c[0],'review',{ticket:ticket1}),/INVALID_TICKET/);
+  await assert.rejects(f.exec(f.c[0],'review',{ticket:ticket1,lease:lease1,content:'late'}),/INVALID_TICKET/);
+  assert.equal((await f.ask({pair_code:code1,content:'stale code'})).status,'SESSION_CHANGED');
+  const staleRes=await handoff({...open,context:{goal:'a',progress:'b',constraints:'c',deliverable:'d'},
+    pair_code:code2,notify_codex:true},a=>{
+    if(a.op==='doctor')return {status:'READY',role:'agy',scope:f.d.pairs.get(id).revision,pair_code:code2,reviewGate:gate1};
+    return f.exec(f.g[0],a.op,a).catch(e=>({status:e.message}));
+  });
+  assert.equal(staleRes.status,'REVIEW_DISABLED');
+
+  const req2=await f.ask({content:'second round'});
+  assert.equal(req2.wake,'codex_queued');
+  const ticket2=f.posts[1][1];
+  const {lease:lease2}=await f.exec(f.c[0],'review',{ticket:ticket2});
+
+  f.restart();assert.equal(f.d.autoRestore().restored,2);
+  const gate3=f.d.pairs.get(id).reverse.gate,code3=f.d.status().groups[0].pairCode;
+  assert.equal(f.d.status().groups[0].reverse.enabled,true);
+  assert.ok(gate3&&gate3!==gate2);
+  assert.ok(code3&&code3!==code2);
+  await assert.rejects(f.exec(f.c[0],'review',{ticket:ticket2}),/INVALID_TICKET/);
+  await assert.rejects(f.exec(f.c[0],'review',{ticket:ticket2,lease:lease2,content:'late after restart'}),/INVALID_TICKET/);
+  assert.equal((await f.ask({pair_code:code2,content:'stale code 2'})).status,'SESSION_CHANGED');
+});
+
+test('swapping main chats resets reverse to default-on; create handles explicit reverse; malformed groups.json reverse fails closed',t=>{
+  const f=fixture(t);
+  const groupsFile=join(f.root,'groups.json');
+  const savedGroup=id=>JSON.parse(readFileSync(groupsFile,'utf8')).groups.find(g=>g.id===id);
+
+  const id=f.create(0);
+  f.set('reverse',{id,enabled:false});
+  assert.equal(savedGroup(id).reverse,false);
+  f.set('pause',{id});
+  f.set('update',{id,name:'换 AGY',codex:f.c[0],agy:f.g[4],start:true});
+  assert.equal(Object.hasOwn(savedGroup(id),'reverse'),false);
+  assert.equal(f.d.status().groups.find(g=>g.id===id).reverse.enabled,true);
+  assert.ok(f.d.pairs.get(id).reverse.gate);
+
+  f.set('reverse',{id,enabled:false});
+  assert.equal(savedGroup(id).reverse,false);
+  f.set('pause',{id});
+  f.set('update',{id,name:'换 Codex',codex:f.c[4],agy:f.g[4],start:false});
+  assert.equal(Object.hasOwn(savedGroup(id),'reverse'),false);
+  f.set('start',{id});
+  assert.equal(f.d.status().groups.find(g=>g.id===id).reverse.enabled,true);
+  assert.ok(f.d.pairs.get(id).reverse.gate);
+
+  const optOut=f.create(1,{reverse:false});
+  assert.equal(savedGroup(optOut).reverse,false);
+  assert.equal(f.d.status().groups.find(g=>g.id===optOut).reverse.enabled,false);
+  assert.equal(f.d.pairs.get(optOut).reverse.gate,null);
+
+  const explicitOn=f.create(2,{reverse:true});
+  assert.equal(Object.hasOwn(savedGroup(explicitOn),'reverse'),false);
+  assert.equal(f.d.status().groups.find(g=>g.id===explicitOn).reverse.enabled,true);
+  assert.ok(f.d.pairs.get(explicitOn).reverse.gate);
+
+  assert.throws(()=>f.create(3,{reverse:'false'}),/INVALID_PROFILE/);
+
+  const baseData=JSON.parse(readFileSync(groupsFile,'utf8'));
+  for(const bad of ['false','true',0,1,null,{}]){
+    const corrupted=structuredClone(baseData);
+    corrupted.groups[0].reverse=bad;
+    writeFileSync(groupsFile,JSON.stringify(corrupted),{mode:0o600});
+    assert.throws(()=>f.restart(),/INVALID_PROFILE/);
+  }
+
+  const legacyOmitted=structuredClone(baseData);
+  delete legacyOmitted.groups[0].reverse;
+  writeFileSync(groupsFile,JSON.stringify(legacyOmitted),{mode:0o600});
+  f.restart();assert.equal(f.d.autoRestore().restored,3);
+  assert.equal(f.d.status().groups.find(g=>g.id===id).reverse.enabled,true);
+
+  const explicitTrue=structuredClone(baseData);
+  explicitTrue.groups[0].reverse=true;
+  writeFileSync(groupsFile,JSON.stringify(explicitTrue),{mode:0o600});
+  f.restart();assert.equal(f.d.autoRestore().restored,3);
+  assert.equal(f.d.status().groups.find(g=>g.id===id).reverse.enabled,true);
 });
