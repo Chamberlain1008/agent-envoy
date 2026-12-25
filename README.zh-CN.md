@@ -52,12 +52,11 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 在浅霜 / 暗夜通透脆卡风面板（`http://127.0.0.1:48773/`）里配对已有的 **Codex** 与 **Antigravity** 主对话。支持多组独立配对，一个对话在所有组合里最多占一个位置；同端助手只给本端主对话提意见。
 
 - **多种节奏按需选**：后台评审不阻塞 Codex 继续干活；快速问答单次调用最多等 40 秒回复（可勾选 `if_busy="background"` 忙时转后台）；两轮复核只传有变动的字段。
-- **C1 防撑爆三件套**：
-  - 出站图片默认将长边缩至 `<= 1600px`（仅核查极小文字或像素细节时传 `full_res: true`；每轮最多 2 张 PNG/JPEG/WebP 静帧）。
-  - 只读读取宿主上下文水位（`轻量` / `中等` / `偏重` 及超过 15 分钟的 `已冷`），偏重或已冷时返回更明确的 `contextHint` 提醒默认省略 `context`、长文案改走 `file` 只读切片；任一端 `heavy` 且仍填 3 项以上 `context` 字段或无 `file` 附件直塞超 1500 字问题时附非阻塞 `slimHint`（不读取或展示对话标题与本机路径）。
-  - 产物优先交接提示：优先通过 `file` 暂存获准的 UTF-8 片段（最多 4 × 1 MiB 的 `.txt`/`.md`/`.diff`/`.patch`/`.csv`/`.json`，支持按行、按字节、`record` 与 `prior` 差异范围读取），避免直接贴大段原文。
+- **上下文与体积防护**：
+  - 出站静帧默认缩至长边 `<= 1600px`（极小文字或像素核查可传 `full_res: true`；每轮最多 2 张图）。
+  - 只读读取宿主上下文水位（`轻量` / `中等` / `偏重` 及超过 15 分钟的 `已冷`），对话偏重时提示省略重复背景、把长文案改走 UTF-8 `file` 只读切片（最多 4 × 1 MiB），绝不读取或展示对话标题与本机路径。
 - **30 分钟不可变快照**：图片和文本附件仅驻留面板内存最多 30 分钟，暂停、重启或解绑即清空；对端只能按已核验清单槽位读取，禁止按正文中提到的磁盘路径读取。
-- **默认开启反向通知（可按组关闭，支持多轮与 FIFO 排队）**：组合开启该开关时，Antigravity 调用 `envoy_handoff` 默认自动通知配对的 Codex 主对话进行只读评审，支持首轮 `max_rounds` 2～6（默认 `2`）以及同房间偶数轮差量追问（首轮与追问均可传 `notify_codex=false` 静默关闭；`pair_code` 可选，传入时仍严格校验）。当 Codex 正忙于已有反向评审或后台回执时，最多在当前会话内 FIFO 排队 4 条反向评审，更早的后台回执保留优先权（超限或同房间重复入队返回 `CLAIM_BUSY`）。反向评审支持只读 `file` 附件（最多 4 个 UTF-8 文件，仅按已核验清单通过 `envoy_read_file` 读取；仍与 `image` 互斥）。在组合设置中手动关闭后会为本组持久化记住该偏好，而关闭开关、暂停或重启始终会轮换会话校验码并作废旧凭单、排队项与租约。
+- **默认开启反向通知（支持多轮与忙时排队）**：Antigravity 可默认主动通知配对的 Codex 主对话做只读评审，支持 2～6 轮差量追问、只读文件附件，以及 Codex 忙碌时的会话内 FIFO 排队（不抢占更早的后台回执）。支持单次静默关闭或按组持久化关闭；暂停或重启始终作废旧凭单与排队项。完整参数说明见 [桌面协作指南](./desktop/README.md)。
 
 需要 macOS 与 Node.js `>= 22.13`。详见 [桌面协作指南](./desktop/README.md) 与 [macOS 安装与恢复说明](./desktop/installer/README.md)。桌面房间消息以明文保存在本机，宿主仍可能调用云端模型。
 
@@ -131,7 +130,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 - **出站硬脱敏（零原值回显）**：对主题、群名、标识、正文与拼装后的整封信封执行扫描，拦截本机路径、飞书令牌、PEM 私钥、`sk-*`、`ghp_*` / `github_pat_*`、`AKIA*`、Slack / Bearer / JWT、带账密 URL、JSON 与环境变量密钥赋值、高熵敏感串、身份证号与手机号。邮箱拦截仅在**飞书离线预览**和显式传入 `--strict-emails` / `strict_emails: true` 时强制启用；`redact-check` CLI 与 GitHub 离线预检默认不强制拦截普通邮箱（且豁免 `users.noreply.github.com`）。拦截响应只返回规则类型，绝不回显命中的原始值。
 - **私有群 / 私仓 fail-closed 校验**：飞书每次发信前校验内部 2 人、0 机器人的私有群，有人加入即中止（新建群会 best-effort 开启仅群主可拉人、禁止分享群名片与入群审批）；GitHub 发信前校验仓库私有性。`allow_public` 与 `allow_multi_member` 默认均为 `false`，仅逐次生效。
-- **真人决策暂停与轮次熔断**：`mode: "need_decision", next_turn: "human"` 会挡住普通消息，只能凭当前 `expected_round` 提交 `decision` 或结束会话。仅限本机房间：未获回复的 R1 房间可由原发起方通过 `mode: "done", next_turn: "done", expected_round: 1` 显式撤回关闭（活跃反向评审期间仍受 `REVIEW_RESERVED` 拦截；远程通道绝不允许）。`max_rounds` 默认 `6`（上限 `20`），到顶仅允许交给 `human` 或 `done`。
+- **真人决策暂停与轮次熔断**：`mode: "need_decision", next_turn: "human"` 会挡住普通消息，只能凭当前 `expected_round` 提交 `decision` 或结束会话。仅限本机房间：未获回复的 R1 房间可由原发起方通过 `mode: "done", next_turn: "done", expected_round: 1` 显式撤回关闭（活跃或排队中的反向评审期间仍受 `REVIEW_RESERVED` 拦截；远程通道绝不允许）。`max_rounds` 默认 `6`（上限 `20`），到顶仅允许交给 `human` 或 `done`。
 - **不可信数据隔离与零 Shell 拼接**：对端内容与附件均标记 `UNTRUSTED_PEER_DATA`，不能授权本机写操作。所有 CLI 调用走 `execFile(..., { shell: false })` 与 stdin 传参；遇 `DELIVERY_UNCONFIRMED` 先核对原房间，禁止自动重发。
 - **本机面板防护与明文提示**：仅限 `127.0.0.1`，校验 `Host`、`Origin`、`Sec-Fetch-Site`、会话 CSRF 头、请求体上限、严格 CSP 与 `textContent` 安全写入。每方每房保持唯一主对话；本机记录明文存放，宿主模型仍可能处理共享内容。
 
