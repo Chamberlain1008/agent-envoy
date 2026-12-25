@@ -571,3 +571,141 @@ test('helper text boundary enforced on both ends without consuming a ticket on r
   assert.equal((await f.exec(target,'note',{ticket,content})).status,'INTERNAL_ONLY');
   assert.equal((await f.exec(f.c[0],'note',{ticket})).untrustedReply,content);
 });
+
+test('autoRestore reactivates recent groups with fresh sessions, resets session switches, preserves durable state and recent across consecutive restarts',async t=>{
+  const f=fixture(t),a=f.create(0,profile(f)),b=f.create(1),paused=f.create(3);
+  f.set('pause',{id:paused});
+  f.set('reverse',{id:a,enabled:true});
+  f.set('defer_returns',{id:a,enabled:true});
+  const oldPairCode=f.d.status().groups.find(g=>g.id===a).pairCode;
+  const {roomUri}=await ping(f,0);
+  const {ticket}=await f.exec(f.c[0],'consult',{target:f.c[2],content:'check'});
+  f.d.pairs.get(b).schedule=()=>{};
+  const job=await handoff({topic:'bg',background:true,content:secret,context:{goal:'a',progress:'b',constraints:'c',deliverable:'d'}},
+    req=>f.exec(f.c[1],req.op,req));
+  const groupsFile=join(f.root,'groups.json');
+  const groupsBefore=readFileSync(groupsFile,'utf8');
+
+  f.restart();
+  assert.equal(f.d.active,false);
+  assert.deepEqual(f.d.restorable,[a,b]);
+  const revBefore=f.d.revision,changeBefore=f.d.change;
+  const r1=f.d.autoRestore();
+  assert.deepEqual(r1,{restored:2,skipped:[]});
+  assert.notEqual(f.d.revision,revBefore);
+  assert.ok(f.d.change>changeBefore);
+  assert.deepEqual(f.d.restorable,[]);
+  assert.equal(readFileSync(groupsFile,'utf8'),groupsBefore);
+  assert.ok(f.d.pairs.get(b).timer);
+  clearTimeout(f.d.pairs.get(b).timer);
+
+  const groups1=f.d.status().groups;
+  const ga1=groups1.find(g=>g.id===a),gb1=groups1.find(g=>g.id===b),gp1=groups1.find(g=>g.id===paused);
+  assert.equal(ga1.active,true);
+  assert.equal(ga1.reverse.enabled,false);
+  assert.equal(ga1.deferReturns,false);
+  assert.ok(ga1.pairCode&&ga1.pairCode!==oldPairCode);
+  assert.equal(ga1.events[0].kind,'start');
+  assert.equal(gb1.active,true);
+  assert.equal(gb1.reverse.enabled,false);
+  assert.equal(gb1.deferReturns,false);
+  assert.equal(gb1.queue[0].id,job.job_id);
+  assert.equal(gp1.active,false);
+
+  const staleHandoff=await handoff({...open,pair_code:oldPairCode,context:{
+    goal:'review',constraints:'readonly',progress:'draft',deliverable:'answer'
+  }},req=>f.exec(f.c[0],req.op,req));
+  assert.equal(staleHandoff.status,'SESSION_CHANGED');
+  await assert.rejects(f.exec(f.c[0],'read',{room_uri:roomUri,pair_code:oldPairCode}),/SESSION_CHANGED/);
+  await assert.rejects(f.exec(f.c[0],'note',{ticket}),/INVALID_TICKET/);
+  await assert.rejects(f.exec(f.c[2],'note',{ticket}),/INVALID_TICKET/);
+  assert.equal((await f.exec(f.g[0],'read',{room_uri:roomUri,pair_code:ga1.pairCode})).messages[0].body,secret);
+
+  f.restart();
+  assert.deepEqual(f.d.restorable,[a,b]);
+  const r2=f.d.autoRestore();
+  assert.deepEqual(r2,{restored:2,skipped:[]});
+  clearTimeout(f.d.pairs.get(b).timer);
+  const groups2=f.d.status().groups;
+  assert.deepEqual([a,b,paused].map(id=>groups2.find(g=>g.id===id).active),[true,true,false]);
+  assert.notEqual(groups2.find(g=>g.id===a).pairCode,ga1.pairCode);
+  assert.equal(readFileSync(groupsFile,'utf8'),groupsBefore);
+});
+
+test('autoRestore skips groups with missing main chats while activating available groups',t=>{
+  const f=fixture(t),a=f.create(0),b=f.create(1),c=f.create(2);
+  f.set('pause',{id:c});
+  f.restart();
+  f.c[1]=randomUUID();
+  const res=f.d.autoRestore();
+  assert.deepEqual(res,{restored:1,skipped:[{id:b,missing:['codex']}]});
+  assert.equal(f.d.pairs.get(a).active,true);
+  assert.equal(f.d.pairs.get(b).active,false);
+  assert.equal(f.d.pairs.get(c).active,false);
+  assert.deepEqual(f.d.restorable,[b]);
+  assert.deepEqual(f.d.status().restorable,[b]);
+});
+
+test('autoRestore fails closed on catalog throw or malformed catalog and preserves restorable for manual retry',t=>{
+  const f=fixture(t),a=f.create(0),b=f.create(1);
+  f.restart();
+  const rev=f.d.revision,change=f.d.change;
+  f.d.list=()=>{throw Error('CATALOG_BROKEN')};
+  assert.deepEqual(f.d.autoRestore(),{restored:0,skipped:[],error:'UNAVAILABLE'});
+  assert.equal(f.d.active,false);
+  assert.deepEqual(f.d.restorable,[a,b]);
+  assert.equal(f.d.revision,rev);
+  assert.equal(f.d.change,change);
+  for(const bad of [null,undefined,{},{codex:[],agy:null},{codex:'bad',agy:[]}]){
+    f.d.list=()=>bad;
+    assert.deepEqual(f.d.autoRestore(),{restored:0,skipped:[],error:'UNAVAILABLE'});
+    assert.equal(f.d.active,false);
+    assert.deepEqual(f.d.restorable,[a,b]);
+    assert.equal(f.d.revision,rev);
+    assert.equal(f.d.change,change);
+  }
+  f.d.list=f.list;
+  const manual=f.set('restore_available');
+  assert.equal(manual.restored,2);
+  assert.deepEqual(f.d.restorable,[]);
+});
+
+test('autoRestore isolates per-group prepare failures without blocking healthy groups or rotating revision when none succeed',t=>{
+  const f=fixture(t),a=f.create(0),broken=f.create(1),b=f.create(2);
+  f.restart();
+  f.d.pairs.get(broken).prepare=()=>{throw Error('SQLITE_CORRUPT')};
+  assert.deepEqual(f.d.autoRestore(),{restored:2,skipped:[{id:broken,missing:[],error:'PREPARE_FAILED'}]});
+  assert.equal(f.d.pairs.get(a).active,true);
+  assert.equal(f.d.pairs.get(broken).active,false);
+  assert.equal(f.d.pairs.get(b).active,true);
+  assert.deepEqual(f.d.restorable,[broken]);
+
+  f.restart();
+  const rev=f.d.revision,change=f.d.change;
+  for(const id of [a,broken,b])f.d.pairs.get(id).prepare=()=>{throw Error('SQLITE_CORRUPT')};
+  assert.deepEqual(f.d.autoRestore(),{restored:0,skipped:[
+    {id:a,missing:[],error:'PREPARE_FAILED'},
+    {id:broken,missing:[],error:'PREPARE_FAILED'},
+    {id:b,missing:[],error:'PREPARE_FAILED'}
+  ]});
+  assert.equal(f.d.active,false);
+  assert.equal(f.d.revision,rev);
+  assert.equal(f.d.change,change);
+  assert.deepEqual(f.d.restorable,[a,broken,b]);
+});
+
+test('autoRestore does not call list when restorable is empty',t=>{
+  const f=fixture(t);
+  let calls=0;
+  f.d.list=()=>{calls++;return f.list()};
+  assert.deepEqual(f.d.autoRestore(),{restored:0,skipped:[]});
+  assert.equal(calls,0);
+
+  const id=f.create(0);
+  f.set('pause',{id});
+  f.restart();
+  calls=0;
+  f.d.list=()=>{calls++;return f.list()};
+  assert.deepEqual(f.d.autoRestore(),{restored:0,skipped:[]});
+  assert.equal(calls,0);
+});

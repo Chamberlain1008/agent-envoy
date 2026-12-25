@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { Desk } from './desk.mjs';
 import { Pair } from './pair.mjs';
-import { servers } from './panel.mjs';
+import { servers, startupAutoRestore } from './panel.mjs';
 import { pump } from './tasks.mjs';
 
 test('isolated panel, origin validation, MCP identity, live waits and pause',async t=>{
@@ -256,4 +257,67 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  assert.equal(guide.host,role);
  assert.equal(guide.next.some(s=>s.includes('selftest=true')),role==='codex');
  assert.deepEqual(readdirSync(home),[]);
+});
+
+test('startupAutoRestore respects ENVOY_NO_AUTO_RESTORE, skips empty list scan, and auto-restores after rpc.listen',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'ep-'));
+ const dir=join(home,'.local/state/envoy-pair');
+ const codex1=randomUUID(),agy1=randomUUID(),codex2=randomUUID(),agy2=randomUUID();
+ let listCalls=0;
+ const list=()=>{listCalls++;return {codex:[{id:codex1,title:'C1'},{id:codex2,title:'C2'}],agy:[{id:agy1,title:'G1'},{id:agy2,title:'G2'}]}};
+ const noop=async()=>true;
+ const desks=[];
+ const makeDesk=()=>{
+  const d=new Desk(dir,list,noop,noop,noop,undefined,noop);
+  desks.push(d);
+  return d;
+ };
+ let web,rpc,client;
+ t.after(async()=>{
+  await client?.close().catch(()=>{});
+  rpc?.close();web?.close();
+  for(const d of desks){for(const p of d.pairs.values()){clearTimeout(p.timer);clearTimeout(p.reverse.pending?.timer);p.internal.clear()}}
+  rmSync(home,{recursive:true,force:true});
+ });
+
+ const desk0=makeDesk();
+ assert.deepEqual(startupAutoRestore(desk0,{}),{restored:0,skipped:[]});
+ assert.equal(listCalls,0);
+
+ const g1=desk0.set({revision:desk0.revision,action:'create',name:'组一',codex:codex1,agy:agy1,start:true}).selected;
+ const g2=desk0.set({revision:desk0.revision,action:'create',name:'组二',codex:codex2,agy:agy2,start:true}).selected;
+ desk0.set({revision:desk0.revision,action:'pause',id:g2});
+
+ const desk1=makeDesk();
+ listCalls=0;
+ assert.deepEqual(startupAutoRestore(desk1,{ENVOY_NO_AUTO_RESTORE:'1'}),{restored:0,skipped:[],disabled:true});
+ assert.equal(listCalls,0);
+ assert.equal(desk1.active,false);
+ assert.deepEqual(desk1.restorable,[g1]);
+
+ ({web,rpc}=servers(desk1,0));
+ web.listen(0,'127.0.0.1');await once(web,'listening');
+ let startupResult;
+ rpc.listen(join(dir,'bridge.sock'),()=>{startupResult=startupAutoRestore(desk1,{ENVOY_NO_AUTO_RESTORE:'0'})});
+ await once(rpc,'listening');
+
+ assert.deepEqual(startupResult,{restored:1,skipped:[]});
+ assert.equal(listCalls,1);
+ assert.equal(desk1.active,true);
+ assert.deepEqual(desk1.restorable,[]);
+ const groups=desk1.status().groups;
+ assert.equal(groups.find(g=>g.id===g1).active,true);
+ assert.equal(groups.find(g=>g.id===g2).active,false);
+
+ client=new Client({name:'envoy-auto-restore-test',version:'1'});
+ await client.connect(new StdioClientTransport({command:process.execPath,
+  args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),'codex'],
+  env:{HOME:home,CODEX_THREAD_ID:codex1},stderr:'ignore'}));
+ const doctor=JSON.parse((await client.callTool({name:'envoy_doctor',arguments:{}})).content[0].text);
+ assert.equal(doctor.status,'READY');
+ assert.equal(doctor.pair_code,groups.find(g=>g.id===g1).pairCode);
+
+ const callsBeforeEmpty=listCalls;
+ assert.deepEqual(startupAutoRestore(desk1,{}),{restored:0,skipped:[]});
+ assert.equal(listCalls,callsBeforeEmpty);
 });

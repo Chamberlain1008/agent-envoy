@@ -44,6 +44,27 @@ export class Desk{
         events:p.events,queue,queueError,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
     })};
   }
+  autoRestore(){
+    const items=this.restorable;
+    if(!items.length)return {restored:0,skipped:[]};
+    let list;
+    try{list=this.list()}catch{return {restored:0,skipped:[],error:'UNAVAILABLE'}}
+    if(!roles.every(role=>Array.isArray(list?.[role])))return {restored:0,skipped:[],error:'UNAVAILABLE'};
+    const prepared=[],skipped=[];
+    for(const id of items){
+      const pair=this.pairs.get(id);
+      if(!pair||pair.active)continue;
+      const missing=absent(pair.pair,list);
+      if(missing.length){skipped.push({id,missing});continue}
+      try{prepared.push([pair,pair.prepare()])}
+      catch{skipped.push({id,missing:[],error:'PREPARE_FAILED'})}
+    }
+    if(prepared.length){
+      this.revision=randomUUID();
+      for(const [pair,config] of prepared)pair.activate(config);
+    }
+    return {restored:prepared.length,skipped};
+  }
   set(a){
     ensure(a&&a.revision===this.revision,'STALE_PANEL');
     const {groups,recent}=this.registry;

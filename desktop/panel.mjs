@@ -237,18 +237,23 @@ export function servers(pair,port=48773,options={}){
   });
   return {web,rpc};
 }
+export function startupAutoRestore(desk,env=process.env){
+  if(env?.ENVOY_NO_AUTO_RESTORE==='1')return {restored:0,skipped:[],disabled:true};
+  return desk.autoRestore();
+}
 if(process.argv[1]&&fs.realpathSync(process.argv[1])===fileURLToPath(import.meta.url)){
   if(!committed())throw Error('INSTALL_INCOMPLETE');
   process.umask(0o077);
   fs.mkdirSync(base,{recursive:true,mode:0o700});
   const st=fs.lstatSync(base);
   if(!st.isDirectory()||st.uid!==process.getuid()||st.mode&0o077)throw Error('PRIVATE_DIRECTORY_REQUIRED');
-  const {web,rpc}=servers(new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview));
+  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview);
+  const {web,rpc}=servers(desk);
   web.listen(48773,'127.0.0.1',()=>{
     if(fs.existsSync(socketPath)){
       if(!fs.lstatSync(socketPath).isSocket())throw Error('UNEXPECTED_SOCKET_PATH');
       fs.unlinkSync(socketPath);
     }
-    rpc.listen(socketPath);
+    rpc.listen(socketPath,()=>startupAutoRestore(desk));
   });
 }
