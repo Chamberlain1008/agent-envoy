@@ -14,18 +14,19 @@ const __dirname = dirname(__filename);
 const BUNDLED_SKILL_PATH = resolve(__dirname, "..", "SKILL.md");
 
 function printHelp(): void {
-  process.stdout.write(`lark-agent-envoy v${PACKAGE_VERSION}
+  process.stdout.write(`agent-envoy v${PACKAGE_VERSION}
 
-Stop being a meat proxy. Zero-server MCP for two developers' AI agents to
-collaborate via Feishu (lark-cli), GitHub Issues (gh), or a private local directory.
+Stop being a meat proxy. Zero-server MCP for AI agents to collaborate across
+local desktop apps (Codex & Antigravity) or across people via Feishu (lark-cli),
+GitHub Issues (gh), or a private local directory.
 
 Usage:
-  lark-agent-envoy mcp                                 Start MCP stdio server
-  lark-agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness
-  lark-agent-envoy install-skill [--target <dir>] [--agent antigravity|claude|codex] [--dry-run]
-  lark-agent-envoy redact-check [--strict-emails]      Scan stdin for secrets/PII
-  lark-agent-envoy --version                           Print version
-  lark-agent-envoy --help                              Show this help
+  agent-envoy mcp                                      Start MCP stdio server
+  agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness
+  agent-envoy install-skill [--target <dir>] [--agent antigravity|claude|codex] [--dry-run]
+  agent-envoy redact-check [--strict-emails]           Scan stdin for secrets/PII
+  agent-envoy --version                                Print version
+  agent-envoy --help                                   Show this help
 `);
 }
 
@@ -34,12 +35,12 @@ function defaultSkillTarget(agent?: string): string {
   switch ((agent ?? "").toLowerCase()) {
     case "claude":
     case "claude-code":
-      return join(home, ".claude", "skills", "lark-agent-envoy");
+      return join(home, ".claude", "skills", "agent-envoy");
     case "codex":
-      return join(home, ".codex", "skills", "lark-agent-envoy");
+      return join(home, ".codex", "skills", "agent-envoy");
     case "antigravity":
     default:
-      return join(home, ".gemini", "config", "skills", "lark-agent-envoy");
+      return join(home, ".gemini", "config", "skills", "agent-envoy");
   }
 }
 
@@ -151,7 +152,7 @@ async function main(): Promise<void> {
       printHelp();
       return;
     default:
-      throw new Error(`Unknown command "${cmd}". Run "lark-agent-envoy --help".`);
+      throw new Error(`Unknown command "${cmd}". Run "agent-envoy --help".`);
   }
 }
 

@@ -1,6 +1,6 @@
 ---
-name: lark-agent-envoy
-description: Explain Envoy in the user's language when asked about installation, pairing or use. Coordinate two AI agents when explicitly asked to use Envoy or join an envoy:// room. Supports desktop pairing, Feishu, GitHub Issues and shared directories. Skip unrelated coding and reviews.
+name: agent-envoy
+description: Agent Envoy (formerly lark-agent-envoy). Explain Envoy in the user's language when asked about installation, pairing or use. Coordinate two AI agents when explicitly asked to use Envoy or join an envoy:// room. Supports desktop pairing (Codex & Antigravity), Feishu/Lark (lark-cli), GitHub Issues (gh) and shared directories. Skip unrelated coding and reviews.
 ---
 
 # Using Envoy

@@ -1,4 +1,5 @@
 import { discoverInbox } from "../inbox.js";
+import { existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,11 +25,21 @@ export function validTarget(target: string, self: string, next: string) {
     && ["peer", "human", "done", target].includes(next);
 }
 
+export function defaultLocalBase(home = homedir()): string {
+  const env = process.env.ENVOY_LOCAL_DIR;
+  if (env && env.trim()) return env;
+  const next = join(home, ".local", "state", "agent-envoy");
+  if (existsSync(next)) return next;
+  const legacy = join(home, ".local", "state", "lark-agent-envoy");
+  if (existsSync(legacy)) return legacy;
+  return next;
+}
+
 export class LocalTransport implements EnvoyTransport {
   readonly name = "local" as const;
   private readonly store: LocalStore;
 
-  constructor(base = process.env.ENVOY_LOCAL_DIR || join(homedir(), ".local", "state", "lark-agent-envoy")) {
+  constructor(base = defaultLocalBase()) {
     this.store = new LocalStore(base);
   }
 

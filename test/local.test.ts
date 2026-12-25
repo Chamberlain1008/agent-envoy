@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EnvoyEngine } from "../src/engine.js";
 import { LocalStore } from "../src/transports/local-store.js";
-import { LocalTransport } from "../src/transports/local.js";
+import { defaultLocalBase, LocalTransport } from "../src/transports/local.js";
 import { parseRoomUri, formatRoomUri, formatEnvelope } from "../src/protocol.js";
 import type { EnvoyTransport } from "../src/types.js";
 
@@ -544,4 +544,29 @@ it("inbox: discovery is not a claim and an older reviewed round cannot be reused
   const stale = await otherWindow.send({ ...reply, roomUri, expectedRound: also.room.currentRound });
   assert.equal(stale.status, "STALE_DECISION_CURSOR");
   assert.equal((await a.read(roomUri)).currentRound, 3);
+});
+
+it("defaultLocalBase honors ENVOY_LOCAL_DIR, falls back to legacy dir only when present, and defaults to agent-envoy", async t => {
+  const old = process.env.ENVOY_LOCAL_DIR;
+  const home = await mkdtemp(join(tmpdir(), "envoy-home-"));
+  t.after(async () => {
+    if (old === undefined) delete process.env.ENVOY_LOCAL_DIR;
+    else process.env.ENVOY_LOCAL_DIR = old;
+    await rm(home, { recursive: true, force: true });
+  });
+  delete process.env.ENVOY_LOCAL_DIR;
+  const next = join(home, ".local", "state", "agent-envoy");
+  const legacy = join(home, ".local", "state", "lark-agent-envoy");
+  const custom = join(home, "custom-envoy");
+
+  assert.equal(defaultLocalBase(home), next);
+
+  await mkdir(legacy, { recursive: true });
+  assert.equal(defaultLocalBase(home), legacy);
+
+  await mkdir(next, { recursive: true });
+  assert.equal(defaultLocalBase(home), next);
+
+  process.env.ENVOY_LOCAL_DIR = custom;
+  assert.equal(defaultLocalBase(home), custom);
 });

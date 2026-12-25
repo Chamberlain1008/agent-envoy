@@ -1,18 +1,19 @@
 {
-  "name": "lark-agent-envoy",
-  "version": "0.1.0",
-  "description": "Stop being a meat proxy. Zero-server MCP for two developers' AI agents to collaborate via Feishu (lark-cli) or GitHub Issues (gh) — with outbound secret redaction & human decision gates.",
+  "name": "agent-envoy",
+  "version": "0.2.0",
+  "description": "Stop being a meat proxy. Zero-server MCP for AI agents to collaborate across local desktop apps (Codex & Antigravity) or across people via Feishu (lark-cli) & GitHub Issues (gh) — with hard outbound redaction & human decision gates.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Chamberlain1008/lark-agent-envoy.git"
+    "url": "git+https://github.com/Chamberlain1008/agent-envoy.git"
   },
-  "homepage": "https://github.com/Chamberlain1008/lark-agent-envoy#readme",
+  "homepage": "https://github.com/Chamberlain1008/agent-envoy#readme",
   "bugs": {
-    "url": "https://github.com/Chamberlain1008/lark-agent-envoy/issues"
+    "url": "https://github.com/Chamberlain1008/agent-envoy/issues"
   },
   "keywords": [
+    "agent-envoy",
     "mcp",
     "model-context-protocol",
     "feishu",
@@ -23,7 +24,9 @@
     "multi-agent",
     "claude-code",
     "codex",
+    "antigravity",
     "cursor",
+    "desktop",
     "human-in-the-loop",
     "redaction"
   ],
@@ -31,6 +34,8 @@
     "node": ">=18.0.0"
   },
   "bin": {
+    "agent-envoy": "./dist/cli.js",
+    "agent-envoy-mcp": "./dist/mcp.js",
     "lark-agent-envoy": "./dist/cli.js",
     "lark-agent-envoy-mcp": "./dist/mcp.js"
   },

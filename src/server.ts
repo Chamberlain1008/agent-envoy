@@ -5,7 +5,7 @@ import { EnvoyEngine } from "./engine.js";
 
 import { guideHint, registerGuide } from "./guide.js";
 
-export const PACKAGE_VERSION = "0.1.0";
+export const PACKAGE_VERSION = "0.2.0";
 
 function jsonContent(payload: unknown, isError = false) {
   return {
@@ -21,7 +21,7 @@ function jsonContent(payload: unknown, isError = false) {
 
 export function createEnvoyServer(engine: EnvoyEngine = new EnvoyEngine()): McpServer {
   const server = new McpServer({
-    name: "lark-agent-envoy",
+    name: "agent-envoy",
     version: PACKAGE_VERSION,
   }, { instructions: guideHint });
   registerGuide(server, "standard");
