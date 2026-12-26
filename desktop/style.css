@@ -327,7 +327,17 @@ nav { flex: 1; overflow-y: auto; min-height: 0; }
 .topbar-right {
   display: flex;
   align-items: center;
+  gap: 10px;
   justify-self: end;
+}
+.app-ver {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hint);
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  white-space: nowrap;
 }
 .topmark { font-size: 16.5px; gap: 7px; }
 .topmark img { width: 22px; height: 22px; }

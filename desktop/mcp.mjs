@@ -1,4 +1,5 @@
 import {guideHint,registerGuide} from '../dist/guide.js';
+import {PACKAGE_VERSION} from '../dist/server.js';
 import {MAIN,HELPER} from './limits.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -7,7 +8,7 @@ import {terminal} from './deployment.mjs';
 import { caller,call,hasConfiguredHelpers } from './client.mjs';
 const role=process.argv[2];
 if(!['codex','agy'].includes(role))throw Error('Unknown host');
-const app=new McpServer({name:'agent-envoy-local',version:'0.12.0'},{instructions:guideHint});
+const app=new McpServer({name:'agent-envoy-local',version:PACKAGE_VERSION},{instructions:guideHint});
 registerGuide(app,role);
 const text=z.string().min(1), round=z.number().int().positive();
 const staged=n=>z.union([text.max(170),z.array(text.max(170)).min(1).max(n)]).optional();

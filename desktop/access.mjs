@@ -37,9 +37,8 @@ export function peerAccessPayload(source, deniedPort = deniedPanelPort()) {
   };
 }
 
-export function agyWakeBoundary(source, deniedPort = deniedPanelPort()) {
+function peerReadOnlyClauses(source, deniedPort = deniedPanelPort()) {
   const { localPreview, localRepo } = normalizePeerAccess(source);
-  if (!localPreview && !localRepo) return 'No other tools, edits or delegation.';
   const parts = [];
   if (localPreview) {
     const denied = deniedPortsList(deniedPort).join(', ');
@@ -57,14 +56,27 @@ export function agyWakeBoundary(source, deniedPort = deniedPanelPort()) {
   } else if (!localPreview && localRepo) {
     parts.push('Never use browser or network URL access.');
   }
-  parts.push(`No file edits, writes, state-mutating commands, package installs, external network calls, ${localPreview ? 'non-browser delegation' : 'delegation'} or forwarding.`);
-  return parts.join(' ');
+  return parts;
+}
+
+const parallelSubagentClause =
+  'only if the handoff explicitly requests parallel/subagent/swarm work, you may spawn up to 4 fresh-context read-only subagents (or fresh un-forked read-only workers in an already active /swarm, never starting a new /swarm or forking chat history)';
+
+export function agyWakeBoundary(source, deniedPort = deniedPanelPort()) {
+  const { localPreview, localRepo } = normalizePeerAccess(source);
+  if (!localPreview && !localRepo) {
+    return (
+      `Default single-agent reply; ${parallelSubagentClause} with zero disk/network/command/MCP writes, waiting to synthesize all results into one final envoy_send. No other tools, edits, commands or forwarding.`
+    );
+  }
+  return [
+    ...peerReadOnlyClauses(source, deniedPort),
+    `Only if the handoff explicitly requests parallel/subagent/swarm work, you may spawn up to 4 fresh-context read-only subagents (or fresh un-forked read-only workers in an already active /swarm, never starting a new /swarm or forking chat history) strictly within these same read-only bounds, waiting to synthesize all results into one final envoy_send.`,
+    'No file edits, writes, state-mutating commands, package installs, external network calls, unrelated delegation, or forwarding.',
+  ].join(' ');
 }
 
 export function agyManualInstruction(source, deniedPort = deniedPanelPort()) {
-  if (!hasPeerAccess(source)) {
-    return 'Only review the supplied material. If still appropriate, use envoy_send once with replyWith fields and content. Never act or forward. After SENT reply only ✓ in chat, without repeating the review.';
-  }
   return (
     'Review the supplied material. If still appropriate, use envoy_send once with replyWith fields and content. ' +
     agyWakeBoundary(source, deniedPort) +
@@ -104,8 +116,18 @@ export function codexReviewInstruction(source, deniedPort = deniedPanelPort()) {
   }
   return (
     'Give one read-only opinion from the supplied data. You may inspect verified IDs in attachments via envoy_read_file (files) or envoy_get_attachment (images). ' +
-    agyWakeBoundary(source, deniedPort) +
+    [
+      ...peerReadOnlyClauses(source, deniedPort),
+      'No file edits, writes, state-mutating commands, package installs, external network calls, non-browser delegation, or forwarding.',
+    ].join(' ') +
     ' Reply only via envoy_review with ticket, lease and content.'
+  );
+}
+
+export function detectParallelHint(text) {
+  return (
+    typeof text === 'string' &&
+    /(?:\bswarm\b|\bsubagents?\b|并行(?:拆|策划|评审|审稿|探索|子代理|分身|方案)|子代理|多代理|开分身|圆桌评审)/i.test(text)
   );
 }
 

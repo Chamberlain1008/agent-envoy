@@ -1,5 +1,5 @@
 import {available,observeSummary,idleHints} from './catalog.mjs';
-import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,agyManualInstruction,detectLoopbackPreviewUrl} from './access.mjs';
+import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,agyManualInstruction,detectLoopbackPreviewUrl,detectParallelHint} from './access.mjs';
 import {estimate} from './context-cost.mjs';
 import {TextTurns,joinMs} from './turn.mjs';
 import {RoomStats,countBodies} from './room-stats.mjs';
@@ -341,7 +341,7 @@ export class Pair {
     check(room.test(uri)&&Number.isSafeInteger(round),'INVALID_ROOM');
     this.notified.add(key);
     if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
-    if(!this.hasPeerAccess()&&a.short_turn===true&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
+    if(!this.hasPeerAccess()&&!detectParallelHint(parseHandoffV2(a.content)?.request??a.content)&&a.short_turn===true&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
        !this.attachments(uri).length&&a.mode==='read_only'&&a.next_turn==='peer'){
       const ticket=this.turns.issue(this.revision,uri,round,followUp,a);
       if(ticket)return this.turns.deliver(ticket,msg=>this.notify(target.id,msg));
@@ -655,7 +655,7 @@ export class Pair {
         }
         if(!peerInfo||peerInfo.id!==this.pair.agy){
           result.wake='manual';result.wake_reason??='wake_missing';
-        }else if(!this.hasPeerAccess()&&peerInfo.busy&&quick&&a.quick_mode==='wait'&&a.short_turn===true&&
+        }else if(!this.hasPeerAccess()&&!detectParallelHint(parseHandoffV2(a.content)?.request??a.content)&&peerInfo.busy&&quick&&a.quick_mode==='wait'&&a.short_turn===true&&
           a.expected_round===2&&result.round===3&&mode==='read_only'&&nextTurn==='peer'&&
           !this.pendingWake&&!this.pumping&&!this.attachments(uri).length&&
           this.turns.join(this,rev,uri,a)){

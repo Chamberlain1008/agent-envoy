@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {PACKAGE_VERSION} from '../dist/server.js';
 import {normalizePeerAccess} from './access.mjs';
 import {Pair} from './pair.mjs';
 import {Registry,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
@@ -37,7 +38,7 @@ export class Desk{
       verified:active.length>0&&verified===active.length,hosts:[...new Set(active.flatMap(p=>[...p.hosts]))]};
   }
   status(){
-    return {version:2,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
+    return {version:2,appVersion:PACKAGE_VERSION,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
       const p=this.pairs.get(g.id);
       let queue=[],queueError=false;
       try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}

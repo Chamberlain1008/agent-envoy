@@ -103,10 +103,23 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWatch()
 window.addEventListener('pageshow',e=>{if(e.persisted)run(refresh)});
 window.addEventListener('pagehide',stopWatch);
 
+function renderVersion(ver){
+  if(typeof ver!=='string'||!ver)return;
+  let node=$('#app-version');
+  if(!node){
+    const host=$('.topbar-right');
+    if(!host)return;
+    node=el('span.app-ver',{id:'app-version','aria-label':'版本号'});
+    host.prepend(node);
+  }
+  node.textContent='v'+ver.replace(/^v/i,'');
+  node.hidden=false;
+}
 function use(data){
   if(data.version!==2)throw Error('RELOAD_REQUIRED');
+  renderVersion(data.appVersion);
   if(modal.open&&modal.dataset.keep!=='1'&&state.revision!==data.revision){modal.close();toast('组合状态已变更，请重新核对')}
-  state={version:data.version,revision:data.revision,restorable:data.restorable,groups:data.groups};
+  state={version:data.version,appVersion:data.appVersion,revision:data.revision,restorable:data.restorable,groups:data.groups};
   if(!current())selected=state.groups[0]?.id;
   if(!state.groups.length&&!draft)compose();
   else render();
