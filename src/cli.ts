@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { EnvoyEngine } from "./engine.js";
@@ -22,7 +22,8 @@ GitHub Issues (gh), or a private local directory.
 
 Usage:
   agent-envoy mcp                                      Start MCP stdio server
-  agent-envoy desktop <subcommand> [options]           macOS Desktop pairing CLI (doctor|install|uninstall|recover|status|chats|pair|access|start|pause)
+  agent-envoy desktop <subcommand> [options]           macOS Desktop pairing CLI (doctor|install|link-bin|uninstall|recover|status|chats|pair|access|start|pause)
+  envoy-pair [--name <name>] [--preview] [--repo]      One-command macOS Desktop bind for the current window + latest peer
   agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness
   agent-envoy install-skill [--target <dir>] [--agent antigravity|claude|codex] [--dry-run]
   agent-envoy redact-check [--strict-emails]           Scan stdin for secrets/PII
@@ -115,8 +116,43 @@ async function cmdRedactCheck(args: string[]): Promise<void> {
   if (!res.ok) process.exit(2);
 }
 
+function printPairAliasHelp(): void {
+  process.stdout.write(`envoy-pair v${PACKAGE_VERSION}
+
+One-command macOS Desktop bind (run on ONE side only).
+Auto-detects the current Codex or Antigravity window and binds it to the latest unpaired peer.
+
+Usage:
+  envoy-pair [--name <name>] [--preview] [--repo] [--no-reverse] [--no-start] [--codex <id|self|latest>] [--agy <id|self|latest>] [--json]
+  envoy-pair --version
+  envoy-pair --help
+`);
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  const invokedAs = basename(process.argv[1] ?? "").replace(/\.m?js$/i, "");
+  const isPairAlias = invokedAs === "envoy-pair" || process.env.ENVOY_CLI_ALIAS === "envoy-pair";
+
+  if (isPairAlias) {
+    const first = args[0];
+    if (first === "-v" || first === "--version") {
+      process.stdout.write(`${PACKAGE_VERSION}\n`);
+      return;
+    }
+    if (first === "-h" || first === "--help" || first === "help") {
+      printPairAliasHelp();
+      return;
+    }
+    const desktopCliUrl = new URL("../desktop/cli.mjs", import.meta.url).href;
+    const mod = (await import(desktopCliUrl)) as {
+      runDesktopCli: (desktopArgs: string[]) => Promise<void>;
+    };
+    const pairArgs = args.includes("--auto") ? args : ["--auto", ...args];
+    await mod.runDesktopCli(["pair", ...pairArgs]);
+    return;
+  }
+
   const cmd = args[0];
 
   if (!cmd) {

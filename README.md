@@ -23,7 +23,7 @@
 >
 > `Install and pair Agent Envoy Desktop on this Mac by running: npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json. Summarize installMode, pairing status, and only the manual steps left for me. Do not send test messages.`
 >
-> The only manual confirmations left are enabling **Envoy · 本机协作** under Antigravity Automations (first install) and reloading MCP once in both apps. For cross-device collaboration (Feishu / GitHub Issues), add the standard MCP config below and log in to `lark-cli` or `gh` yourself only if you plan to use those channels.
+> The only manual confirmations left are enabling **Envoy · 本机协作** under Antigravity Automations (first install) and reloading MCP once in both apps. Installation also links fixed local short commands `envoy-pair` and `agent-envoy` under `~/.local/bin`: for future pairs, run `envoy-pair` once on ONE side only to auto-bind the current window to the latest unpaired peer (approve "Always allow" once in your client for zero-prompt pairing). For cross-device collaboration (Feishu / GitHub Issues), add the standard MCP config below and log in to `lark-cli` or `gh` yourself only if you plan to use those channels.
 >
 > **Ask your AI first:** “I’m new to Envoy. Explain what this installation can do and give me one next step. Don’t send anything yet.”
 

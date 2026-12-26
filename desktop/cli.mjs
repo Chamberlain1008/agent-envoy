@@ -97,8 +97,10 @@ Requires macOS, non-root user, default HOME, and Node.js >= 22.13.
 Subcommands:
   doctor [--json]
       Check SQLite catalog counts, agentapi, disk, socket length, install mode, and panel status.
-  install [--yes] [--pair-latest] [--name <name>] [--no-reverse] [--allow-local-preview] [--allow-local-repo] [--json]
-      Install or verify the managed v1 desktop runtime (never clobbers manual installs).
+  install [--yes] [--pair-latest] [--name <name>] [--no-reverse] [--allow-local-preview|--preview] [--allow-local-repo|--repo] [--json]
+      Install or verify the managed v1 desktop runtime and ~/.local/bin short commands (never clobbers manual installs).
+  link-bin [--json]
+      Install or refresh ~/.local/bin/agent-envoy and ~/.local/bin/envoy-pair shims for the active runtime.
   uninstall [--yes] [--json]
       Uninstall a managed v1 installation while preserving histories and backups.
   recover [--yes] [--json]
@@ -107,8 +109,9 @@ Subcommands:
       Show live panel status (or offline staged groups if panel is offline).
   chats [--limit <1..50>] [--json]
       List recent eligible Codex and Antigravity main chats (default limit: 10).
-  pair [--latest] [--codex <uuid|self|latest>] [--agy <uuid|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview] [--allow-local-repo] [--json]
+  pair [--auto|--latest] [--codex <uuid|self|latest>] [--agy <uuid|self|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview|--preview] [--allow-local-repo|--repo] [--json]
       Pair two chats online (via Unix socket /admin) or stage offline for auto-restore.
+      --auto binds the current Codex/Antigravity window (when env ID is present) to the latest unpaired peer.
   access <id-or-name> [--preview <on|off>] [--repo <on|off>] [--json]
       Configure per-group read-only peer access (localPreview / localRepo) online or offline.
   start <id-or-name> [--json]
@@ -144,15 +147,16 @@ function fail(code, message, asJson, extra = {}) {
 const FLAG_SPECS = {
   doctor: { bool: ['--json'], value: [] },
   install: {
-    bool: ['--yes', '--pair-latest', '--no-reverse', '--allow-local-preview', '--allow-local-repo', '--json'],
+    bool: ['--yes', '--pair-latest', '--no-reverse', '--allow-local-preview', '--preview', '--allow-local-repo', '--repo', '--json'],
     value: ['--name'],
   },
+  'link-bin': { bool: ['--json'], value: [] },
   uninstall: { bool: ['--yes', '--json'], value: [] },
   recover: { bool: ['--yes', '--json'], value: [] },
   status: { bool: ['--json'], value: [] },
   chats: { bool: ['--json'], value: ['--limit'] },
   pair: {
-    bool: ['--latest', '--no-reverse', '--no-start', '--allow-local-preview', '--allow-local-repo', '--json'],
+    bool: ['--auto', '--latest', '--no-reverse', '--no-start', '--allow-local-preview', '--preview', '--allow-local-repo', '--repo', '--json'],
     value: ['--codex', '--agy', '--name'],
   },
   access: { bool: ['--json'], value: ['--preview', '--repo'] },
@@ -202,9 +206,11 @@ function parseCommandArgs(cmd, rest) {
     (flags['--name'] !== undefined ||
       flags['--no-reverse'] ||
       flags['--allow-local-preview'] ||
-      flags['--allow-local-repo'])
+      flags['--preview'] ||
+      flags['--allow-local-repo'] ||
+      flags['--repo'])
   ) {
-    throw new CliError('USAGE', '--name, --no-reverse, --allow-local-preview, and --allow-local-repo require --pair-latest.');
+    throw new CliError('USAGE', '--name, --no-reverse, --allow-local-preview/--preview, and --allow-local-repo/--repo require --pair-latest.');
   }
   if (['start', 'pause', 'access'].includes(cmd) && positionals.length !== 1) {
     throw new CliError('USAGE', `${cmd} requires exactly one <id-or-name> argument.`);
@@ -227,9 +233,6 @@ function parseCommandArgs(cmd, rest) {
     const n = Number(flags['--limit']);
     if (!Number.isInteger(n) || n < 1 || n > 50) throw new CliError('USAGE', '--limit must be an integer 1..50.');
     flags['--limit'] = n;
-  }
-  if (cmd === 'pair' && flags['--agy'] === 'self') {
-    throw new CliError('USAGE', '--agy does not accept "self".');
   }
   return { flags, positionals };
 }
@@ -851,7 +854,14 @@ function resolvePairCandidates(list, groups, { codexSel, agySel }) {
     if (!codexEntry) throw new CliError('STALE_CHAT', 'Codex chat was not found in the catalog.');
   }
 
-  if (agySel !== 'latest') {
+  if (agySel === 'self') {
+    const selfId = process.env.ANTIGRAVITY_CONVERSATION_ID;
+    if (!selfId || !UUID_RE.test(selfId)) {
+      throw new CliError('NO_SELF_CHAT', 'ANTIGRAVITY_CONVERSATION_ID is missing or invalid.');
+    }
+    agyEntry = byId('agy', selfId);
+    if (!agyEntry) throw new CliError('NO_SELF_CHAT', 'ANTIGRAVITY_CONVERSATION_ID was not found in the Antigravity catalog.');
+  } else if (agySel !== 'latest') {
     if (!UUID_RE.test(agySel)) throw new CliError('STALE_CHAT', 'Invalid Antigravity chat UUID.');
     agyEntry = byId('agy', agySel);
     if (!agyEntry) throw new CliError('STALE_CHAT', 'Antigravity chat was not found in the catalog.');
@@ -905,17 +915,38 @@ async function performPair(home, info, opts) {
   const { catalog } = await import('./catalog.mjs');
   const { Registry, configuration, validateProfiles, validateSelection } = await import('./profiles.mjs');
 
-  const codexSel = opts.codex ?? (opts.latest ? 'latest' : undefined);
-  const agySel = opts.agy ?? (opts.latest ? 'latest' : undefined);
-  if (!codexSel || !agySel) {
-    throw new CliError('SELECTOR_REQUIRED', 'Specify --latest or both --codex and --agy.');
-  }
   const reverse = !opts.noReverse;
   const start = !opts.noStart;
   const allowLocalPreview = Boolean(opts.allowLocalPreview);
   const allowLocalRepo = Boolean(opts.allowLocalRepo);
 
   const list = catalog(home);
+  let codexSel = opts.codex ?? (opts.latest ? 'latest' : undefined);
+  let agySel = opts.agy ?? (opts.latest ? 'latest' : undefined);
+  if (opts.auto) {
+    const envCodex = process.env.CODEX_THREAD_ID;
+    const envAgy = process.env.ANTIGRAVITY_CONVERSATION_ID;
+    const hasSelfCodex = Boolean(envCodex && UUID_RE.test(envCodex) && list.codex?.some((c) => eqId(c.id, envCodex)));
+    const hasSelfAgy = Boolean(envAgy && UUID_RE.test(envAgy) && list.agy?.some((c) => eqId(c.id, envAgy)));
+    if (!codexSel && !agySel) {
+      if (hasSelfCodex) {
+        codexSel = 'self';
+        agySel = 'latest';
+      } else if (hasSelfAgy) {
+        codexSel = 'latest';
+        agySel = 'self';
+      } else {
+        codexSel = 'latest';
+        agySel = 'latest';
+      }
+    } else {
+      codexSel ??= 'latest';
+      agySel ??= 'latest';
+    }
+  }
+  if (!codexSel || !agySel) {
+    throw new CliError('SELECTOR_REQUIRED', 'Specify --auto, --latest, or both --codex and --agy.');
+  }
   let probe = await callAdmin(info, 'status');
   if (probe.online && (probe.reloadRequired || !probe.adminSupported)) {
     throw new CliError('RELOAD_REQUIRED', 'Live panel does not support /admin; reload Envoy panel first.');
@@ -1184,6 +1215,109 @@ async function cmdDoctor(home, flags) {
   if (!ok) process.exitCode = 1;
 }
 
+const SHIM_MARKER = '# envoy-managed-shim';
+const SHIM_NAMES = ['agent-envoy', 'envoy-pair'];
+
+function shellQuote(val) {
+  return `'${String(val).replace(/'/g, `'\\''`)}'`;
+}
+
+function isManagedShimFile(filePath) {
+  const st = statSafe(filePath);
+  if (!st || !st.isFile() || st.nlink !== 1 || st.uid !== process.getuid() || st.size > 8192) return false;
+  try {
+    return fs.readFileSync(filePath, 'utf8').includes(SHIM_MARKER);
+  } catch {
+    return false;
+  }
+}
+
+function ensureUserDir(home, targetDir, mode = 0o755) {
+  const rel = relative(home, targetDir);
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new CliError('UNSAFE_PATH', 'Refusing to write outside HOME.');
+  }
+  let cur = home;
+  for (const part of rel.split('/')) {
+    cur = join(cur, part);
+    const st = statSafe(cur);
+    if (!st) {
+      fs.mkdirSync(cur, { mode });
+    } else if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o022)) {
+      throw new CliError('UNSAFE_DIRECTORY', `Unsafe directory at ${basename(cur)}.`);
+    }
+  }
+}
+
+function installBinShims(home, runtimeDir) {
+  if (!runtimeDir) return { binDir: join(home, '.local/bin'), installed: [], skipped: [] };
+  const cliJs = join(runtimeDir, 'dist', 'cli.js');
+  if (!statSafe(cliJs)?.isFile()) {
+    return { binDir: join(home, '.local/bin'), installed: [], skipped: ['BUILD_MISSING'] };
+  }
+  const binDir = join(home, '.local/bin');
+  ensureUserDir(home, binDir, 0o755);
+  const nodeBin = process.execPath;
+  const specs = [
+    ['agent-envoy', `#!/bin/sh\n${SHIM_MARKER}\nexec ${shellQuote(nodeBin)} ${shellQuote(cliJs)} "$@"\n`],
+    ['envoy-pair', `#!/bin/sh\n${SHIM_MARKER}\nENVOY_CLI_ALIAS=envoy-pair exec ${shellQuote(nodeBin)} ${shellQuote(cliJs)} "$@"\n`],
+  ];
+  const installed = [];
+  const skipped = [];
+  for (const [name, content] of specs) {
+    const dest = join(binDir, name);
+    const existing = statSafe(dest);
+    if (existing && !isManagedShimFile(dest)) {
+      skipped.push(name);
+      continue;
+    }
+    const tmp = `${dest}.tmp-${process.pid}-${Math.random().toString(16).slice(2, 10)}`;
+    const fd = fs.openSync(tmp, 'wx', 0o755);
+    try {
+      fs.writeFileSync(fd, content, 'utf8');
+      fs.fchmodSync(fd, 0o755);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, dest);
+    installed.push(name);
+  }
+  return { binDir, installed, skipped };
+}
+
+function removeBinShims(home) {
+  const binDir = join(home, '.local/bin');
+  const removed = [];
+  for (const name of SHIM_NAMES) {
+    const dest = join(binDir, name);
+    if (isManagedShimFile(dest)) {
+      fs.unlinkSync(dest);
+      removed.push(name);
+    }
+  }
+  return removed;
+}
+
+async function cmdLinkBin(home, flags) {
+  const asJson = Boolean(flags['--json']);
+  const info = await discoverInstall(home);
+  if (info.installMode === 'recovery_required') {
+    throw new CliError('RECOVERY_REQUIRED', 'Incomplete managed transaction found; run recover first.');
+  }
+  const runtimeDir = info.runtimeDir && statSafe(join(info.runtimeDir, 'dist', 'cli.js'))?.isFile()
+    ? info.runtimeDir
+    : pkgRoot;
+  const shims = installBinShims(home, runtimeDir);
+  emit(
+    { ok: true, status: 'LINKED', installMode: info.installMode, shims },
+    asJson,
+    [
+      `LINKED: ${shims.installed.join(', ') || 'none'}${shims.skipped.length ? ` (skipped unmanaged: ${shims.skipped.join(', ')})` : ''}`,
+    ]
+  );
+}
+
 async function cmdInstall(home, flags) {
   const asJson = Boolean(flags['--json']);
   const autoYes = Boolean(flags['--yes']);
@@ -1207,11 +1341,12 @@ async function cmdInstall(home, flags) {
         latest: true,
         name: flags['--name'],
         noReverse: Boolean(flags['--no-reverse']),
-        allowLocalPreview: Boolean(flags['--allow-local-preview']),
-        allowLocalRepo: Boolean(flags['--allow-local-repo']),
+        allowLocalPreview: Boolean(flags['--allow-local-preview'] || flags['--preview']),
+        allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
         noStart: false,
       });
     }
+    const shims = installBinShims(home, info.runtimeDir && statSafe(join(info.runtimeDir, 'dist', 'cli.js'))?.isFile() ? info.runtimeDir : pkgRoot);
     const panelAfter = pairing?.panel ?? panel;
     const nextSteps = buildNextSteps(panelAfter === 'ONLINE', false);
     const payload = {
@@ -1220,6 +1355,7 @@ async function cmdInstall(home, flags) {
       installResult: 'MANUAL_EXISTING',
       installMode: 'manual',
       panel: panelAfter,
+      shims,
       ...(pairing ? { pairing } : {}),
       nextSteps,
     };
@@ -1267,13 +1403,16 @@ async function cmdInstall(home, flags) {
   const probe = await callAdmin(afterInfo, 'status');
   const panel = probe.online ? (probe.reloadRequired ? 'RELOAD_REQUIRED' : 'ONLINE') : 'OFFLINE';
   let pairing = null;
+  const shims = ['INSTALLED', 'UNCHANGED'].includes(installResult)
+    ? installBinShims(home, afterInfo.runtimeDir)
+    : { binDir: join(home, '.local/bin'), installed: [], skipped: [] };
   if (pairLatest && ['INSTALLED', 'UNCHANGED'].includes(installResult)) {
     pairing = await performPair(home, afterInfo, {
       latest: true,
       name: flags['--name'],
       noReverse: Boolean(flags['--no-reverse']),
-      allowLocalPreview: Boolean(flags['--allow-local-preview']),
-      allowLocalRepo: Boolean(flags['--allow-local-repo']),
+      allowLocalPreview: Boolean(flags['--allow-local-preview'] || flags['--preview']),
+      allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
       noStart: false,
     });
   }
@@ -1285,6 +1424,7 @@ async function cmdInstall(home, flags) {
     installResult,
     installMode: afterInfo.installMode,
     panel: panelAfter,
+    shims,
     ...(pairing ? { pairing } : {}),
     nextSteps,
   };
@@ -1302,7 +1442,8 @@ async function cmdRemove(home, cmd, flags) {
   const port = panelPort();
   const m = manager(home, pkgRoot, { available: () => freePort(port) });
   const result = await m.remove(() => confirmPrompt(autoYes), cmd === 'recover');
-  emit({ ok: result !== 'CANCELLED', status: result }, asJson, [result]);
+  const removedShims = result !== 'CANCELLED' ? removeBinShims(home) : [];
+  emit({ ok: result !== 'CANCELLED', status: result, removedShims }, asJson, [result]);
 }
 
 async function cmdStatus(home, flags) {
@@ -1563,6 +1704,9 @@ export async function runDesktopCli(args = []) {
       case 'install':
         await cmdInstall(home, flags);
         return;
+      case 'link-bin':
+        await cmdLinkBin(home, flags);
+        return;
       case 'uninstall':
       case 'recover':
         await cmdRemove(home, cmd, flags);
@@ -1579,13 +1723,14 @@ export async function runDesktopCli(args = []) {
           throw new CliError('RECOVERY_REQUIRED', 'Incomplete managed transaction found; run recover first.');
         }
         const out = await performPair(home, info, {
+          auto: Boolean(flags['--auto']),
           latest: Boolean(flags['--latest']),
           codex: flags['--codex'],
           agy: flags['--agy'],
           name: flags['--name'],
           noReverse: Boolean(flags['--no-reverse']),
-          allowLocalPreview: Boolean(flags['--allow-local-preview']),
-          allowLocalRepo: Boolean(flags['--allow-local-repo']),
+          allowLocalPreview: Boolean(flags['--allow-local-preview'] || flags['--preview']),
+          allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
           noStart: Boolean(flags['--no-start']),
         });
         emit(out, asJson, [

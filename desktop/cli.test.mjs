@@ -509,3 +509,77 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   const liveGroup2 = desk.status().groups.find((g) => g.id === onlinePairAccess.json.group.id);
   assert.deepEqual(liveGroup2.peerAccess, { localPreview: true, localRepo: true });
 });
+
+test('pair --agy self and --auto auto-detect current Codex or Antigravity window with --preview/--repo shorthands', async (t) => {
+  const home = makeHome(t);
+
+  const missingAgy = await runCli(home, ['pair', '--codex', C1, '--agy', 'self', '--json'], {
+    ANTIGRAVITY_CONVERSATION_ID: '',
+  });
+  assert.equal(missingAgy.code, 1);
+  assert.equal(missingAgy.json?.status, 'NO_SELF_CHAT');
+
+  // Inside Antigravity (--auto picks ANTIGRAVITY_CONVERSATION_ID=A2 + latest unpaired Codex C1).
+  const autoAgy = await runCli(home, ['pair', '--auto', '--preview', '--json'], {
+    CODEX_THREAD_ID: '',
+    ANTIGRAVITY_CONVERSATION_ID: A2,
+  });
+  assert.equal(autoAgy.code, 0, autoAgy.stdout + autoAgy.stderr);
+  assert.equal(autoAgy.json.status, 'STAGED');
+  assert.equal(autoAgy.json.group.codex, C1);
+  assert.equal(autoAgy.json.group.agy, A2);
+  assert.deepEqual(autoAgy.json.group.peerAccess, { localPreview: true, localRepo: false });
+
+  // Inside Codex (--auto picks CODEX_THREAD_ID=C3 + latest unpaired AGY A1).
+  const autoCodex = await runCli(home, ['pair', '--auto', '--repo', '--name', '自动绑定组', '--json'], {
+    CODEX_THREAD_ID: C3,
+    ANTIGRAVITY_CONVERSATION_ID: '',
+  });
+  assert.equal(autoCodex.code, 0, autoCodex.stdout + autoCodex.stderr);
+  assert.equal(autoCodex.json.status, 'STAGED');
+  assert.equal(autoCodex.json.group.name, '自动绑定组');
+  assert.equal(autoCodex.json.group.codex, C3);
+  assert.equal(autoCodex.json.group.agy, A1);
+  assert.deepEqual(autoCodex.json.group.peerAccess, { localPreview: false, localRepo: true });
+
+  // Plain terminal (--auto falls back to latest unpaired Codex C2 + latest unpaired AGY A3).
+  const autoPlain = await runCli(home, ['pair', '--auto', '--json'], {
+    CODEX_THREAD_ID: '',
+    ANTIGRAVITY_CONVERSATION_ID: '',
+  });
+  assert.equal(autoPlain.code, 0, autoPlain.stdout + autoPlain.stderr);
+  assert.equal(autoPlain.json.group.codex, C2);
+  assert.equal(autoPlain.json.group.agy, A3);
+});
+
+test('link-bin creates executable ~/.local/bin/envoy-pair shim, executes one-command bind, and protects unmanaged files', async (t) => {
+  const home = makeHome(t);
+  const binDir = join(home, '.local/bin');
+  fs.mkdirSync(binDir, { recursive: true, mode: 0o755 });
+  // Pre-seed an unmanaged agent-envoy file to prove link-bin never clobbers unrelated files.
+  const customBin = join(binDir, 'agent-envoy');
+  fs.writeFileSync(customBin, '#!/bin/sh\necho custom-user-tool\n', { mode: 0o755 });
+
+  const linked = await runCli(home, ['link-bin', '--json']);
+  assert.equal(linked.code, 0, linked.stdout + linked.stderr);
+  assert.equal(linked.json.status, 'LINKED');
+  assert.deepEqual(linked.json.shims.installed, ['envoy-pair']);
+  assert.deepEqual(linked.json.shims.skipped, ['agent-envoy']);
+  assert.equal(fs.readFileSync(customBin, 'utf8'), '#!/bin/sh\necho custom-user-tool\n');
+
+  const pairBin = join(binDir, 'envoy-pair');
+  const verRun = await execFileAsync(pairBin, ['--version'], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: '/private/tmp' },
+  });
+  assert.equal(verRun.stdout.trim(), '0.2.2');
+
+  const bindRun = await execFileAsync(pairBin, ['--preview', '--json'], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: '/private/tmp', CODEX_THREAD_ID: C2 },
+  });
+  const bound = JSON.parse(bindRun.stdout);
+  assert.equal(bound.ok, true);
+  assert.equal(bound.status, 'STAGED');
+  assert.equal(bound.group.codex, C2);
+  assert.equal(bound.group.agy, A1);
+  assert.deepEqual(bound.group.peerAccess, { localPreview: true, localRepo: false });
+});
