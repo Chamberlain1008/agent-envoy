@@ -72,7 +72,11 @@ test('checkpoint mismatch holds, explicit recheck, no external replay',async t=>
  await f.reply(j);f.fail=true;await f.run();await f.run();
  assert.equal(f.posts.length,1);assert.equal((await f.task('list')).tasks[0].state,'manual');
  assert.equal((await f.task('claim',j,{checkpoint:'b123456'})).status,'CHECKPOINT_CHANGED');
- await assert.rejects(f.task('claim',j,{checkpoint:'a123456'}),/NOT_READY/);
+ const heldOut=await f.task('claim',j,{checkpoint:'a123456'});
+ assert.equal(heldOut.status,'HELD');
+ assert.equal(heldOut.recheck_required,true);
+ assert.equal(heldOut.lease,undefined);
+ assert.match(heldOut.instruction,/恢复认领/);
  const r=await f.task('claim',j,{checkpoint:'a123456',recheck:true});
  assert.equal(r.status,'CLAIMED');await f.task('hold',j,{lease:r.lease});
  assert.equal((await f.task('list')).tasks[0].state,'held');
@@ -581,4 +585,34 @@ test('quick timeout with fresh steps alerts once at threshold without a backgrou
  assert.equal(alerts,1);
  assert.ok((await f.c({op:'doctor'})).peerStalled);
  assert.equal(alerts,1);assert.equal(f.sent.length,1);
+});
+
+test('queued return receipt stays claimable for 30m and returns HELD recovery hint after timeout',async t=>{
+ const f=make(t);
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ const a=await f.open(),b=await f.open();
+ await f.run();await f.run();
+ await f.reply(a);await f.run();
+ assert.deepEqual(f.posts,[[f.codex,a.job_id]]);
+ // Still claimable at 29 minutes (previously held at 15 minutes).
+ t.mock.timers.tick(29*60*1000);
+ const claimedA=await f.task('claim',a);
+ assert.equal(claimedA.status,'CLAIMED');
+ await f.task('finish',a,{lease:claimedA.lease});
+
+ // Exceeding 30 minutes transitions queued receipt to held with guided recovery.
+ await f.reply(b);await f.run();
+ assert.equal(f.posts[1][1],b.job_id);
+ t.mock.timers.tick(30*60*1000+1000);
+ const heldB=await f.task('claim',b);
+ assert.equal(heldB.status,'HELD');
+ assert.equal(heldB.recheck_required,true);
+ assert.equal(heldB.job_id,b.job_id);
+ assert.equal(heldB.lease,undefined);
+ assert.match(heldB.instruction,/恢复认领/);
+ assert.match(heldB.instruction,/recheck=true/);
+ const resumedB=await f.task('claim',b,{recheck:true});
+ assert.equal(resumedB.status,'CLAIMED');
+ assert.equal(resumedB.room.messages.at(-1).body,'advice');
+ await f.task('finish',b,{lease:resumedB.lease});
 });

@@ -149,10 +149,10 @@ export function promptFor(role,task,helper,pairCode,reverse=false,peerAccess=nul
     if(task.state==='superseded')return '请用本机 Envoy 的 envoy_tasks，action=list，只查 '+bind+
       '。该任务已被新版替代，只汇报状态，不要认领、套用或重发。';
     if(task.state==='held')return '请用本机 Envoy 的 envoy_tasks，action=list，只查 '+bind+
-      '。若仍为 held，说明可核实的挂起情况，等我确认再恢复。不要认领、取消或重发。';
+      '。若仍为 held，说明可核实的挂起情况，等我确认（回复「恢复认领」）后再带 recheck=true 重新认领。不要自动认领、取消或重发。';
     if(!['manual','ready'].includes(task.state))throw Error('STALE_JOB');
     return '请在空闲时用本机 Envoy 的 envoy_tasks，action=claim，带 '+bind+
-      '。遇 CHECKPOINT_REQUIRED 先独立核对原版本，无法核实就停止。仅在 CLAIMED 时核对原授权和最新进展，回信不授予操作权限。'+
+      '。遇 CHECKPOINT_REQUIRED 先独立核对原版本，无法核实就停止。遇 HELD 不自动认领、不重发，只告知用户回信仍在、回复「恢复认领」后即可带 recheck=true 重新认领。仅在 CLAIMED 时核对原授权和最新进展，回信不授予操作权限。'+
       '任务被替代时用 supersede。处理后带原编号、配对码和 lease 执行 finish，若绑定了 checkpoint 则再次独立核对并带上，冲突或不确定用 hold。其他状态停止，不重发。';
   }
   const guard=pairCode?'用本机 Envoy 的 envoy_handoff，带上 pair_code='+pairCode+'，不匹配就停止。':'请用本机 Envoy。';

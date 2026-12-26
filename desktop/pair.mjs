@@ -594,7 +594,7 @@ export class Pair {
         if(a.action==='list')await this.tasks.reconcile(this.engine,valid,undefined,a.job_id);
         const out=await this.tasks.action(a,this.engine,valid,
           (room,sent)=>matches({...room,handoff:compactContext(room).handoff},rev,a.known_context,sent));
-        if(['CLAIMED','HELD','FINISHED','CANCELLED','CHECKPOINT_CHANGED','SUPERSEDED','CONTEXT_MISMATCH'].includes(out.status))this.record(out.status.toLowerCase(),role);
+        if(['CLAIMED','HELD','FINISHED','CANCELLED','CHECKPOINT_CHANGED','SUPERSEDED','CONTEXT_MISMATCH'].includes(out.status)&&!out.recheck_required)this.record(out.status.toLowerCase(),role);
         if(out.status==='CLAIMED'){
           out.attachments=this.attachments(out.room.roomUri);
           const warning=this.warning(out.room,out.attachments);

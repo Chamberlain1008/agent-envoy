@@ -255,7 +255,8 @@ test('absent images keep original evidence on read and receipt but prevent claim
   await g({op:'send',room_uri,expected_round:1,content:'[Envoy image abcdefab1234cdef · use verified attachments only]',mode:'done',next_turn:'done'});
   const options={known_context,detail:'compact'};
   const out=await c({op:'tasks',action:'claim',job_id:job.job_id,...options});
-  assert.equal(out.status,'NOT_READY');
+  assert.equal(out.status,'HELD');
+  assert.equal(out.recheck_required,true);
   assert.equal(out.lease,undefined);
   const row=await c({op:'tasks',action:'list',job_id:job.job_id});
   assert.equal(row.tasks[0].state,'held');

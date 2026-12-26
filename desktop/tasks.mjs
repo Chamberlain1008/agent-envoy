@@ -11,6 +11,7 @@ const uri=/^envoy:\/\/local\/rm_[0-9a-f]{24}$/;
 const outgoing=['new','notifying','waiting','manual_agy'];
 const incoming=['ready','posting','queued','manual'];
 const maxAge=24*3600*1000;
+const queueHoldMs=30*60*1000;
 export function validateTask(a,role){
   if(a.background===undefined&&a.checkpoint===undefined)return false;
   check(role==='codex'&&a.background===true&&envelope(a.content)&&
@@ -56,7 +57,7 @@ export class Tasks{
   prune(db){
     const t=Date.now();
     db.prepare("DELETE FROM jobs WHERE state IN ('finished','cancelled','expired') AND changed<?").run(t-7*maxAge);
-    db.prepare("UPDATE jobs SET state='held',lease=NULL,changed=? WHERE state IN ('posting','queued') AND changed<?").run(t,t-900000);
+    db.prepare("UPDATE jobs SET state='held',lease=NULL,changed=? WHERE state IN ('posting','queued') AND changed<?").run(t,t-queueHoldMs);
     db.prepare("UPDATE jobs SET state='manual_agy',changed=? WHERE state='notifying' AND changed<?").run(t,t-30000);
     db.prepare("UPDATE jobs SET state='expired',lease=NULL,changed=? WHERE "+pending+" AND created<?").run(t,t-maxAge);
   }
@@ -175,6 +176,10 @@ export class Tasks{
       return {status:a.action==='finish'?'FINISHED':'HELD'};
     }
     check(a.action==='claim','BAD_ACTION');
+    if(row.state==='held'&&a.recheck!==true){
+      return {status:'HELD',job_id:row.id,room_uri:row.room,recheck_required:true,
+        instruction:'This receipt was placed on hold (e.g., queued over 30 minutes or paused for version check). Do not auto-claim or resend. Tell the user the peer reply is still saved on hold and ask them to reply "恢复认领" if they want to resume; once the user confirms, call envoy_tasks with action="claim", job_id="'+row.id+'", and recheck=true after verifying the current task.'};
+    }
     check(incoming.includes(row.state)||row.state==='held'&&a.recheck===true,'NOT_READY');
     check(!rows.some(r=>r.id!==row.id&&['posting','queued','claimed'].includes(r.state)),'CLAIM_BUSY');
     if(row.state==='ready')check(rows.find(r=>r.state==='ready')?.id===row.id,'NOT_NEXT');
