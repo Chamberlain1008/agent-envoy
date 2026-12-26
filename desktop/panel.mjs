@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { enqueue,enqueueConsult,enqueueReview } from './codex-queue.mjs';
+import { desktopNotify } from './stall.mjs';
 import {Desk} from './desk.mjs';
 
 // Hold one conditional request while the visible tab is idle. Events wake it
@@ -259,7 +260,7 @@ if(process.argv[1]&&fs.realpathSync(process.argv[1])===fileURLToPath(import.meta
   fs.mkdirSync(base,{recursive:true,mode:0o700});
   const st=fs.lstatSync(base);
   if(!st.isDirectory()||st.uid!==process.getuid()||st.mode&0o077)throw Error('PRIVATE_DIRECTORY_REQUIRED');
-  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview);
+  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview,desktopNotify);
   const {web,rpc}=servers(desk);
   web.listen(48773,'127.0.0.1',()=>{
     if(fs.existsSync(socketPath)){

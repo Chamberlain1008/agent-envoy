@@ -567,11 +567,12 @@ test('link-bin creates executable ~/.local/bin/envoy-pair shim, executes one-com
   assert.deepEqual(linked.json.shims.skipped, ['agent-envoy']);
   assert.equal(fs.readFileSync(customBin, 'utf8'), '#!/bin/sh\necho custom-user-tool\n');
 
+  const pkgVersion = JSON.parse(fs.readFileSync(resolve('package.json'), 'utf8')).version;
   const pairBin = join(binDir, 'envoy-pair');
   const verRun = await execFileAsync(pairBin, ['--version'], {
     env: { PATH: process.env.PATH, HOME: home, TMPDIR: '/private/tmp' },
   });
-  assert.equal(verRun.stdout.trim(), '0.2.2');
+  assert.equal(verRun.stdout.trim(), pkgVersion);
 
   const bindRun = await execFileAsync(pairBin, ['--preview', '--json'], {
     env: { PATH: process.env.PATH, HOME: home, TMPDIR: '/private/tmp', CODEX_THREAD_ID: C2 },

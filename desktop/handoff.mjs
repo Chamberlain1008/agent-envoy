@@ -155,6 +155,7 @@ export function compactContext(result){
   }));
   const compact={roomUri,transport,selfIdentity,currentRound,maxRounds,latestMode,nextTurn,lastAuthorId,
     ...(room.peerAccess?{peerAccess:room.peerAccess}:{}),
+    ...(room.peerStalled?{peerStalled:room.peerStalled}:{}),
     ...(room.attachmentWarning?{attachmentWarning:room.attachmentWarning}:{}),
     ...(room.attachments?.length?{attachments:room.attachments}:{}),
     anomalies:[],detail:'compact',handoff:h,messages,omittedMessageCount:room.messages.length-messages.length,

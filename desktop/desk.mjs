@@ -18,11 +18,11 @@ export class Desk{
     for(const wake of this.listeners)wake();
   }
   pairs=new Map();
-  constructor(dir,list,notify,enqueue,queueConsult,available,queueReview){
+  constructor(dir,list,notify,enqueue,queueConsult,available,queueReview,alert){
     this.registry=new Registry(dir);
     this.list=list;
     this.make=binding=>{
-      const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview});
+      const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview,alert});
       pair.available=available;
       pair.onChange=()=>this.changed();
       return pair;

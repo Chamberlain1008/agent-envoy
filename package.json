@@ -1,6 +1,6 @@
 {
   "name": "agent-envoy",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Stop being a meat proxy. Zero-server MCP for AI agents to collaborate across local desktop apps (Codex & Antigravity) or across people via Feishu (lark-cli) & GitHub Issues (gh) — with hard outbound redaction & human decision gates.",
   "type": "module",
   "license": "MIT",
@@ -73,6 +73,7 @@
     "desktop/receipts.mjs",
     "desktop/reverse.mjs",
     "desktop/room-stats.mjs",
+    "desktop/stall.mjs",
     "desktop/style.css",
     "desktop/tasks.mjs",
     "desktop/turn.mjs",

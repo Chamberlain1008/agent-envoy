@@ -207,6 +207,7 @@ export async function pump(p,rev){
     p.nextRecovery=Date.now()+30000;
   }
   const rows=q.rows();
+  p.checkStall?.();
   const next=rows.find(r=>r.state==='ready');
   const job=rows.find(r=>r.state==='new');
   const inbound=async()=>{

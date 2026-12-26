@@ -52,6 +52,7 @@ export const eventNames={
   review_revoked:'已撤销本次评审请求',
   start:'开始协作',pause:'暂停协作',sent:'发出消息',done:'提交了最终答复',notified:'已通知主对话',
   wake_wait:'等待 AGY 空闲',wake_timeout:'AGY 持续忙碌，未通知',wake_pending:'已有待通知任务，需查收',
+  peer_stalled:'AGY 停步超过 2 分钟，疑似等待授权',
   wake_read_failed:'无法复核原房间，未通知',wake_missing:'原对话不可用，未通知',wake_lookup_failed:'无法确认对话状态，未通知',
   wake_stale:'任务状态变动，已停止通知',wake_busy:'对话忙，未通知',wake_unknown:'通知未确认，勿重发',
   manual:'需要手动查收',already_notified:'已通知，不重复发送',queued:'回信已排队',

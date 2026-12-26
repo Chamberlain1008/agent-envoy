@@ -567,7 +567,7 @@ test('version stays synchronized across package manifests, server export, and De
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
   const { PACKAGE_VERSION } = await import('../dist/server.js');
   const f = fixture(t);
-  assert.equal(pkg.version, '0.2.2');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(PACKAGE_VERSION, pkg.version);

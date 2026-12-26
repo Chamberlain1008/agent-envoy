@@ -1,5 +1,6 @@
 import {available,observeSummary,idleHints} from './catalog.mjs';
 import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,agyManualInstruction,detectLoopbackPreviewUrl,detectParallelHint} from './access.mjs';
+import {PeerStallTracker} from './stall.mjs';
 import {estimate} from './context-cost.mjs';
 import {TextTurns,joinMs} from './turn.mjs';
 import {RoomStats,countBodies} from './room-stats.mjs';
@@ -113,10 +114,12 @@ export class Pair {
   hasPeerAccess(){return hasPeerAccess(this.pair)}
   peerAccess(){return peerAccessPayload(this.pair)}
   active=false; deferReturns=false; revision=randomUUID(); busy=false; events=[]; notified=new Set(); hosts=new Set();
-  constructor(dir,list,notify,enqueue,{binding,queueConsult,queueReview}={}){
+  constructor(dir,list,notify,enqueue,{binding,queueConsult,queueReview,alert,stall}={}){
     this.receipts=new LateReplies(this);
     this.reverse=new ReverseReviews(this,queueReview);
     this.internal=new Consultations(this,queueConsult);
+    this.stall=new PeerStallTracker(stall);
+    this.alert=alert;
     this.managed=!!binding;
     this.helpers=binding?.helpers??{codex:[],agy:[]};
     this.enqueue=enqueue;
@@ -160,7 +163,7 @@ export class Pair {
   activate({tasks,engine}){
     this.latestUri=undefined;this.counts=new ReadCounts();
     this.tasks=tasks;this.engine=engine;this.nextRecovery=0;this.deferred=false;this.retryHead=null;
-    this.revision=randomUUID();this.active=true;this.hosts.clear();
+    this.revision=randomUUID();this.active=true;this.hosts.clear();this.stall.reset();
     this.reverse.arm();
     this.record('start');this.schedule();
   }
@@ -168,7 +171,7 @@ export class Pair {
     check(!this.busy,'BUSY');
     this.pendingWake?.abort();this.pendingWake=null;
     this.latestUri=undefined;this.active=false;this.deferReturns=false;this.revision=randomUUID();
-    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();
+    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.reset();
     this.hosts.clear();this.record('pause');
   }
   schedule(delay=0){
@@ -228,6 +231,41 @@ export class Pair {
   }
   lookup(role,id){
     return this.available?this.available(role,id):this.list()[role]?.find(x=>x.id===id);
+  }
+  checkStall({waiting=null,peer=null,key=null}={}){
+    if(!this.active||!this.pair?.agy)return undefined;
+    let isWaiting=waiting,effectiveKey=key;
+    if(isWaiting===null){
+      try{
+        const rows=this.tasks?.rows()??[];
+        const activeJob=rows.find(r=>['new','notifying','waiting'].includes(r.state));
+        if(activeJob){isWaiting=true;effectiveKey??='job:'+activeJob.id}
+        else if(this.pendingWake){isWaiting=true;effectiveKey??='pending_wake'}
+        else isWaiting=false;
+      }catch{isWaiting=false}
+    }
+    let agyPeer=peer;
+    if(!agyPeer&&isWaiting){
+      try{agyPeer=this.lookup('agy',this.pair.agy)}catch{agyPeer=null}
+    }
+    const res=this.stall.observe({
+      waiting:Boolean(isWaiting),
+      busy:Boolean(agyPeer?.busy),
+      steps:agyPeer?.context?.value,
+      updatedAt:agyPeer?.context?.updatedAt,
+      key:effectiveKey??'agy',
+    });
+    if(res.justStalled){
+      this.record('peer_stalled','agy');
+      if(typeof this.alert==='function'){
+        Promise.resolve(this.alert(
+          'Agent Envoy',
+          this.pair?.name||'本机协作',
+          'Antigravity 已停步超过 2 分钟，可能卡在等待授权（如浏览器或工具确认），请切过去点一下。'
+        )).catch(()=>{});
+      }
+    }
+    return res.stalled?res.info:undefined;
   }
   activeWork(role){
     const work={};
@@ -423,7 +461,8 @@ export class Pair {
         this.auth(role,id,rev);
         taskUsage={throughRound:history.currentRound,messageTokens,timing};
       }
-      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role),peerAccess:normalizePeerAccess(this.pair)}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
+      const peerStalled=status==='READY'&&role==='codex'&&a.includeContext!==false?this.checkStall():undefined;
+      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role),peerAccess:normalizePeerAccess(this.pair),...(peerStalled?{peerStalled}:{})}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
         ...(role==='codex'?{quickBusy:true,idleWait:true,...(a.usage===true?{quickJoinMs:joinMs}:{})}:{}),
         ...(role==='codex'&&a.usage===true&&a.context_usage===true?
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),
@@ -522,6 +561,11 @@ export class Pair {
       if(this.hasPeerAccess()&&!result.isError){
         if(result.room&&typeof result.room==='object')result.room.peerAccess=this.peerAccess();
         else if(result.roomUri&&typeof result.roomUri==='string')result.peerAccess=this.peerAccess();
+      }
+      if(role==='codex'&&!result.isError&&
+         (result.status==='WAITING_FOR_PEER'||(view.roomUri===uri&&view.latestMode==='read_only'&&view.nextTurn==='peer'&&view.currentRound%2===1))){
+        const stalled=this.checkStall({waiting:true,key:uri+'#'+(view.currentRound??1)});
+        if(stalled)result.peerStalled=stalled;
       }
       if(a.known_context!==undefined&&result.status!=='WAITING_FOR_PEER'){
         check(view.roomUri===uri,'CONTEXT_MISMATCH');
@@ -676,6 +720,7 @@ export class Pair {
         if(result.wake==='manual')result.instruction='Written. Verify the original room. Never resend.';
         this.record(result.wake_reason??result.wake,other,result.round);
       }else if(other==='codex'){
+        this.stall.reset();
         result.wake='codex_read_or_wait';
         if(this.tasks){
           try{

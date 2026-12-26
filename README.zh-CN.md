@@ -23,7 +23,7 @@
 >
 > `请帮我在这台 Mac 上安装并配对 Agent Envoy 桌面版：执行 npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json。结束后简短告诉我 installMode、配对结果和仅剩需要我手动确认的步骤，先别发测试消息。`
 >
-> 需要你手动做的只剩首次安装后在 Antigravity 启用 **Envoy · 本机协作** 自动化，以及在两端各重载一次 MCP。装好后会顺手在本机 `~/.local/bin` 放好固定短命令 `envoy-pair`（与 `agent-envoy`）：以后每次开新对话绑定，只在任意一端跑一条 `envoy-pair` 即可自动把当前窗口绑到另一端最新空闲窗口（首次弹确认时在客户端点一次「始终允许」即可免重复授权）。如果要用跨端协作（飞书 / GitHub Issue），按下方标准版配置接入 MCP，并仅在需要时自行登录 `lark-cli` 或 `gh`。
+> 需要你手动做的只剩首次安装后在 Antigravity 启用 **Envoy · 本机协作** 自动化，以及在两端各重载一次 MCP。装好后会顺手在本机 `~/.local/bin` 放好固定短命令 `envoy-pair`（与 `agent-envoy`）：以后每次开新对话绑定，只在任意一端跑一条 `envoy-pair` 即可自动把当前窗口绑到另一端最新空闲窗口。**可选省心建议**：首次弹窗时可在 Codex / Antigravity 中对 `envoy-pair` 与 `agent_envoy_local` 各选一次「始终允许」（若常无人值守跑本地预览页盲测，也可按需在 Antigravity 设置里适当放宽本地浏览器审批），减少挂机卡审批；即便卡在等待审批超过 2 分钟，Envoy 也会弹一次 macOS 桌面通知并提醒 Codex 先忙别的，不再干等。如果要用跨端协作（飞书 / GitHub Issue），按下方标准版配置接入 MCP，并仅在需要时自行登录 `lark-cli` 或 `gh`。
 >
 > **第一次用，直接问 AI：**「我第一次用 Envoy，告诉我这个版本能帮我做什么，下一步怎么做。先别发消息。」
 

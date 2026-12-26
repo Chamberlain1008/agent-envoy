@@ -33,6 +33,7 @@ const RUNTIME_DESKTOP_FILES = [
   'receipts.mjs',
   'reverse.mjs',
   'room-stats.mjs',
+  'stall.mjs',
   'style.css',
   'tasks.mjs',
   'turn.mjs',
@@ -120,6 +121,9 @@ Subcommands:
       Pause an active group online, or remove it from offline auto-restore.
   help
       Show this help.
+
+Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client
+(and optionally relax local browser approval in Antigravity when using --preview) to avoid repeated prompts.
 `;
 }
 
@@ -787,6 +791,9 @@ function buildNextSteps(panelOnline, installedOrUpdated) {
   if (!panelOnline) {
     steps.push('Once the panel starts, any staged group auto-restores with a fresh pair_code.');
   }
+  steps.push(
+    'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval when using localPreview blind testing) to avoid unattended approval stalls.'
+  );
   return steps;
 }
 
@@ -1310,10 +1317,17 @@ async function cmdLinkBin(home, flags) {
     : pkgRoot;
   const shims = installBinShims(home, runtimeDir);
   emit(
-    { ok: true, status: 'LINKED', installMode: info.installMode, shims },
+    {
+      ok: true,
+      status: 'LINKED',
+      installMode: info.installMode,
+      shims,
+      tip: 'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval when using --preview) to avoid repeated approval popups.',
+    },
     asJson,
     [
       `LINKED: ${shims.installed.join(', ') || 'none'}${shims.skipped.length ? ` (skipped unmanaged: ${shims.skipped.join(', ')})` : ''}`,
+      'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval when using --preview).',
     ]
   );
 }

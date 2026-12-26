@@ -126,6 +126,9 @@ Usage:
   envoy-pair [--name <name>] [--preview] [--repo] [--no-reverse] [--no-start] [--codex <id|self|latest>] [--agy <id|self|latest>] [--json]
   envoy-pair --version
   envoy-pair --help
+
+Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client
+(and optionally relax local browser approval in Antigravity when using --preview) to avoid repeated prompts.
 `);
 }
 
