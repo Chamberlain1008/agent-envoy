@@ -4,17 +4,21 @@ import {homedir} from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 import {verifyBundle} from './integrity.mjs';
-import {manager,freePort} from './manage.mjs';
+import {manager,freePort,panelPort} from './manage.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),home=homedir();
 process.umask(0o077);
-async function confirm(){
+async function confirm(autoYes=false){
+  if(autoYes)return true;
+  if(!process.stdin.isTTY)throw Error('CONFIRMATION_REQUIRED');
   const cli=createInterface({input:process.stdin,output:process.stdout});
   try{return (await cli.question('输入 YES 确认，其他输入取消 > ')).trim()==='YES'}
   finally{cli.close()}
 }
 async function run(){
   const op=process.argv[2]??'doctor';
-  if(!['verify','doctor','install','uninstall','recover'].includes(op)||process.argv.length>3)
+  const rest=process.argv.slice(3);
+  const autoYes=rest.length===1&&rest[0]==='--yes'&&['install','uninstall','recover'].includes(op);
+  if(!['verify','doctor','install','uninstall','recover'].includes(op)||(rest.length&&!autoYes))
     throw Error('USAGE');
   const info=verifyBundle(root);
   console.log('Envoy Desktop',info.version,info.localTest?'本地测试签名，未认证发行人':'请单独核对公钥指纹','· 包内文件校验通过');
@@ -22,10 +26,11 @@ async function run(){
   if(process.platform!=='darwin'||process.getuid()===0)throw Error('MAC_USER_REQUIRED');
   if(fs.realpathSync(home)!==home||fs.statSync(home).uid!==process.getuid())throw Error('HOME_UNSAFE');
   if(process.env.CODEX_HOME&&resolve(process.env.CODEX_HOME)!==join(home,'.codex'))throw Error('CUSTOM_CODEX_HOME');
-  const m=manager(home,root);
+  const port=panelPort();
+  const m=manager(home,root,{available:()=>freePort(port)});
   if(op==='uninstall'||op==='recover'){
     console.log('将撤销可核对的 Envoy 注册，保留历史、备份与手改内容。请先停用 AGY 中的 Envoy 自动化。');
-    console.log(await m.remove(confirm,op==='recover'));return;
+    console.log(await m.remove(()=>confirm(autoYes),op==='recover'));return;
   }
   let ok=true;
   const probe=async(label,fn)=>{
@@ -65,13 +70,13 @@ async function run(){
     if(!ok)process.exitCode=1;
     return;
   }
-  await probe('本机端口 48773',async()=>{if(!await freePort())throw Error('PORT_BUSY')});
+  await probe('本机端口 '+(port||'ephemeral'),async()=>{if(!await freePort(port))throw Error('PORT_BUSY')});
   if(!ok)throw Error('PRECHECK_FAILED');
   if(op==='doctor')return;
   console.log('配对后可按需只读分享用户选定的文本快照。模型可能上云。两轮复核可等对方空闲。仅在未中断且仍获授权时续读同组回执的同前缀 nextTicket。中断后按原房间与轮次恢复。纯文字快问收到 envoy_turn 时按票据读取，中断后省略 kept 恢复全部历史。重载两端 MCP 后询问使用方式。');
   console.log('将写入 ~/.local/share/envoy-desktop-v1、Codex 与 AGY 的 agent_envoy_local 和 envoy-pair 自动化。');
   console.log('配置备份在 ~/.local/state/envoy-install-v1。保留工具审批，安装后需手动启用。');
-  const result=await m.install(confirm);
+  const result=await m.install(()=>confirm(autoYes));
   console.log(result);
   if(result==='INSTALLED')console.log('请在 AGY 启用 Envoy 自动化，纯文字快问收到 envoy_turn 时按票据读取，中断后省略 kept 恢复全部历史。重载两端 MCP 后打开 http://127.0.0.1:48773/ 。在主对话说「我第一次用 Envoy，请带我上手，先别发消息」。');
     console.log('配对后可一次对比两张截图，或按需查阅最多四份已确认的文本附件。');

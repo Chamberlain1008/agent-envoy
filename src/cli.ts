@@ -22,6 +22,7 @@ GitHub Issues (gh), or a private local directory.
 
 Usage:
   agent-envoy mcp                                      Start MCP stdio server
+  agent-envoy desktop <subcommand> [options]           macOS Desktop pairing CLI (doctor|install|uninstall|recover|status|chats|pair|start|pause)
   agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness
   agent-envoy install-skill [--target <dir>] [--agent antigravity|claude|codex] [--dry-run]
   agent-envoy redact-check [--strict-emails]           Scan stdin for secrets/PII
@@ -132,6 +133,14 @@ async function main(): Promise<void> {
     case "mcp": {
       const server = createEnvoyServer();
       await server.connect(new StdioServerTransport());
+      return;
+    }
+    case "desktop": {
+      const desktopCliUrl = new URL("../desktop/cli.mjs", import.meta.url).href;
+      const mod = (await import(desktopCliUrl)) as {
+        runDesktopCli: (desktopArgs: string[]) => Promise<void>;
+      };
+      await mod.runDesktopCli(args.slice(1));
       return;
     }
     case "doctor":

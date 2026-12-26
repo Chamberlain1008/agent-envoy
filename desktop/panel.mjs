@@ -208,9 +208,9 @@ export function servers(pair,port=48773,options={}){
   });
   const hosts=new Set();
   const rpc=http.createServer(async(req,res)=>{
-    if(req.method!=='POST'||!['/call','/image','/file'].includes(req.url))return json(res,{},404);
+    if(req.method!=='POST'||!['/call','/image','/file','/admin'].includes(req.url))return json(res,{},404);
     try{
-      const upload=req.url==='/image',file=req.url==='/file';
+      const upload=req.url==='/image',file=req.url==='/file',admin=req.url==='/admin';
       const data=await input(req,file?fileWire:upload?imageWire:undefined);
       if(file)checkFile(data);
       else if(data.file_data!==undefined||data.file_kind!==undefined)throw Error('INVALID_FILE');
@@ -218,6 +218,18 @@ export function servers(pair,port=48773,options={}){
       else if(data.upload!==undefined)throw Error('INVALID_IMAGE');
       if(!committed()||generation&&data.generation!==generation)
         return json(res,{status:'RELOAD_REQUIRED',isError:true},409);
+      if(admin){
+        if(!data||typeof data!=='object'||Array.isArray(data))throw Error('BAD_ACTION');
+        if(data.op==='status')return json(res,{status:'ONLINE',...pair.status()});
+        if(data.op==='list')return json(res,{status:'ONLINE',catalog:pair.list(),desk:pair.status()});
+        if(data.op==='set'){
+          if(!data.group||typeof data.group!=='object'||Array.isArray(data.group))throw Error('BAD_ACTION');
+          const result=pair.set({...data.group,revision:data.group.revision??pair.revision});
+          return committed()?json(res,{status:'ONLINE',...result}):
+            json(res,{status:'RELOAD_REQUIRED',isError:true},409);
+        }
+        throw Error('BAD_ACTION');
+      }
       if(data.op==='health')return json(res,pair.diagnostics?.()??{status:'ONLINE',active:pair.active,hosts:[...hosts],
         verified:!!pair.probe?.verified,latest:pair.events[0]?.kind});
       // A continuation can only return on the still-open AGY request.

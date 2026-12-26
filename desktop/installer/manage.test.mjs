@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {manager} from './manage.mjs';
+import {manager,freePort,panelPort} from './manage.mjs';
 import {configure} from './config.mjs';
 import {verifyBundle} from './integrity.mjs';
 
@@ -167,6 +167,17 @@ test('separate volumes blocked before install',async t=>{
   assert.equal(m.state(),null);
   assert.deepEqual(m.targets.map(read),[c,a,null]);
 });
+test('panelPort validates ENVOY_PANEL_PORT and freePort(0) probes ephemerally',async()=>{
+  assert.equal(panelPort({}),48773);
+  assert.equal(panelPort({ENVOY_PANEL_PORT:''}),48773);
+  assert.equal(panelPort({ENVOY_PANEL_PORT:'0'}),0);
+  assert.equal(panelPort({ENVOY_PANEL_PORT:'49000'}),49000);
+  for(const bad of ['abc','-1','65536','48773.5',' 80']){
+    assert.throws(()=>panelPort({ENVOY_PANEL_PORT:bad}),/INVALID_PORT/);
+  }
+  await assert.rejects(freePort(-1),/INVALID_PORT/);
+  assert.equal(await freePort(0),true);
+});
 test('built CLI in a fresh temporary home: verify, install, doctor, duplicate install, uninstall',
   {skip:!process.env.ENVOY_TEST_BUNDLE},async t=>{
   const {DatabaseSync}=await import('node:sqlite');
@@ -181,13 +192,17 @@ test('built CLI in a fresh temporary home: verify, install, doctor, duplicate in
   fixtureDb('.gemini/antigravity/conversation_summaries.db',`CREATE TABLE conversation_summaries(conversation_id,title,not_fully_idle,status,nesting_depth,killed,last_modified_time);
     CREATE TABLE conversations_fts(conversation_id,archived);
     INSERT INTO conversation_summaries VALUES('00000000-aaaa-aaaa-aaaa-000000000002','example',0,'CASCADE_RUN_STATUS_IDLE',0,0,0)`);
-  // The developer panel owns 48773. Use an ephemeral test port only for this fixture's bind probe.
-  const port=join(home,'test-port.cjs');
-  fs.writeFileSync(port,"const net=require('node:net'),listen=net.Server.prototype.listen;net.Server.prototype.listen=function(p,...rest){return listen.call(this,p===48773?0:p,...rest)}");
-  const command=op=>spawnSync(join(root,'envoy-desktop'),[op],{input:'YES\n',encoding:'utf8',
-    env:{HOME:home,PATH:process.env.PATH,NODE_OPTIONS:'--require="'+port+'"'}});
-  for(const [op,expect] of [['verify','校验通过'],['doctor','NEW'],['install','INSTALLED'],['doctor','INSTALLED'],['install','同版不改写'],['uninstall','REMOVED']]){
-    const r=command(op);assert.equal(r.status,0,r.stderr+r.stdout);assert.ok(r.stdout.includes(expect),r.stdout);
+  // The developer panel owns 48773. Use ENVOY_PANEL_PORT=0 for this fixture's bind probe.
+  const command=(...args)=>spawnSync(join(root,'envoy-desktop'),args,{encoding:'utf8',
+    env:{HOME:home,PATH:process.env.PATH,ENVOY_PANEL_PORT:'0'}});
+  const noYes=command('install');
+  assert.notEqual(noYes.status,0);
+  assert.match(noYes.stderr,/CONFIRMATION_REQUIRED/);
+  const badFlag=command('doctor','--yes');
+  assert.notEqual(badFlag.status,0);
+  assert.match(badFlag.stderr,/USAGE/);
+  for(const [args,expect] of [[['verify'],'校验通过'],[['doctor'],'NEW'],[['install','--yes'],'INSTALLED'],[['doctor'],'INSTALLED'],[['install','--yes'],'同版不改写'],[['uninstall','--yes'],'REMOVED']]){
+    const r=command(...args);assert.equal(r.status,0,r.stderr+r.stdout);assert.ok(r.stdout.includes(expect),r.stdout);
   }
   assert.equal(read(join(home,'.codex/config.toml')),c);
   assert.equal(read(join(home,'.gemini/config/mcp_config.json')),a);

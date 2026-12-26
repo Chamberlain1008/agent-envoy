@@ -20,7 +20,7 @@ fs.mkdirSync(meter);
 for(const f of ['package.json','package-lock.json','tokens.mjs'])copy(join('desktop/meter',f),meter);
 ci(meter);
 execFileSync(process.execPath,['node_modules/typescript/bin/tsc','--outDir',join(dest,'dist')],{stdio:'inherit'});
-for(const f of ['room-stats.mjs','context-cost.mjs','turn.mjs','files.mjs','lean.mjs','incremental.mjs','images.mjs','image-source.mjs','limits.mjs','receipts.mjs','quick.mjs','reverse.mjs','consult.mjs','profiles.mjs','desk.mjs','tasks.mjs','codex-queue.mjs','app.js','ui.mjs','view.mjs','index.html','style.css','catalog.mjs','client.mjs','codex.mjs','deployment.mjs','handoff.mjs','mcp.mjs','pair.mjs','panel.mjs','README.md'])
+for(const f of ['room-stats.mjs','context-cost.mjs','turn.mjs','files.mjs','lean.mjs','incremental.mjs','images.mjs','image-source.mjs','limits.mjs','receipts.mjs','quick.mjs','reverse.mjs','consult.mjs','profiles.mjs','desk.mjs','tasks.mjs','codex-queue.mjs','app.js','ui.mjs','view.mjs','index.html','style.css','catalog.mjs','cli.mjs','client.mjs','codex.mjs','deployment.mjs','handoff.mjs','mcp.mjs','pair.mjs','panel.mjs','README.md'])
   copy(join('desktop',f),join(dest,'desktop'));
 for(const f of ['config.mjs','integrity.mjs','icons.mjs','manage.mjs','main.mjs'])copy(join(source,f),tool);
 copy('LICENSE',out);

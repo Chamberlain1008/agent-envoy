@@ -24,6 +24,22 @@
 
 ## 第一次使用
 
+也可以不点网页下拉框，直接用 CLI 安装、体检与配对（所有子命令均支持 `--json`，非交互环境需显式加 `--yes`）：
+
+```bash
+npx -y github:Chamberlain1008/agent-envoy desktop doctor --json
+npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json
+npx -y github:Chamberlain1008/agent-envoy desktop status --json
+npx -y github:Chamberlain1008/agent-envoy desktop chats --limit 10 --json
+npx -y github:Chamberlain1008/agent-envoy desktop pair --latest --json
+npx -y github:Chamberlain1008/agent-envoy desktop pause <id-or-name> --json
+npx -y github:Chamberlain1008/agent-envoy desktop start <id-or-name> --json
+npx -y github:Chamberlain1008/agent-envoy desktop uninstall --yes --json
+npx -y github:Chamberlain1008/agent-envoy desktop recover --yes --json
+```
+
+`pair` 支持 `--latest`、`--codex <uuid|self|latest>`、`--agy <uuid|latest>`、`--name <name>`、`--no-reverse` 和 `--no-start`（在线时直走私有 `0700` Unix 套接字 `POST /admin`，不会暴露到 HTTP 面板或 MCP；离线时暂存进 `groups.json` 与 `recent`，等面板启动后自动恢复）。已有手动/原型安装时 `install` 会保留原配置并返回 `ALREADY_CONFIGURED`，不会覆盖。
+
 1. 启用 Antigravity 中的 Envoy 本机协作，重载两端 MCP。打开 [本机面板](http://127.0.0.1:48773/)，点「新建组合」。首次使用会直接打开选择界面。
 2. 每端各选一个已有对话，用名称或短编号搜索。可以自定组名，留空则根据对话名生成。点「保存并开始」。仅保存的组合可以随时开启。
 3. 在 Codex 主对话里说「请通过 Envoy 让 Gemini 后台只读评审当前方案，重点看遗漏。发出后我先做别的，收到回信再继续」。也可以点面板里的「复制指令」，粘贴到对应的主对话并补上具体问题。网页本身不发送正文。

@@ -20,7 +20,9 @@
 
 安装包附带 SKILL.md，不改其他项目的 AGENTS.md，也不自动覆盖个人技能。桌面配对只连接本机对话。
 
-解压后在当前目录执行 `./envoy-desktop verify`，再执行 `./envoy-desktop install`。安装确认时输入 YES。只支持默认用户目录、当前用户和已安装 Node.js 22.13+ 的 Mac。需要两端均已运行并各有一个主对话。测试签名只能查包内一致性，无法证明发布者身份。应在运行前独立核对外部提供的压缩包 SHA-256 与公钥指纹。
+解压后在当前目录执行 `./envoy-desktop verify`，再执行 `./envoy-desktop install`。安装确认时输入 YES（脚本或非交互终端请显式传 `--yes`；非 TTY 省略 `--yes` 会直接报错 `CONFIRMATION_REQUIRED` 而不会挂起等待 stdin）。`uninstall` 和 `recover` 同样支持 `--yes`；也可通过 `ENVOY_PANEL_PORT` 覆盖探测端口（默认 `48773`，`0` 仅用于隔离测试）。只支持默认用户目录、当前用户和已安装 Node.js 22.13+ 的 Mac。需要两端均已运行并各有一个主对话。测试签名只能查包内一致性，无法证明发布者身份。应在运行前独立核对外部提供的压缩包 SHA-256 与公钥指纹。
+
+若直接通过 npm/npx 使用（无需先手动打包），可执行 `npx -y github:Chamberlain1008/agent-envoy desktop doctor|install --yes --pair-latest|status|chats|pair|start|pause|uninstall --yes|recover --yes`（支持 `--json`）。
 
 在 AGY 自动化中启用 Envoy，重新加载两端 MCP，在 http://127.0.0.1:48773/ 新建组合，各选一个主对话，点「保存并开始」。支持同时开启多组，主对话和助手均不能重复选择。可在组合设置中暂存尚未提交给 Codex 的后台回信，恢复后按到达顺序续接。已入队的通知无法撤回。服务重启时，上次启用且两端主对话仍在的组合会自动以新会话恢复（生成新 `pair_code`，「暂存后台回信」重置为关闭，「允许 AGY 通知 Codex」默认开启并保留按组手动关闭的偏好）；已手动暂停、缺少主对话或启动时目录不可读的组合保持暂停，后者留在「恢复可用组合」中供核对或重试（设置 `ENVOY_NO_AUTO_RESTORE=1` 可改回重启全暂停）。请在 Codex 主对话说「使用 Envoy 自测与 Gemini 的配对，等待并核对回信」。没有工具身份的宿主仅能由本次 Codex 原终端使用内置入口，不手填会话 ID。调用模型可能消耗额度。房间明文保存在当前用户目录，不发送秘密与隐私数据。关闭网页不等于暂停。
 

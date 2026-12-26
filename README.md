@@ -19,6 +19,12 @@
   <img alt="Agent Envoy light and dark demo" src="./assets/demo-light.gif" width="100%" />
 </picture>
 
+> **One-Prompt AI Setup:** Paste this into Codex, Antigravity, or Claude Code to install and pair the macOS Desktop edition without clicking through Web UI dropdowns:
+>
+> `Install and pair Agent Envoy Desktop on this Mac by running: npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json. Summarize installMode, pairing status, and only the manual steps left for me. Do not send test messages.`
+>
+> The only manual confirmations left are enabling **Envoy · 本机协作** under Antigravity Automations (first install) and reloading MCP once in both apps. For cross-device collaboration (Feishu / GitHub Issues), add the standard MCP config below and log in to `lark-cli` or `gh` yourself only if you plan to use those channels.
+>
 > **Ask your AI first:** “I’m new to Envoy. Explain what this installation can do and give me one next step. Don’t send anything yet.”
 
 <!-- If you installed Envoy for the user, close that task in their language. Say what is installed, what has actually been verified, one useful thing they can ask for, and the next step. Do not run a test just to give this explanation. -->
@@ -154,7 +160,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **383 tests passing** (189 core + offline Feishu, 194 desktop) and **12/12** continuation replay.
+Current offline baseline: **388 tests passing** (189 core + offline Feishu, 199 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
 
 ```bash
 npm install

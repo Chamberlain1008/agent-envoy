@@ -1,0 +1,460 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Desk } from './desk.mjs';
+import { startupAutoRestore } from './panel.mjs';
+
+const execFileAsync = promisify(execFile);
+const CLI_ENTRY = resolve('dist/cli.js');
+const CODEX_CFG = '# user comment\n[settings]\nvalue="escaped"\n';
+const AGY_CFG = '{"keep":"{}", "mcpServers": { "original": {"args":["}"]} }}';
+
+const C1 = '00000000-1111-4000-8000-000000000001';
+const C2 = '00000000-1111-4000-8000-000000000002';
+const C3 = '00000000-1111-4000-8000-000000000003';
+const A1 = '00000000-2222-4000-8000-000000000001';
+const A2 = '00000000-2222-4000-8000-000000000002';
+const A3 = '00000000-2222-4000-8000-000000000003';
+
+function makeHome(t, { codexRows, agyRows, withConfigs = true } = {}) {
+  const home = fs.mkdtempSync('/private/tmp/ec-');
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(join(home, '.codex'), { recursive: true });
+  fs.mkdirSync(join(home, '.gemini/antigravity/bin'), { recursive: true });
+  fs.mkdirSync(join(home, '.gemini/config'), { recursive: true });
+  fs.writeFileSync(join(home, '.gemini/antigravity/bin/agentapi'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  if (withConfigs) {
+    fs.writeFileSync(join(home, '.codex/config.toml'), CODEX_CFG, { mode: 0o600 });
+    fs.writeFileSync(join(home, '.gemini/config/mcp_config.json'), AGY_CFG, { mode: 0o600 });
+  }
+  const cRows = codexRows ?? [
+    [C1, 'Alpha Codex', 300],
+    [C2, 'Beta Codex', 200],
+    [C3, 'Gamma Codex', 100],
+  ];
+  const aRows = agyRows ?? [
+    [A1, 'Alpha AGY', 300],
+    [A2, 'Beta AGY', 200],
+    [A3, 'Gamma AGY', 100],
+  ];
+  const cDb = new DatabaseSync(join(home, '.codex/state_5.sqlite'));
+  try {
+    cDb.exec('CREATE TABLE threads(id,name,archived,source,attached_thread_parent_id,tokens_used,updated_at)');
+    const ins = cDb.prepare("INSERT INTO threads VALUES(?,?,0,'cli',NULL,1000,?)");
+    for (const [id, title, ts] of cRows) ins.run(id, title, ts);
+  } finally {
+    cDb.close();
+  }
+  const aDb = new DatabaseSync(join(home, '.gemini/antigravity/conversation_summaries.db'));
+  try {
+    aDb.exec(`CREATE TABLE conversation_summaries(conversation_id,title,not_fully_idle,status,nesting_depth,killed,step_count,last_modified_time);
+      CREATE TABLE conversations_fts(conversation_id,archived);`);
+    const ins = aDb.prepare("INSERT INTO conversation_summaries VALUES(?,?,0,'CASCADE_RUN_STATUS_IDLE',0,0,10,?)");
+    for (const [id, title, ts] of aRows) ins.run(id, title, ts);
+  } finally {
+    aDb.close();
+  }
+  return home;
+}
+
+async function runCli(home, args, extraEnv = {}) {
+  const env = { HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', ...extraEnv };
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [CLI_ENTRY, 'desktop', ...args], {
+      env,
+      timeout: 15000,
+    });
+    return { code: 0, stdout, stderr, json: tryJson(stdout) };
+  } catch (e) {
+    return { code: e.code ?? 1, stdout: e.stdout ?? '', stderr: e.stderr ?? '', json: tryJson(e.stdout ?? '') };
+  }
+}
+
+function tryJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function unixPost(socketPath, path, body) {
+  const raw = JSON.stringify(body);
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = http.request(
+      {
+        socketPath,
+        path,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(raw) },
+      },
+      (res) => {
+        let out = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (out += c));
+        res.on('end', () => resolvePromise({ statusCode: res.statusCode, data: JSON.parse(out) }));
+      }
+    );
+    req.on('error', rejectPromise);
+    req.end(raw);
+  });
+}
+
+test('help works, bad flags return USAGE, non-TTY install fails immediately with CONFIRMATION_REQUIRED', async (t) => {
+  const home = makeHome(t);
+  const help = await runCli(home, ['--help']);
+  assert.equal(help.code, 0);
+  assert.match(help.stdout, /agent-envoy desktop/);
+
+  const badFlag = await runCli(home, ['doctor', '--unknown', '--json']);
+  assert.equal(badFlag.code, 1);
+  assert.equal(badFlag.json?.status, 'USAGE');
+
+  const noYes = await runCli(home, ['install', '--json']);
+  assert.equal(noYes.code, 1);
+  assert.equal(noYes.json?.status, 'CONFIRMATION_REQUIRED');
+  assert.equal(fs.existsSync(join(home, '.local/share/envoy-desktop-v1')), false);
+
+  const badName = await runCli(home, ['install', '--yes', '--name', 'x', '--json']);
+  assert.equal(badName.code, 1);
+  assert.equal(badName.json?.status, 'USAGE');
+});
+
+test('hermetic managed lifecycle: doctor, install, standalone mcp & meter, idempotent re-run, uninstall', async (t) => {
+  const home = makeHome(t);
+
+  const doc0 = await runCli(home, ['doctor', '--json']);
+  assert.equal(doc0.code, 0, doc0.stdout + doc0.stderr);
+  assert.equal(doc0.json.ok, true);
+  assert.equal(doc0.json.installMode, 'none');
+  assert.equal(doc0.json.panel, 'OFFLINE');
+  assert.equal(doc0.json.checks.catalog.codexCount, 3);
+  assert.equal(doc0.json.checks.catalog.agyCount, 3);
+  assert.ok(!doc0.stdout.includes('Alpha Codex'));
+  assert.ok(!doc0.stdout.includes('Alpha AGY'));
+  assert.ok(!doc0.stdout.includes(C1));
+
+  const inst = await runCli(home, ['install', '--yes', '--json']);
+  assert.equal(inst.code, 0, inst.stdout + inst.stderr);
+  assert.equal(inst.json.status, 'INSTALLED');
+  assert.equal(inst.json.installMode, 'managed');
+  assert.ok(Array.isArray(inst.json.nextSteps) && inst.json.nextSteps.length > 0);
+
+  const dest = join(home, '.local/share/envoy-desktop-v1');
+  assert.ok(fs.existsSync(join(dest, 'READY')));
+  assert.ok(fs.existsSync(join(dest, 'desktop/cli.mjs')));
+  assert.ok(fs.existsSync(join(home, '.gemini/config/sidecars/envoy-pair/sidecar.json')));
+
+  // Installed mcp.mjs runs independently against its own node_modules.
+  const client = new Client({ name: 'cli-test', version: '1' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [join(dest, 'desktop/mcp.mjs'), 'codex'],
+      env: { HOME: home, CODEX_THREAD_ID: '' },
+    })
+  );
+  try {
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, 9);
+  } finally {
+    await client.close();
+  }
+
+  // Installed meter/tokens.mjs runs independently in a Worker.
+  const counts = await new Promise((resolvePromise, rejectPromise) => {
+    const w = new Worker(pathToFileURL(join(dest, 'desktop/meter/tokens.mjs')), {
+      workerData: ['hello world'],
+      execArgv: [],
+      env: {},
+    });
+    w.once('message', (m) => {
+      w.terminate();
+      resolvePromise(m);
+    });
+    w.once('error', rejectPromise);
+  });
+  assert.deepEqual(counts, [2]);
+
+  // Idempotent re-run returns UNCHANGED.
+  const again = await runCli(home, ['install', '--yes', '--json']);
+  assert.equal(again.code, 0, again.stdout + again.stderr);
+  assert.equal(again.json.status, 'UNCHANGED');
+
+  // Non-TTY uninstall without --yes fails closed.
+  const unNoYes = await runCli(home, ['uninstall', '--json']);
+  assert.equal(unNoYes.code, 1);
+  assert.equal(unNoYes.json?.status, 'CONFIRMATION_REQUIRED');
+
+  const un = await runCli(home, ['uninstall', '--yes', '--json']);
+  assert.equal(un.code, 0, un.stdout + un.stderr);
+  assert.equal(un.json.status, 'REMOVED');
+  assert.equal(fs.readFileSync(join(home, '.codex/config.toml'), 'utf8'), CODEX_CFG);
+  assert.equal(fs.readFileSync(join(home, '.gemini/config/mcp_config.json'), 'utf8'), AGY_CFG);
+  assert.equal(fs.existsSync(join(home, '.gemini/config/sidecars/envoy-pair/sidecar.json')), false);
+});
+
+test('manual/prototype install is detected cleanly, preserved, and supports --pair-latest; partial config fails closed', async (t) => {
+  const home = makeHome(t);
+  const manualPanel = join(home, '.local/share/envoy-desktop/desktop/panel.mjs');
+  fs.mkdirSync(join(manualPanel, '..'), { recursive: true });
+  fs.writeFileSync(manualPanel, '// simulated manual panel\n');
+  const codexManual = `${CODEX_CFG}\n[mcp_servers.agent_envoy_local]\ncommand = "node"\nargs = ["/opt/envoy/mcp.mjs", "codex"]\n`;
+  const agyManual = JSON.stringify({
+    keep: '{}',
+    mcpServers: {
+      original: { args: ['}'] },
+      agent_envoy_local: { command: 'node', args: ['/opt/envoy/mcp.mjs', 'agy'] },
+    },
+  });
+  const sidecarPath = join(home, '.gemini/config/sidecars/envoy-pair/sidecar.json');
+  fs.mkdirSync(join(sidecarPath, '..'), { recursive: true });
+  const sidecarManual = JSON.stringify({ command: 'node', args: [manualPanel] });
+  fs.writeFileSync(join(home, '.codex/config.toml'), codexManual, { mode: 0o600 });
+  fs.writeFileSync(join(home, '.gemini/config/mcp_config.json'), agyManual, { mode: 0o600 });
+  fs.writeFileSync(sidecarPath, sidecarManual, { mode: 0o600 });
+
+  const doc = await runCli(home, ['doctor', '--json']);
+  assert.equal(doc.code, 0, doc.stdout + doc.stderr);
+  assert.equal(doc.json.ok, true);
+  assert.equal(doc.json.installMode, 'manual');
+
+  const inst = await runCli(home, ['install', '--yes', '--json']);
+  assert.equal(inst.code, 0, inst.stdout + inst.stderr);
+  assert.equal(inst.json.status, 'ALREADY_CONFIGURED');
+  assert.equal(inst.json.installMode, 'manual');
+
+  const instPair = await runCli(home, ['install', '--yes', '--pair-latest', '--json']);
+  assert.equal(instPair.code, 0, instPair.stdout + instPair.stderr);
+  assert.equal(instPair.json.status, 'ALREADY_CONFIGURED');
+  assert.equal(instPair.json.installResult, 'MANUAL_EXISTING');
+  assert.equal(instPair.json.pairing.status, 'STAGED');
+  assert.equal(instPair.json.pairing.group.codex, C1);
+  assert.equal(instPair.json.pairing.group.agy, A1);
+  assert.equal(fs.readFileSync(join(home, '.codex/config.toml'), 'utf8'), codexManual);
+  assert.equal(fs.readFileSync(join(home, '.gemini/config/mcp_config.json'), 'utf8'), agyManual);
+  assert.equal(fs.readFileSync(sidecarPath, 'utf8'), sidecarManual);
+
+  // Partial foreign Codex config fails closed with MCP_EXISTS.
+  const partialCodex = makeHome(t);
+  fs.appendFileSync(join(partialCodex, '.codex/config.toml'), '\n[mcp_servers.agent_envoy_local]\ncommand = "x"\nargs = []\n');
+  const failCodex = await runCli(partialCodex, ['install', '--yes', '--json']);
+  assert.equal(failCodex.code, 1);
+  assert.equal(failCodex.json?.status, 'MCP_EXISTS');
+
+  // Partial foreign sidecar fails closed with SIDECAR_EXISTS.
+  const partialSide = makeHome(t);
+  const sideDir = join(partialSide, '.gemini/config/sidecars/envoy-pair');
+  fs.mkdirSync(sideDir, { recursive: true });
+  fs.writeFileSync(join(sideDir, 'sidecar.json'), '{}');
+  const failSide = await runCli(partialSide, ['install', '--yes', '--json']);
+  assert.equal(failSide.code, 1);
+  assert.equal(failSide.json?.status, 'SIDECAR_EXISTS');
+});
+
+test('offline status/chats/pair/pause/start, idempotency, title dedup, --codex self, and autoRestore', async (t) => {
+  const home = makeHome(t, {
+    codexRows: [
+      [C1, 'Same Title', 300],
+      [C2, 'Same Title', 200],
+      [C3, 'same title', 100],
+    ],
+    agyRows: [
+      [A1, 'Same AGY', 300],
+      [A2, 'Same AGY', 200],
+      [A3, 'Same AGY', 100],
+    ],
+  });
+  const pairDir = join(home, '.local/state/envoy-pair');
+
+  // Status on fresh home must NOT create envoy-pair directory or groups.json.
+  const st0 = await runCli(home, ['status', '--json']);
+  assert.equal(st0.code, 0, st0.stdout + st0.stderr);
+  assert.equal(st0.json.panel, 'OFFLINE');
+  assert.deepEqual(st0.json.groups, []);
+  assert.equal(fs.existsSync(pairDir), false);
+
+  const chats = await runCli(home, ['chats', '--limit', '2', '--json']);
+  assert.equal(chats.code, 0, chats.stdout + chats.stderr);
+  assert.equal(chats.json.codex.length, 2);
+  assert.equal(chats.json.agy.length, 2);
+  assert.equal(chats.json.codex[0].pairedGroup, null);
+  assert.ok(chats.json.codex[0].context);
+
+  const noSel = await runCli(home, ['pair', '--json']);
+  assert.equal(noSel.code, 1);
+  assert.equal(noSel.json?.status, 'SELECTOR_REQUIRED');
+
+  const noSelf = await runCli(home, ['pair', '--codex', 'self', '--agy', A1, '--json'], { CODEX_THREAD_ID: '' });
+  assert.equal(noSelf.code, 1);
+  assert.equal(noSelf.json?.status, 'NO_SELF_THREAD');
+
+  // Pair #1 and repeat idempotently.
+  const p1 = await runCli(home, ['pair', '--latest', '--json']);
+  assert.equal(p1.code, 0, p1.stdout + p1.stderr);
+  assert.equal(p1.json.status, 'STAGED');
+  assert.equal(p1.json.autoRestoreOnStart, true);
+  assert.equal(p1.json.group.name, 'Same Title × Same AGY');
+  assert.equal(p1.json.group.reverseEnabled, true);
+
+  const p1Repeat = await runCli(home, ['pair', '--latest', '--json']);
+  assert.equal(p1Repeat.code, 0, p1Repeat.stdout + p1Repeat.stderr);
+  assert.equal(p1Repeat.json.status, 'STAGED');
+  assert.equal(p1Repeat.json.group.id, p1.json.group.id);
+
+  // Pair #2 via --codex self & --no-reverse & --no-start deduplicates title with (2).
+  const p2 = await runCli(home, ['pair', '--codex', 'self', '--agy', A2, '--no-reverse', '--no-start', '--json'], {
+    CODEX_THREAD_ID: C2,
+  });
+  assert.equal(p2.code, 0, p2.stdout + p2.stderr);
+  assert.equal(p2.json.status, 'PAIRED_PAUSED');
+  assert.equal(p2.json.autoRestoreOnStart, false);
+  assert.equal(p2.json.group.reverseEnabled, false);
+  assert.equal(p2.json.group.name, 'Same Title × Same AGY (2)');
+
+  // Pair #3 explicitly with case-insensitive collision deduplicates with (3).
+  // (Calling pair --latest here would idempotently re-select already-paired #1 C1 x A1.)
+  const p3Idem = await runCli(home, ['pair', '--latest', '--json']);
+  assert.equal(p3Idem.code, 0, p3Idem.stdout + p3Idem.stderr);
+  assert.equal(p3Idem.json.status, 'STAGED');
+  assert.equal(p3Idem.json.group.id, p1.json.group.id);
+
+  const p3 = await runCli(home, ['pair', '--codex', C3, '--agy', A3, '--json']);
+  assert.equal(p3.code, 0, p3.stdout + p3.stderr);
+  assert.equal(p3.json.group.codex, C3);
+  assert.equal(p3.json.group.agy, A3);
+  assert.equal(p3.json.group.name, 'same title × Same AGY (3)');
+
+  // Offline pause / start toggles recent.
+  const paused = await runCli(home, ['pause', p3.json.group.name, '--json']);
+  assert.equal(paused.code, 0, paused.stdout + paused.stderr);
+  assert.equal(paused.json.status, 'PAUSED_OFFLINE');
+  assert.equal(paused.json.autoRestoreOnStart, false);
+
+  const started = await runCli(home, ['start', p3.json.group.id, '--json']);
+  assert.equal(started.code, 0, started.stdout + started.stderr);
+  assert.equal(started.json.status, 'STAGED');
+  assert.equal(started.json.autoRestoreOnStart, true);
+
+  // Boot Desk + startupAutoRestore activates staged pairs with reverse enabled and pairCode.
+  const list = () => ({
+    codex: [C1, C2, C3].map((id, i) => ({ id, title: `C${i}`, busy: false })),
+    agy: [A1, A2, A3].map((id, i) => ({ id, title: `A${i}`, busy: false })),
+  });
+  const noop = async () => true;
+  const desk = new Desk(pairDir, list, noop, noop, noop, undefined, noop);
+  const restored = startupAutoRestore(desk, {});
+  assert.equal(restored.restored, 2);
+  const activeGroups = desk.status().groups.filter((g) => g.active);
+  assert.equal(activeGroups.length, 2);
+  for (const g of activeGroups) {
+    assert.equal(g.reverse.enabled, true);
+    assert.match(g.pairCode, /^[a-f0-9]{8}$/);
+  }
+  const pausedGroup = desk.status().groups.find((g) => g.id === p2.json.group.id);
+  assert.equal(pausedGroup.active, false);
+  assert.equal(pausedGroup.reverse.enabled, false);
+});
+
+test('online status/pair/pause/start over Unix socket /admin while HTTP web rejects /admin', async (t) => {
+  const home = makeHome(t);
+  const inst = await runCli(home, ['install', '--yes', '--json']);
+  assert.equal(inst.code, 0, inst.stdout + inst.stderr);
+  const tx = JSON.parse(fs.readFileSync(join(home, '.local/state/envoy-install-v1/transaction.json'), 'utf8'));
+  const dest = join(home, '.local/share/envoy-desktop-v1');
+  const pairDir = join(home, '.local/state/envoy-pair');
+  fs.mkdirSync(pairDir, { recursive: true, mode: 0o700 });
+  const sockPath = join(pairDir, `bridge-${tx.id}.sock`);
+
+  const { Desk: ManagedDesk } = await import(pathToFileURL(join(dest, 'desktop/desk.mjs')));
+  const { servers: managedServers } = await import(pathToFileURL(join(dest, 'desktop/panel.mjs')));
+  const noop = async () => true;
+  const list = () => ({
+    codex: [
+      { id: C1, title: 'Live C1', busy: false },
+      { id: C2, title: 'Live C2', busy: false },
+    ],
+    agy: [
+      { id: A1, title: 'Live A1', busy: false },
+      { id: A2, title: 'Live A2', busy: false },
+    ],
+  });
+  const desk = new ManagedDesk(pairDir, list, noop, noop, noop, undefined, noop);
+  const { web, rpc } = managedServers(desk, 0);
+  web.listen(0, '127.0.0.1');
+  await once(web, 'listening');
+  rpc.listen(sockPath);
+  await once(rpc, 'listening');
+  t.after(() => {
+    web.closeAllConnections();
+    web.close();
+    rpc.close();
+    for (const p of desk.pairs.values()) {
+      clearTimeout(p.timer);
+      clearTimeout(p.reverse?.pending?.timer);
+      p.internal?.clear?.();
+    }
+  });
+
+  // Web HTTP server must reject /admin even with valid CSRF token, Host, and Origin.
+  const origin = `http://127.0.0.1:${web.address().port}`;
+  const html = await (await fetch(origin)).text();
+  const csrf = html.match(/name="session" content="([a-f0-9]+)"/)[1];
+  const noCsrf = await fetch(`${origin}/admin`, { method: 'POST' });
+  assert.equal(noCsrf.status, 403);
+  const withCsrf = await fetch(`${origin}/admin`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin, 'x-envoy-panel': csrf },
+    body: JSON.stringify({ op: 'status', generation: tx.id }),
+  });
+  assert.equal(withCsrf.status, 404);
+
+  // Unix socket /admin rejects wrong generation and bad op/group.
+  const wrongGen = await unixPost(sockPath, '/admin', { op: 'status', generation: '000000000000' });
+  assert.equal(wrongGen.statusCode, 409);
+  assert.equal(wrongGen.data.status, 'RELOAD_REQUIRED');
+  const badOp = await unixPost(sockPath, '/admin', { op: 'nope', generation: tx.id });
+  assert.equal(badOp.statusCode, 409);
+  assert.equal(badOp.data.status, 'BAD_ACTION');
+  const badSet = await unixPost(sockPath, '/admin', { op: 'set', group: null, generation: tx.id });
+  assert.equal(badSet.statusCode, 409);
+  assert.equal(badSet.data.status, 'BAD_ACTION');
+
+  // CLI online operations go through /admin cleanly.
+  const st = await runCli(home, ['status', '--json']);
+  assert.equal(st.code, 0, st.stdout + st.stderr);
+  assert.equal(st.json.panel, 'ONLINE');
+  assert.equal(st.json.groups.length, 0);
+
+  const paired = await runCli(home, ['pair', '--latest', '--json']);
+  assert.equal(paired.code, 0, paired.stdout + paired.stderr);
+  assert.equal(paired.json.status, 'PAIRED_AND_ACTIVE');
+  assert.equal(paired.json.panel, 'ONLINE');
+  assert.equal(desk.status().groups.length, 1);
+  assert.equal(desk.status().groups[0].active, true);
+  assert.match(paired.json.group.pairCode, /^[a-f0-9]{8}$/);
+
+  const repeat = await runCli(home, ['pair', '--latest', '--json']);
+  assert.equal(repeat.code, 0, repeat.stdout + repeat.stderr);
+  assert.equal(repeat.json.status, 'ALREADY_ACTIVE');
+
+  const paused = await runCli(home, ['pause', paired.json.group.name, '--json']);
+  assert.equal(paused.code, 0, paused.stdout + paused.stderr);
+  assert.equal(paused.json.status, 'PAUSED');
+  assert.equal(desk.status().groups[0].active, false);
+
+  const started = await runCli(home, ['start', paired.json.group.id, '--json']);
+  assert.equal(started.code, 0, started.stdout + started.stderr);
+  assert.equal(started.json.status, 'STARTED');
+  assert.equal(desk.status().groups[0].active, true);
+});

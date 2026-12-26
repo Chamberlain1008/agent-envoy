@@ -19,6 +19,12 @@
   <img alt="Agent Envoy 浅色与暗夜主题演示" src="./assets/demo-light.gif" width="100%" />
 </picture>
 
+> **AI 一句话安装与配对：** 直接把下面这段话发给 Codex、Antigravity 或 Claude Code，就能一键完成 macOS 桌面版安装与配对，不用自己点网页下拉框：
+>
+> `请帮我在这台 Mac 上安装并配对 Agent Envoy 桌面版：执行 npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json。结束后简短告诉我 installMode、配对结果和仅剩需要我手动确认的步骤，先别发测试消息。`
+>
+> 需要你手动做的只剩首次安装后在 Antigravity 启用 **Envoy · 本机协作** 自动化，以及在两端各重载一次 MCP。如果要用跨端协作（飞书 / GitHub Issue），按下方标准版配置接入 MCP，并仅在需要时自行登录 `lark-cli` 或 `gh`。
+>
 > **第一次用，直接问 AI：**「我第一次用 Envoy，告诉我这个版本能帮我做什么，下一步怎么做。先别发消息。」
 
 <!-- 如果你是帮用户安装的 AI，安装结束时请用用户的语言简短说明装了什么、实际验证到了哪一步，再给一句可直接用的示例和下一步。未经要求不要发测试消息。 -->
@@ -154,7 +160,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**383 项测试全部通过**（189 项核心与离线飞书测试、194 项桌面测试）+ **12/12** 续接回放。
+当前离线基线：**388 项测试全部通过**（189 项核心与离线飞书测试、199 项桌面测试）+ **20 项**安装器回归测试（带 `ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

@@ -24,7 +24,16 @@ function put(p,data,mode=0o600,guard=()=>{},createOnly=false){
     syncDir(dirname(p));
   }finally{if(stat(tmp))fs.unlinkSync(tmp)}
 }
-export async function freePort(port=48773){
+export function panelPort(env=process.env){
+  const raw=env?.ENVOY_PANEL_PORT;
+  if(raw===undefined||raw==='')return 48773;
+  check(/^\d+$/.test(String(raw)),'INVALID_PORT');
+  const n=Number(raw);
+  check(Number.isInteger(n)&&n>=0&&n<=65535,'INVALID_PORT');
+  return n;
+}
+export async function freePort(port=panelPort()){
+  check(Number.isInteger(port)&&port>=0&&port<=65535,'INVALID_PORT');
   return new Promise(resolve=>{
     const s=createServer(c=>c.destroy());
     s.once('error',()=>resolve(false));
