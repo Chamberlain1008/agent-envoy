@@ -3,11 +3,13 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.3`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.4`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2026-12-25)
+## Current Engineering Baseline (2026-12-26)
+- Desktop writes require the observed panel revision or a locked offline generation check. A panel holds the registry lock from startup through exit. Socket timeouts stop writes. An unreadable queue disables only its group.
+- Automatic pairing checks host IDs before selecting an unpaired peer. Unknown IDs stop pairing. `--no-reverse` applies to existing pairs too. Timed-out quick requests get one stall check without redelivery.
 - **Cross-device text protocol hardening**:
   - Turn reconciliation for uncertain remote deliveries, fail-closed identity/scope checks, bystander alerts, closed-room handling, and strict parity across online and offline redaction (including local paths, Feishu tokens, JSON/URL credentials, and cross-field assembled body scans).
   - Feishu `lark-cli 1.0.100` contract alignment: refreshable `needs_refresh` handling (`available === true`, `offline_access`, valid future `refreshExpiresAt`), official dot-delimited scope names, duplicate exact contact disambiguation (fail-closed), and plain-text `--text -` sends.

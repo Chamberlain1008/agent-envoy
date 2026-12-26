@@ -677,3 +677,22 @@ it("marks only strictly read-only standard MCP tools with readOnlyHint", async (
     assert.notEqual(byName.get(name)?.annotations?.readOnlyHint, true, name);
   }
 });
+
+it("does not report withdrawal when a peer wins R2 before append", async t => {
+  const { base, client, b, start } = await hosts(t);
+  const { roomUri } = await start();
+  const local = new LocalTransport(base);
+  const send = local.send.bind(local);
+  local.send = async input => {
+    assert.equal((await b.send({ ...reply, roomUri })).status, "SENT");
+    return send(input);
+  };
+  const a = client(local);
+  const result = await a.send({ roomUri, selfHandle: "codex", mode: "done",
+    nextTurn: "done", expectedRound: 1, content: "withdraw" });
+  assert.equal(result.status, "STALE_DECISION_CURSOR");
+  const state = await a.read(roomUri, { selfHandle: "codex" });
+  assert.equal(state.currentRound, 2);
+  assert.equal(state.messages[1].authorId, "agy");
+  assert.ok(!state.messages[2].accepted);
+});

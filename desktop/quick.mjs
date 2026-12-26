@@ -23,7 +23,7 @@ export async function waitReply(result,exchange,scope,role,body,seconds,reconstr
     (reviewed&&prefixOf(room.messages.slice(0,result.round-1))!==reviewed)||
     room.messages[result.round-1]?.body!==body||reconstruct(room)?.round!==result.round)return fallback('VERIFY_ROOM');
   if(response.status==='WAITING_FOR_PEER'&&room.currentRound===result.round)
-    return {...result,reply_status:'WAITING',...(response.receipt_id?{receipt_id:response.receipt_id}:{}),
+    return {...result,reply_status:'WAITING',...(response.peerStalled?{peerStalled:response.peerStalled}:{}),...(response.receipt_id?{receipt_id:response.receipt_id}:{}),
       instruction:'Keep roomUri for later. Use envoy_read on it. Never resend or poll.'};
   const msg=room.messages[result.round];
   if(!['DONE','PEER_TURN_ARRIVED'].includes(response.status)||room.currentRound!==result.round+1||

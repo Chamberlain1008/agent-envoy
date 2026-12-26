@@ -225,7 +225,7 @@ export function servers(pair,port=48773,options={}){
         if(data.op==='list')return json(res,{status:'ONLINE',catalog:pair.list(),desk:pair.status()});
         if(data.op==='set'){
           if(!data.group||typeof data.group!=='object'||Array.isArray(data.group))throw Error('BAD_ACTION');
-          const result=pair.set({...data.group,revision:data.group.revision??pair.revision});
+          const result=pair.set(data.group);
           return committed()?json(res,{status:'ONLINE',...result}):
             json(res,{status:'RELOAD_REQUIRED',isError:true},409);
         }
@@ -260,7 +260,7 @@ if(process.argv[1]&&fs.realpathSync(process.argv[1])===fileURLToPath(import.meta
   fs.mkdirSync(base,{recursive:true,mode:0o700});
   const st=fs.lstatSync(base);
   if(!st.isDirectory()||st.uid!==process.getuid()||st.mode&0o077)throw Error('PRIVATE_DIRECTORY_REQUIRED');
-  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview,desktopNotify);
+  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview,desktopNotify,{panel:true});
   const {web,rpc}=servers(desk);
   web.listen(48773,'127.0.0.1',()=>{
     if(fs.existsSync(socketPath)){

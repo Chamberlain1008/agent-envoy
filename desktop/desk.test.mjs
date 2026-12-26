@@ -1240,3 +1240,45 @@ test('queued reverse reviews handle FIFO promotion, expiry, revocation on disabl
   f.restart();
   assert.equal(f.d.status().groups[0].reverse.queued,0);
 });
+
+test('corrupt and unsafe journals are isolated without rewriting or replacing their groups',async t=>{
+  const f=fixture(t),bad=f.create(0),unsafe=f.create(1),good=f.create(2);
+  const path=id=>join(f.root,'tasks-'+f.d.pairs.get(id).pair.key+'.sqlite');
+  writeFileSync(path(bad),'broken journal',{mode:0o600});
+  writeFileSync(path(unsafe),'unsafe journal',{mode:0o600});
+  chmodSync(path(unsafe),0o644);
+  f.restart();
+  const restored=f.d.autoRestore();
+  assert.equal(restored.restored,1);
+  assert.deepEqual(restored.skipped.map(x=>x.error),['QUEUE_UNAVAILABLE','UNSAFE_QUEUE']);
+  assert.deepEqual(f.d.status().groups.map(x=>x.queueError),[true,true,false]);
+  assert.equal(f.d.pairs.get(good).active,true);
+  assert.equal((await ping(f,2)).status,'OPENED');
+  for(const id of [bad,unsafe]){
+    for(const action of ['start','remove','update'])assert.throws(()=>f.set(action,{id}),/QUEUE_UNAVAILABLE/);
+  }
+  assert.equal(readFileSync(path(bad),'utf8'),'broken journal');
+  assert.equal(readFileSync(path(unsafe),'utf8'),'unsafe journal');
+});
+
+test('an old reverse read cannot swallow the restarted session pump',async t=>{
+  const f=reverseTest(t),r=f.p.reverse;
+  let busy=true,release;
+  r.hasBusyTask=()=>busy;
+  await f.ask({content:'old request'});
+  f.p.engine.read=()=>new Promise(resolve=>{release=resolve});
+  busy=false;
+  const old=r.pump();
+  f.set('pause',{id:f.id});f.set('start',{id:f.id});
+  busy=true;
+  const next=await f.ask({content:'new request'});
+  assert.equal(next.queued,true);
+  busy=false;
+  const posted=new Promise(resolve=>{r.queue=async(...args)=>{resolve(args);return true}});
+  release(null);await old;
+  const [peer,ticket]=await posted;
+  assert.equal(peer,f.c[0]);
+  assert.equal(r.pending.room,next.roomUri);
+  assert.equal(r.pending.ticket,ticket);
+  assert.equal(r.backlog.length,0);
+});

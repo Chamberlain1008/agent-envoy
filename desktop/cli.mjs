@@ -112,7 +112,8 @@ Subcommands:
       List recent eligible Codex and Antigravity main chats (default limit: 10).
   pair [--auto|--latest] [--codex <uuid|self|latest>] [--agy <uuid|self|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview|--preview] [--allow-local-repo|--repo] [--json]
       Pair two chats online (via Unix socket /admin) or stage offline for auto-restore.
-      --auto binds the current Codex/Antigravity window (when env ID is present) to the latest unpaired peer.
+      --auto and omitted selectors use host IDs when present. Unknown IDs stop pairing.
+      --no-reverse also disables reverse notifications for an existing pair.
   access <id-or-name> [--preview <on|off>] [--repo <on|off>] [--json]
       Configure per-group read-only peer access (localPreview / localRepo) online or offline.
   start <id-or-name> [--json]
@@ -426,6 +427,7 @@ function socketPost(socketPath, path, payload, timeoutMs = 4000) {
       },
       (res) => {
         let out = '';
+        res.on('error', rejectPromise);
         res.setEncoding('utf8');
         res.on('data', (chunk) => {
           out += chunk;
@@ -450,16 +452,24 @@ function socketPost(socketPath, path, payload, timeoutMs = 4000) {
 }
 
 async function callAdmin(info, op, extra = {}) {
-  if (!info.socketPath) return { online: false };
+  if (!info.socketPath) throw new CliError('PANEL_UNREACHABLE');
+  if (op === 'set' && !extra.group?.revision) throw new CliError('STALE_PANEL');
   const payload = { op, ...(info.generation ? { generation: info.generation } : {}), ...extra };
   let resp;
   try {
     resp = await socketPost(info.socketPath, '/admin', payload);
   } catch (e) {
-    if (['ENOENT', 'ECONNREFUSED', 'ENOTSOCK'].includes(e?.code)) {
+    if (['ENOENT', 'ECONNREFUSED'].includes(e?.code)) {
+      const socket = statSafe(info.socketPath);
+      if (socket && !socket.isSocket()) throw new CliError('PANEL_UNREACHABLE');
+      if (statSafe(join(info.pairDir, 'registry-lock.sqlite'))) {
+        checkPrivateDir(info.pairDir);
+        const { assertOffline } = await import('./profiles.mjs');
+        assertOffline(info.pairDir);
+      }
       return { online: false };
     }
-    return { online: false, errorCode: errCode(e) };
+    throw new CliError('PANEL_UNREACHABLE', 'Panel communication failed. No offline changes attempted.');
   }
   if (resp.statusCode === 200 && resp.data?.status === 'ONLINE') {
     return { online: true, adminSupported: true, data: resp.data };
@@ -491,7 +501,7 @@ async function callAdmin(info, op, extra = {}) {
         return { online: true, adminSupported: false, reloadRequired: true, data: health.data };
       }
     } catch {
-      return { online: false };
+      throw new CliError('PANEL_UNREACHABLE');
     }
     return { online: true, adminSupported: false };
   }
@@ -516,7 +526,7 @@ async function readRegistryReadOnly(pairDir) {
   if (statSafe(groupsFile)) {
     const { Registry } = await import('./profiles.mjs');
     const reg = new Registry(pairDir);
-    return { groups: reg.groups, recent: reg.recent, exists: true, hasGroupsFile: true };
+    return { groups: reg.groups, recent: reg.recent, generation: reg.generation, exists: true, hasGroupsFile: true };
   }
   const selectionFile = join(pairDir, 'selection.json');
   if (statSafe(selectionFile)) {
@@ -751,6 +761,7 @@ function formatGroupOnline(g, restorableSet) {
     restorable: restorableSet.has(g.id),
     pairCode: g.pairCode ?? null,
     reverseEnabled: g.reverse?.enabled ?? true,
+    ...(g.queueFailure ? { queueFailure: g.queueFailure } : {}),
     peerAccess: {
       localPreview: Boolean(g.peerAccess?.localPreview),
       localRepo: Boolean(g.peerAccess?.localRepo),
@@ -930,31 +941,14 @@ async function performPair(home, info, opts) {
   const list = catalog(home);
   let codexSel = opts.codex ?? (opts.latest ? 'latest' : undefined);
   let agySel = opts.agy ?? (opts.latest ? 'latest' : undefined);
-  if (opts.auto) {
-    const envCodex = process.env.CODEX_THREAD_ID;
-    const envAgy = process.env.ANTIGRAVITY_CONVERSATION_ID;
-    const hasSelfCodex = Boolean(envCodex && UUID_RE.test(envCodex) && list.codex?.some((c) => eqId(c.id, envCodex)));
-    const hasSelfAgy = Boolean(envAgy && UUID_RE.test(envAgy) && list.agy?.some((c) => eqId(c.id, envAgy)));
-    if (!codexSel && !agySel) {
-      if (hasSelfCodex) {
-        codexSel = 'self';
-        agySel = 'latest';
-      } else if (hasSelfAgy) {
-        codexSel = 'latest';
-        agySel = 'self';
-      } else {
-        codexSel = 'latest';
-        agySel = 'latest';
-      }
-    } else {
-      codexSel ??= 'latest';
-      agySel ??= 'latest';
-    }
+  if (opts.auto || codexSel || agySel) {
+    codexSel ??= process.env.CODEX_THREAD_ID ? 'self' : 'latest';
+    agySel ??= process.env.ANTIGRAVITY_CONVERSATION_ID ? 'self' : 'latest';
   }
   if (!codexSel || !agySel) {
     throw new CliError('SELECTOR_REQUIRED', 'Specify --auto, --latest, or both --codex and --agy.');
   }
-  let probe = await callAdmin(info, 'status');
+  const probe = await callAdmin(info, 'status');
   if (probe.online && (probe.reloadRequired || !probe.adminSupported)) {
     throw new CliError('RELOAD_REQUIRED', 'Live panel does not support /admin; reload Envoy panel first.');
   }
@@ -962,18 +956,18 @@ async function performPair(home, info, opts) {
     throw new CliError(probe.status || 'UNAVAILABLE');
   }
 
-  let currentGroups;
+  let currentGroups, observedGeneration;
   if (probe.online) {
     currentGroups = probe.data.groups ?? [];
   } else {
     const ro = await readRegistryReadOnly(info.pairDir);
     currentGroups = ro.groups;
+    observedGeneration = ro.generation;
   }
 
   const { codexEntry, agyEntry } = resolvePairCandidates(list, currentGroups, { codexSel, agySel });
 
-  const applyOnline = async () => {
-    const liveStatus = await callAdmin(info, 'status');
+  const applyOnline = async (liveStatus) => {
     if (!liveStatus.online) return null;
     if (liveStatus.reloadRequired || !liveStatus.adminSupported) {
       throw new CliError('RELOAD_REQUIRED', 'Live panel does not support /admin; reload Envoy panel first.');
@@ -983,17 +977,33 @@ async function performPair(home, info, opts) {
     const liveExisting = liveGroups.find((g) => eqId(g.codex, codexEntry.id) && eqId(g.agy, agyEntry.id));
     if (liveExisting) {
       let currentRow = liveExisting;
+      let revision = liveStatus.data.revision;
       let liveRestorable = new Set(liveStatus.data.restorable ?? []);
+      if (opts.noReverse) {
+        const { id, name, codex, agy, helpers } = liveExisting;
+        const disabled = await callAdmin(info, 'set', {
+          group: liveExisting.active
+            ? { action: 'reverse', revision, id, enabled: false }
+            : { action: 'update', revision, id, name, codex, agy, helpers, reverse: false },
+        });
+        if (!disabled.online || disabled.error || !disabled.adminSupported) {
+          throw new CliError(disabled.status || 'UNAVAILABLE');
+        }
+        revision = disabled.data.revision;
+        currentRow = disabled.data.groups.find((g) => g.id === liveExisting.id);
+        liveRestorable = new Set(disabled.data.restorable ?? []);
+      }
       const accessPatch = {};
       if (allowLocalPreview && !liveExisting.peerAccess?.localPreview) accessPatch.localPreview = true;
       if (allowLocalRepo && !liveExisting.peerAccess?.localRepo) accessPatch.localRepo = true;
       if (Object.keys(accessPatch).length) {
         const updatedAccess = await callAdmin(info, 'set', {
-          group: { action: 'peer_access', id: liveExisting.id, ...accessPatch },
+          group: { action: 'peer_access', revision, id: liveExisting.id, ...accessPatch },
         });
         if (updatedAccess.error || updatedAccess.reloadRequired || !updatedAccess.online) {
           throw new CliError(updatedAccess.reloadRequired ? 'RELOAD_REQUIRED' : updatedAccess.status || 'UNAVAILABLE');
         }
+        revision = updatedAccess.data.revision;
         liveRestorable = new Set(updatedAccess.data.restorable ?? []);
         currentRow = (updatedAccess.data.groups ?? []).find((g) => g.id === liveExisting.id) ?? currentRow;
       }
@@ -1016,7 +1026,7 @@ async function performPair(home, info, opts) {
           group: formatGroupOnline(currentRow, liveRestorable),
         };
       }
-      const started = await callAdmin(info, 'set', { group: { action: 'start', id: currentRow.id } });
+      const started = await callAdmin(info, 'set', { group: { action: 'start', revision, id: currentRow.id } });
       if (started.error || started.reloadRequired || !started.online) {
         throw new CliError(started.reloadRequired ? 'RELOAD_REQUIRED' : started.status || 'UNAVAILABLE');
       }
@@ -1034,7 +1044,7 @@ async function performPair(home, info, opts) {
     const name = opts.name !== undefined ? String(opts.name).trim() : deriveGroupName(codexEntry.title, agyEntry.title, liveGroups);
     const created = await callAdmin(info, 'set', {
       group: {
-        action: 'create',
+        action: 'create', revision: liveStatus.data.revision,
         name,
         codex: codexEntry.id,
         agy: agyEntry.id,
@@ -1060,24 +1070,26 @@ async function performPair(home, info, opts) {
     };
   };
 
-  if (probe.online) {
-    const out = await applyOnline();
-    if (out) return out;
-  }
+  if (probe.online) return applyOnline(probe);
 
   // Re-probe right before committing offline to avoid racing a starting panel.
-  const recheck = await applyOnline();
+  const recheck = await applyOnline(await callAdmin(info, 'status'));
   if (recheck) return recheck;
 
   const reg = new Registry(info.pairDir);
+  if (observedGeneration !== reg.generation && !(observedGeneration === undefined &&
+      currentGroups.length === 1 && currentGroups[0].key === reg.groups[0]?.key)) {
+    throw new CliError('PROFILES_CHANGED');
+  }
   const offlineExisting = reg.groups.find((g) => eqId(g.codex, codexEntry.id) && eqId(g.agy, agyEntry.id));
   if (offlineExisting) {
     const recentSet = new Set(reg.recent);
     let updatedRow = offlineExisting;
     let changed = false;
-    if ((allowLocalPreview && !offlineExisting.localPreview) || (allowLocalRepo && !offlineExisting.localRepo)) {
+    if ((opts.noReverse && offlineExisting.reverse !== false) || (allowLocalPreview && !offlineExisting.localPreview) || (allowLocalRepo && !offlineExisting.localRepo)) {
       updatedRow = {
         ...offlineExisting,
+        ...(opts.noReverse ? { reverse: false } : {}),
         ...(allowLocalPreview || offlineExisting.localPreview ? { localPreview: true } : {}),
         ...(allowLocalRepo || offlineExisting.localRepo ? { localRepo: true } : {}),
       };
@@ -1565,7 +1577,7 @@ async function cmdToggle(home, cmd, target, flags) {
     }
     if (probe.error) throw new CliError(probe.status || 'UNAVAILABLE');
     const g = matchGroup(probe.data.groups ?? [], target);
-    const updated = await callAdmin(info, 'set', { group: { action: cmd, id: g.id } });
+    const updated = await callAdmin(info, 'set', { group: { action: cmd, revision: probe.data.revision, id: g.id } });
     if (updated.error || updated.reloadRequired || !updated.online) {
       throw new CliError(updated.reloadRequired ? 'RELOAD_REQUIRED' : updated.status || 'UNAVAILABLE');
     }
@@ -1592,7 +1604,10 @@ async function cmdToggle(home, cmd, target, flags) {
     }
     if (late.error) throw new CliError(late.status || 'UNAVAILABLE');
     const liveGroup = matchGroup(late.data.groups ?? [], target);
-    const updated = await callAdmin(info, 'set', { group: { action: cmd, id: liveGroup.id } });
+    if (liveGroup.id !== targetGroup.id || liveGroup.codex !== targetGroup.codex || liveGroup.agy !== targetGroup.agy) {
+      throw new CliError('PROFILES_CHANGED');
+    }
+    const updated = await callAdmin(info, 'set', { group: { action: cmd, revision: late.data.revision, id: liveGroup.id } });
     if (updated.error || updated.reloadRequired || !updated.online) {
       throw new CliError(updated.reloadRequired ? 'RELOAD_REQUIRED' : updated.status || 'UNAVAILABLE');
     }
@@ -1609,6 +1624,7 @@ async function cmdToggle(home, cmd, target, flags) {
 
   const { Registry } = await import('./profiles.mjs');
   const reg = new Registry(info.pairDir);
+  if (reg.generation !== ro.generation) throw new CliError('PROFILES_CHANGED');
   const g = matchGroup(reg.groups, targetGroup.id);
   const recentSet = new Set(reg.recent);
   if (cmd === 'start') recentSet.add(g.id);
@@ -1645,7 +1661,7 @@ async function cmdAccess(home, target, flags) {
     }
     if (probe.error) throw new CliError(probe.status || 'UNAVAILABLE');
     const g = matchGroup(probe.data.groups ?? [], target);
-    const updated = await callAdmin(info, 'set', { group: { action: 'peer_access', id: g.id, ...patch } });
+    const updated = await callAdmin(info, 'set', { group: { action: 'peer_access', revision: probe.data.revision, id: g.id, ...patch } });
     if (updated.error || updated.reloadRequired || !updated.online) {
       throw new CliError(updated.reloadRequired ? 'RELOAD_REQUIRED' : updated.status || 'UNAVAILABLE');
     }
@@ -1673,12 +1689,17 @@ async function cmdAccess(home, target, flags) {
   // Re-probe once right before committing offline.
   const late = await callAdmin(info, 'status');
   if (late.online) {
+    const live = matchGroup(late.data?.groups ?? [], target);
+    if (live.id !== targetGroup.id || live.codex !== targetGroup.codex || live.agy !== targetGroup.agy) {
+      throw new CliError('PROFILES_CHANGED');
+    }
     await applyOnline(late);
     return;
   }
 
   const { Registry } = await import('./profiles.mjs');
   const reg = new Registry(info.pairDir);
+  if (reg.generation !== ro.generation) throw new CliError('PROFILES_CHANGED');
   const g = matchGroup(reg.groups, targetGroup.id);
   const nextPreview = patch.localPreview !== undefined ? patch.localPreview : g.localPreview === true;
   const nextRepo = patch.localRepo !== undefined ? patch.localRepo : g.localRepo === true;

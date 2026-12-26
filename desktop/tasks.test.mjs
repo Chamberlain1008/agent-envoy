@@ -513,3 +513,72 @@ test('task usage is scoped and optional, does not disclose text or revive counte
  assert.equal(p.timing.status,'UNAVAILABLE');
  assert.deepEqual(p.messageTokens,r.messageTokens);
 });
+
+test('manual AGY read leaves expired materials and cleanup to reconciliation',async t=>{
+ const f=make(t),j=await f.open(),q=f.p.tasks;
+ assert.ok(q.move(q.rows()[0],'manual_agy'));
+ f.p.warning=()=>true;
+ const prune=q.prune;
+ q.prune=()=>assert.fail('read must not prune');
+ await assert.rejects(f.g({op:'read',job_id:j.job_id,pair_code:f.p.revision.slice(-8)}),/MATERIAL_EXPIRED/);
+ q.prune=prune;
+ assert.equal(q.rows()[0].state,'manual_agy');
+ await f.run();
+ assert.equal(q.rows()[0].state,'held');
+});
+
+test('deferred pump shares one rows snapshot and busy sample but rechecks before wake',async t=>{
+ const f=make(t);f.busy=true;
+ await f.open();await f.run();
+ const q=f.p.tasks,rows=q.rows.bind(q);
+ let queries=0,probes=0;
+ q.rows=()=>{queries++;return rows()};
+ f.p.lookup=()=>({id:f.agy,busy:++probes!==2});
+ const snapshot=await f.run();
+ assert.equal(snapshot[0].state,'new');
+ assert.equal(queries,1);assert.equal(probes,1);
+ await f.run();
+ assert.equal(probes,3);assert.equal(f.sent.length,0);
+});
+
+test('quick receipt alone triggers one delayed sample and preserves stall hints',async t=>{
+ const f=make(t),p=f.p;
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});
+ let checks=0,alerts=0;
+ p.alert=()=>alerts++;
+ p.engine.wait=async a=>{
+   const room=await p.engine.read(a.roomUri,a);
+   p.lookup=()=>({id:f.agy,busy:true,context:{value:3,updatedAt:Date.now()-180000}});
+   return {room,status:'WAITING_FOR_PEER',waitedForRoundAfter:a.afterRound};
+ };
+ const out=await f.open({background:undefined,wait_reply_sec:5});
+ assert.ok(out.receipt_id);assert.ok(out.peerStalled);
+ assert.ok((await f.c({op:'doctor',includeContext:false})).peerStalled);
+ assert.equal(alerts,1);assert.ok(!p.tasks);
+ const room=await p.engine.read(out.roomUri,{selfHandle:'codex'});
+ p.engine.read=async()=>{checks++;return room};
+ t.mock.timers.tick(p.stall.thresholdMs);await Promise.resolve();
+ t.mock.timers.tick(p.stall.thresholdMs);await Promise.resolve();
+ assert.equal(checks,1);assert.equal(alerts,1);
+});
+
+test('quick timeout with fresh steps alerts once at threshold without a background task',async t=>{
+ const f=make(t),p=f.p;
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});
+ let alerts=0;
+ p.alert=()=>alerts++;
+ p.engine.wait=async a=>{
+   const room=await p.engine.read(a.roomUri,a);
+   p.lookup=()=>({id:f.agy,busy:true,context:{value:7}});
+   return {room,status:'WAITING_FOR_PEER',waitedForRoundAfter:a.afterRound};
+ };
+ const out=await f.open({background:undefined,wait_reply_sec:5});
+ assert.ok(out.receipt_id);assert.equal(out.peerStalled,undefined);
+ const room=await p.engine.read(out.roomUri,{selfHandle:'codex'});
+ p.engine.read=async()=>room;
+ t.mock.timers.tick(p.stall.thresholdMs-1);assert.equal(alerts,0);
+ t.mock.timers.tick(1);await Promise.resolve();
+ assert.equal(alerts,1);
+ assert.ok((await f.c({op:'doctor'})).peerStalled);
+ assert.equal(alerts,1);assert.equal(f.sent.length,1);
+});

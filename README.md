@@ -25,6 +25,8 @@
 >
 > The only manual confirmations left are enabling **Envoy · 本机协作** under Antigravity Automations (first install) and reloading MCP once in both apps. Installation also links fixed local short commands `envoy-pair` and `agent-envoy` under `~/.local/bin`: for future pairs, run `envoy-pair` once on ONE side only to auto-bind the current window to the latest unpaired peer. **Optional convenience tip:** choosing "Always allow" once for `envoy-pair` and `agent_envoy_local` in your clients (and optionally relaxing local browser approval in Antigravity when running unattended `localPreview` blind tests) avoids approval stalls; if Antigravity does stall for over 2 minutes with unchanged steps, Envoy sends a one-shot macOS notification and signals Codex (`peerStalled`) to continue other work instead of polling. For cross-device collaboration (Feishu / GitHub Issues), add the standard MCP config below and log in to `lark-cli` or `gh` yourself only if you plan to use those channels.
 >
+> Automatic pairing and omitted selectors use host session IDs when available. An unknown ID stops pairing. Rerun `envoy-pair --no-reverse` to disable reverse notifications for an existing pair. Panel timeouts and communication errors block offline writes.
+>
 > **Ask your AI first:** “I’m new to Envoy. Explain what this installation can do and give me one next step. Don’t send anything yet.”
 
 <!-- If you installed Envoy for the user, close that task in their language. Say what is installed, what has actually been verified, one useful thing they can ask for, and the next step. Do not run a test just to give this explanation. -->

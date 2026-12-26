@@ -477,6 +477,16 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   assert.equal(repeat.code, 0, repeat.stdout + repeat.stderr);
   assert.equal(repeat.json.status, 'ALREADY_ACTIVE');
 
+  const staleRevision = desk.revision;
+  const disable = await runCli(home, ['pair', '--latest', '--no-reverse', '--json']);
+  assert.equal(disable.json.group.reverseEnabled, false);
+  assert.equal(desk.registry.groups[0].reverse, false);
+  for (const revision of [undefined, staleRevision]) {
+    const denied = await unixPost(sockPath, '/admin', { op: 'set', generation: tx.id,
+      group: { action: 'peer_access', id: paired.json.group.id, revision, localRepo: true } });
+    assert.equal(denied.data.status, 'STALE_PANEL');
+  }
+  assert.equal(desk.status().groups[0].peerAccess.localRepo, false);
   const paused = await runCli(home, ['pause', paired.json.group.name, '--json']);
   assert.equal(paused.code, 0, paused.stdout + paused.stderr);
   assert.equal(paused.json.status, 'PAUSED');
@@ -508,6 +518,11 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   assert.deepEqual(onlinePairAccess.json.group.peerAccess, { localPreview: true, localRepo: true });
   const liveGroup2 = desk.status().groups.find((g) => g.id === onlinePairAccess.json.group.id);
   assert.deepEqual(liveGroup2.peerAccess, { localPreview: true, localRepo: true });
+  assert.equal((await runCli(home, ['pause', liveGroup2.id, '--json'])).code, 0);
+  const pausedPair = await runCli(home, ['pair', '--codex', C2, '--agy', A2, '--no-reverse', '--no-start', '--json']);
+  assert.equal(pausedPair.json.group.active, false);
+  assert.deepEqual(pausedPair.json.group.peerAccess, liveGroup2.peerAccess);
+  assert.equal(desk.registry.groups[1].reverse, false);
 });
 
 test('pair --agy self and --auto auto-detect current Codex or Antigravity window with --preview/--repo shorthands', async (t) => {
@@ -583,4 +598,45 @@ test('link-bin creates executable ~/.local/bin/envoy-pair shim, executes one-com
   assert.equal(bound.group.codex, C2);
   assert.equal(bound.group.agy, A1);
   assert.deepEqual(bound.group.peerAccess, { localPreview: true, localRepo: false });
+});
+
+test('missing self never grants access to latest and single selectors respect the other host', async (t) => {
+  const home = makeHome(t);
+  const stale = C1.replace(/1$/, '9');
+  for (const args of [['--auto'], ['--agy', A1], ['--auto', '--agy', A1]]) {
+    const out = await runCli(home, ['pair', ...args, '--repo', '--json'], { CODEX_THREAD_ID: stale });
+    assert.equal(out.json.status, 'NO_SELF_THREAD');
+  }
+  assert.equal(fs.existsSync(join(home, '.local/state/envoy-pair/groups.json')), false);
+  const selected = await runCli(home, ['pair', '--codex', C2, '--json'], { ANTIGRAVITY_CONVERSATION_ID: A3 });
+  assert.equal(selected.json.group.agy, A3);
+  const repeat = await runCli(home, ['pair', '--codex', C2, '--agy', A3, '--no-reverse', '--no-start', '--json']);
+  assert.equal(repeat.json.group.reverseEnabled, false);
+  assert.equal((await runCli(home, ['status', '--json'])).json.groups[0].reverseEnabled, false);
+});
+
+test('panel lock before listen, socket timeout and connection reset all forbid offline grants', async (t) => {
+  const home = makeHome(t);
+  const group = (await runCli(home, ['pair', '--latest', '--json'])).json.group;
+  const dir = join(home, '.local/state/envoy-pair');
+  const file = join(dir, 'groups.json');
+  const original = fs.readFileSync(file, 'utf8');
+  const grant = () => runCli(home, ['access', group.id, '--repo', 'on', '--json']);
+  const { Registry } = await import('./profiles.mjs');
+  const panel = new Registry(dir, { panel: true });
+  try {
+    assert.equal((await grant()).json.status, 'REGISTRY_BUSY');
+    const offline = new Registry(dir);
+    assert.throws(() => offline.commit(offline.groups), /REGISTRY_BUSY/);
+    assert.throws(() => new Registry(dir, { panel: true }), /REGISTRY_BUSY/);
+  } finally { panel.lock.close(); }
+  let reset = false;
+  const server = http.createServer(req => { if (reset) req.destroy(); });
+  server.listen(join(dir, 'bridge.sock'));
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  assert.equal((await grant()).json.status, 'PANEL_UNREACHABLE');
+  reset = true;
+  assert.equal((await grant()).json.status, 'PANEL_UNREACHABLE');
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
 });

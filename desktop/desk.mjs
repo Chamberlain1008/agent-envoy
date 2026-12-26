@@ -18,8 +18,8 @@ export class Desk{
     for(const wake of this.listeners)wake();
   }
   pairs=new Map();
-  constructor(dir,list,notify,enqueue,queueConsult,available,queueReview,alert){
-    this.registry=new Registry(dir);
+  constructor(dir,list,notify,enqueue,queueConsult,available,queueReview,alert,options){
+    this.registry=new Registry(dir,options);
     this.list=list;
     this.make=binding=>{
       const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview,alert});
@@ -40,10 +40,10 @@ export class Desk{
   status(){
     return {version:2,appVersion:PACKAGE_VERSION,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
       const p=this.pairs.get(g.id);
-      let queue=[],queueError=false;
+      let queue=[],queueError=!!p.queueFailure;
       try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}
       return {id:g.id,name:g.name,codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
-        events:p.events,queue,queueError,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
+        events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
     })};
   }
   autoRestore(){
@@ -56,6 +56,7 @@ export class Desk{
     for(const id of items){
       const pair=this.pairs.get(id);
       if(!pair||pair.active)continue;
+      if(pair.queueFailure){skipped.push({id,missing:[],error:pair.queueFailure});continue}
       const missing=absent(pair.pair,list);
       if(missing.length){skipped.push({id,missing});continue}
       try{prepared.push([pair,pair.prepare()])}
@@ -72,6 +73,7 @@ export class Desk{
     const {groups,recent}=this.registry;
     const g=groups.find(row=>row.id===a.id);
     const p=this.pairs.get(a.id);
+    ensure(!p?.queueFailure,'QUEUE_UNAVAILABLE');
     const remember=new Set(recent);
     const save=next=>{
       this.registry.commit(next,[...remember]);
@@ -111,6 +113,10 @@ export class Desk{
       const prepared=[],skipped=[];
       for(const id of items){
         const pair=this.pairs.get(id),missing=absent(pair.pair,list);
+        if(pair.queueFailure){
+          ensure(a.action==='restore_available','QUEUE_UNAVAILABLE');
+          skipped.push({id,missing:[],error:pair.queueFailure});continue;
+        }
         if(missing.length){
           ensure(a.action==='restore_available','STALE_CHAT');
           skipped.push({id,missing});

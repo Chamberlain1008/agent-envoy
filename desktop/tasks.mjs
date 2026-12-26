@@ -22,11 +22,19 @@ export function validateTask(a,role){
 // One journal per pairing. Source material stays in the authoritative room.
 // Reserve before notifying either host. Ambiguous delivery is never replayed.
 export class Tasks{
+  version=0;
   constructor(dir,key,available=()=>true){
     this.available=available;
     check(uuid.test(key),'INVALID_PAIR');
     this.path=join(dir,'tasks-'+key+'.sqlite');
-    try{writeFileSync(this.path,'',{mode:0o600,flag:'wx'})}catch(e){if(e.code!=='EEXIST')throw e}
+    try{writeFileSync(this.path,'',{mode:0o600,flag:'wx'})}catch(e){
+      if(e.code!=='EEXIST')throw e;
+      // Validate existing journals before any schema or cleanup writes.
+      this.use(db=>{
+        check(db.prepare('PRAGMA quick_check(1)').get().quick_check==='ok','INVALID_QUEUE');
+        db.prepare('SELECT id,room,sent,followup,checkpoint,state,created,changed,arrived,lease FROM jobs LIMIT 0');
+      },true);
+    }
     this.use(db=>{
       db.exec(`CREATE TABLE IF NOT EXISTS jobs(
         id TEXT PRIMARY KEY, room TEXT NOT NULL, sent INTEGER NOT NULL,
@@ -38,10 +46,10 @@ export class Tasks{
       this.prune(db);
     });
   }
-  use(fn){
+  use(fn,readOnly=false){
     const s=lstatSync(this.path);
     check(s.isFile()&&s.uid===process.getuid()&&!(s.mode&0o077)&&s.nlink===1,'UNSAFE_QUEUE');
-    const db=new DatabaseSync(this.path,{allowExtension:false});
+    const db=new DatabaseSync(this.path,{allowExtension:false,readOnly});
     try{db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=400; PRAGMA synchronous=FULL');return fn(db)}
     finally{db.close()}
   }
@@ -77,7 +85,7 @@ export class Tasks{
     });
   }
   add(result,a){
-    this.cache=null;
+    this.version++;this.cache=null;
     const id=randomUUID(),t=Date.now();
     check(uri.test(result.roomUri)&&Number.isSafeInteger(result.round),'INVALID_ROOM');
     this.use(db=>db.prepare("INSERT INTO jobs(id,room,sent,followup,checkpoint,state,created,changed) VALUES(?,?,?,?,?,'new',?,?)")
@@ -85,7 +93,7 @@ export class Tasks{
     return id;
   }
   move(row,state,lease=null,arrived=null){
-    this.cache=null;
+    this.version++;this.cache=null;
     // Compare-and-set and single active owner are enforced by the same statement.
     return this.use(db=>db.prepare('UPDATE OR IGNORE jobs SET state=?,changed=?,lease=?,arrived=coalesce(?,arrived) WHERE id=? AND state=? AND lease IS ?')
       .run(state,Date.now(),lease,arrived,row.id,row.state,row.lease).changes===1);
@@ -93,7 +101,7 @@ export class Tasks{
   // Only the intended AGY main may recover a missed wake. Never guess
   // from inbox order, and never let an old clipboard act on another job.
   manualRequest(id){
-    const row=this.rows().find(x=>x.id===id);
+    const row=this.use(db=>db.prepare('SELECT * FROM jobs WHERE id=? AND created>?').get(id,Date.now()-maxAge),true);
     check(uuid.test(id)&&row?.state==='manual_agy'&&uri.test(row.room),'STALE_JOB');
     return {job_id:id,room_uri:row.room,expected_round:row.sent,
       mode:row.followup?'read_only':'done',next_turn:row.followup?'peer':'done'};
@@ -118,8 +126,8 @@ export class Tasks{
     return Number.isFinite(arrived)?{arrived,room}: {};
   }
   // Also called on startup, so a crash after the final append loses no reply.
-  async reconcile(engine,valid,only,jobId){
-    for(const row of this.rows()){
+  async reconcile(engine,valid,only,jobId,rows=this.rows()){
+    for(const row of rows){
       if(!outgoing.includes(row.state)||(only&&only!==row.room)||(jobId!==undefined&&jobId!==row.id))continue;
       let v;
       try{v=await this.inspect(row,engine)}catch{continue}
@@ -199,17 +207,23 @@ export async function pump(p,rev){
   const q=p.tasks;
   const valid=()=>p.active&&p.revision===rev&&p.tasks===q;
   if(!q||!valid())return;
+  let rows=q.rows(),version=q.version;
+  const refresh=()=>{
+    if(version!==q.version){rows=q.rows();version=q.version}
+    return rows;
+  };
   // The inbound writer reconciles its own room immediately. A periodic sweep
   // is a crash-recovery path, never an O(queue size) price on every new job.
   if(!p.nextRecovery||p.nextRecovery<=Date.now()){
-    await q.reconcile(p.engine,valid);
+    await q.reconcile(p.engine,valid,undefined,undefined,rows);
     if(!valid())return;
     p.nextRecovery=Date.now()+30000;
   }
-  const rows=q.rows();
-  p.checkStall?.();
+  refresh();
   const next=rows.find(r=>r.state==='ready');
   const job=rows.find(r=>r.state==='new');
+  const sampled=job?p.lookup('agy',p.pair.agy)??null:undefined;
+  p.checkStall?.({rows,peer:sampled});
   const inbound=async()=>{
     if(!next||p.deferReturns||p.reverse?.pending||rows.some(r=>['posting','queued','claimed'].includes(r.state)))return;
     const v=await q.inspect(next,p.engine).catch(()=>null);
@@ -228,7 +242,7 @@ export async function pump(p,rev){
   };
   const outbound=async()=>{
     if(!job)return;
-    if(p.deferred&&p.lookup('agy',p.pair.agy)?.busy)return;
+    if(p.deferred&&sampled?.busy)return;
     const v=await q.inspect(job,p.engine).catch(()=>null);
     if(!valid()||!v)return;
     if(!v.waiting){
@@ -254,4 +268,5 @@ export async function pump(p,rev){
   // outbound review. Do not release the scheduler lock until both settle.
   const results=await Promise.allSettled([inbound(),outbound()]);
   if(results.some(r=>r.status==='rejected'))throw Error('QUEUE_IO');
+  if(valid())return refresh();
 }

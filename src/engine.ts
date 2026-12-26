@@ -380,6 +380,14 @@ export class EnvoyEngine {
       idempotencyKey,
     });
 
+    // A competing R2 may have won the log slot after our initial read.
+    if (withdrawClose && parts.transport === "local") {
+      const replay = await this.read(input.roomUri, { selfHandle: input.selfHandle });
+      if (!replay.messages.some(m => m.id === sent.messageId && m.accepted)) {
+        return { ...reject("STALE_DECISION_CURSOR"), currentRound: replay.currentRound };
+      }
+    }
+
     return {
       status: "SENT" as const,
       roomUri: input.roomUri,

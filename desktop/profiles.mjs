@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
 import {uuid} from './catalog.mjs';
 
@@ -73,16 +74,35 @@ export function membership(groups,role,id){
   return groups.find(p=>members(p,role).some(t=>eq(t,id)));
 }
 
+// The panel owns this kernel lock from before its first read until exit.
+// Offline writers hold the same lock across generation check and rename.
+function lockRegistry(dir){
+  const path=join(dir,'registry-lock.sqlite');
+  try{fs.closeSync(fs.openSync(path,'wx',0o600))}catch(e){if(e.code!=='EEXIST')throw e}
+  ensure(privateFile(fs.lstatSync(path)),'UNSAFE_LOCK');
+  const db=new DatabaseSync(path,{allowExtension:false});
+  try{db.exec('BEGIN IMMEDIATE');return db}
+  catch(e){db.close();if(e.errcode===5)throw Error('REGISTRY_BUSY');throw e}
+}
+
+export function assertOffline(dir){
+  lockRegistry(dir).close();
+}
+
 // The first write commits a complete new registry. The single-pair file remains
 // intact for rollback. An empty registry must never resurrect that old selection.
 export class Registry{
   recent=[];
-  constructor(dir){
+  constructor(dir,{panel=false}={}){
     fs.mkdirSync(dir,{recursive:true,mode:0o700});
     const st=fs.lstatSync(dir);
     ensure(st.isDirectory()&&st.uid===process.getuid()&&!(st.mode&0o077),'UNSAFE_DIRECTORY');
     this.dir=dir;
     this.file=join(dir,'groups.json');
+    if(panel)this.lock=lockRegistry(dir);
+    try{this.#read()}catch(e){this.lock?.close();throw e}
+  }
+  #read(){
     const saved=load(this.file);
     if(saved!==undefined){
       ensure(saved?.version===1&&validId(saved.generation),'INVALID_PROFILES');
@@ -91,7 +111,7 @@ export class Registry{
       ensure(Array.isArray(recent)&&recent.every(id=>saved.groups.some(p=>p.id===id))&&unique(recent),'INVALID_PROFILES');
       this.groups=saved.groups;this.generation=saved.generation;this.recent=recent;
     }else{
-      const legacy=load(join(dir,'selection.json'));
+      const legacy=load(join(this.dir,'selection.json'));
       this.groups=legacy===undefined?[]:[{
         id:randomUUID(),name:'默认组合',codex:legacy?.codex,agy:legacy?.agy,
         key:legacy?.key,helpers:{codex:[],agy:[]}
@@ -101,6 +121,10 @@ export class Registry{
     }
   }
   commit(groups,recent=[]){
+    const lock=this.lock??lockRegistry(this.dir);
+    try{this.#write(groups,recent)}finally{if(!this.lock)lock.close()}
+  }
+  #write(groups,recent){
     validateProfiles(groups);
     ensure(Array.isArray(recent)&&recent.every(id=>groups.some(p=>p.id===id))&&unique(recent),'INVALID_PROFILES');
     ensure(load(this.file)?.generation===this.generation,'PROFILES_CHANGED');

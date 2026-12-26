@@ -12,7 +12,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import {parseEnvelope} from '../dist/protocol.js';
 import {openSync,closeSync,readSync,fstatSync,lstatSync,opendirSync,constants} from 'node:fs';
-import { existsSync, readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { EnvoyEngine } from '../dist/engine.js';
 import { LocalTransport } from '../dist/transports/local.js';
 import {initialBrief,compactContext,parseHandoffV2} from './handoff.mjs';
@@ -127,7 +127,8 @@ export class Pair {
     mkdirSync(dir,{recursive:true,mode:0o700});
     if(binding){
       this.pair=binding;
-      this.tasks=this.loadQueue();
+      try{this.tasks=this.loadQueue()}
+      catch(e){this.queueFailure=e.message==='UNSAFE_QUEUE'?'UNSAFE_QUEUE':'QUEUE_UNAVAILABLE'}
       return;
     }
     this.file=join(dir,'selection.json');
@@ -138,7 +139,7 @@ export class Pair {
   }
   loadQueue(){
     const key=this.pair.key;
-    return existsSync(join(this.dir,'tasks-'+key+'.sqlite'))?new Tasks(this.dir,key,this.checkMaterials):null;
+    return lstatSync(join(this.dir,'tasks-'+key+'.sqlite'),{throwIfNoEntry:false})?new Tasks(this.dir,key,this.checkMaterials):null;
   }
   // A read error can leave the first inbound job ready. Retry without
   // resending, back off on a persistent failure, and reset on a new head.
@@ -156,6 +157,7 @@ export class Pair {
     if(rows.some(r=>['notifying','waiting','manual_agy','ready','posting','queued','claimed'].includes(r.state)))return 30000;
   }
   prepare(){
+    check(!this.queueFailure,'QUEUE_UNAVAILABLE');
     check(!this.active&&!this.busy,'BUSY');
     return {tasks:this.tasks??this.loadQueue(),
       engine:new EnvoyEngine({transports:{local:new LocalTransport(join(this.dir,this.pair.key))}})};
@@ -184,9 +186,8 @@ export class Pair {
       if(this.pumping||this.busy){this.schedule(250);return}
       this.pumping=true;this.reschedule=false;
       try{
-        await pump(this,rev);
+        const rows=await pump(this,rev);
         if(this.active&&this.revision===rev){
-          const rows=this.tasks.rows();
           const next=this.nextDelay(rows);
           if(next!==undefined)this.schedule(next);
           if(!rows.some(receiptBusy))void this.reverse.pump();
@@ -232,20 +233,22 @@ export class Pair {
   lookup(role,id){
     return this.available?this.available(role,id):this.list()[role]?.find(x=>x.id===id);
   }
-  checkStall({waiting=null,peer=null,key=null}={}){
+  checkStall({waiting=null,peer,key=null,rows}={}){
     if(!this.active||!this.pair?.agy)return undefined;
     let isWaiting=waiting,effectiveKey=key;
     if(isWaiting===null){
       try{
-        const rows=this.tasks?.rows()??[];
+        rows??=this.tasks?.rows()??[];
         const activeJob=rows.find(r=>['new','notifying','waiting'].includes(r.state));
-        if(activeJob){isWaiting=true;effectiveKey??='job:'+activeJob.id}
-        else if(this.pendingWake){isWaiting=true;effectiveKey??='pending_wake'}
+        const receipt=this.receipts.pending();
+        if(activeJob){isWaiting=true;effectiveKey??=activeJob.room+'#'+activeJob.sent}
+        else if(receipt){isWaiting=true;effectiveKey??=receipt.room+'#'+receipt.sent}
+        else if(this.pendingWake){isWaiting=true;effectiveKey??=this.pendingWake.key}
         else isWaiting=false;
       }catch{isWaiting=false}
     }
     let agyPeer=peer;
-    if(!agyPeer&&isWaiting){
+    if(peer===undefined&&isWaiting){
       try{agyPeer=this.lookup('agy',this.pair.agy)}catch{agyPeer=null}
     }
     const res=this.stall.observe({
@@ -317,6 +320,7 @@ export class Pair {
     if(this.pendingWake)return end('wake_pending');
     const stats=this.counts;
     let hints;
+    signal.key=uri+'#'+round;
     this.pendingWake=signal;
     this.record('wake_wait','agy',round);
     const expired=()=>performance.now()-start>=this.idleBudget;
@@ -461,8 +465,8 @@ export class Pair {
         this.auth(role,id,rev);
         taskUsage={throughRound:history.currentRound,messageTokens,timing};
       }
-      const peerStalled=status==='READY'&&role==='codex'&&a.includeContext!==false?this.checkStall():undefined;
-      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role),peerAccess:normalizePeerAccess(this.pair),...(peerStalled?{peerStalled}:{})}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
+      const peerStalled=status==='READY'&&role==='codex'?this.checkStall():undefined;
+      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role),peerAccess:normalizePeerAccess(this.pair)}),...(peerStalled?{peerStalled}:{}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
         ...(role==='codex'?{quickBusy:true,idleWait:true,...(a.usage===true?{quickJoinMs:joinMs}:{})}:{}),
         ...(role==='codex'&&a.usage===true&&a.context_usage===true?
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),
@@ -505,11 +509,7 @@ export class Pair {
           brief.handoff?.owner==='codex'&&brief.handoff.round===room.currentRound,'STALE_JOB');
         const attachments=this.attachments(room.roomUri);
         const warning=this.warning(room,attachments);
-        if(warning){
-          const row=this.tasks.rows().find(x=>x.id===a.job_id);
-          if(row?.state==='manual_agy')this.tasks.move(row,'held');
-          throw Error('MATERIAL_EXPIRED');
-        }
+        check(!warning,'MATERIAL_EXPIRED');
         return {status:'MANUAL_REQUEST',room,attachments,replyWith:{...job,pair_code:a.pair_code},
           ...(this.hasPeerAccess()?{peerAccess:this.peerAccess()}:{}),
           instruction:agyManualInstruction(this.pair)};
@@ -551,6 +551,7 @@ export class Pair {
           const latest=await this.engine.read(uri,opts).catch(()=>null);
           this.auth(role,id,rev);
           if(latest)this.receipts.observe(role,latest,false);
+          this.receipts.scheduleCheck(receipt,rev);
         }
       }else if(a.known_context===undefined||a.detail==='full')this.receipts.observe(role,result?.room??result);
       const attached=this.attachments(uri);

@@ -15,10 +15,34 @@ const lookupError='INVALID_RECEIPT';
 export class LateReplies{
   entries=new Map();
   constructor(pair){this.pair=pair}
-  clear(){this.entries.clear()}
+  clear(){
+    for(const row of this.entries.values())clearTimeout(row.timer);
+    this.entries.clear();
+  }
+  pending(){
+    this.sweep();
+    return [...this.entries.values()].find(r=>r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt);
+  }
+  scheduleCheck(id,rev){
+    const p=this.pair,row=this.entries.get(id);
+    if(row?.role!=='codex'||row.timer||row.arrived||row.closed)return;
+    const valid=()=>p.active&&p.revision===rev&&this.entries.get(id)===row&&
+      !row.arrived&&!row.closed&&!row.collectedAt&&row.expires>Date.now();
+    row.timer=setTimeout(async()=>{
+      if(!valid())return;
+      try{
+        const room=await p.engine.read(row.room,{selfHandle:row.role});
+        if(!valid())return;
+        const msg=this.answer(row,room);
+        if(msg===null)p.checkStall({waiting:true,key:row.room+'#'+row.sent});
+        else if(msg){row.arrived=Date.parse(msg.createdAt)||Date.now();p.onChange?.()}
+      }catch{} // One best-effort check, never retry or redeliver.
+    },Math.min(p.stall.thresholdMs,ttl));
+    row.timer.unref();
+  }
   sweep(){
     const now=Date.now();
-    for(const [id,row] of this.entries)if(row.expires<=now)this.entries.delete(id);
+    for(const [id,row] of this.entries)if(row.expires<=now){clearTimeout(row.timer);this.entries.delete(id)}
   }
   status(){
     this.sweep();
@@ -42,7 +66,7 @@ export class LateReplies{
     if(this.entries.size>=32){
       const done=[...this.entries.values()].find(r=>r.collectedAt||r.closed);
       if(!done)return; // Room URI remains usable; never evict a pending receipt.
-      this.entries.delete(done.id);
+      clearTimeout(done.timer);this.entries.delete(done.id);
     }
     const id=randomUUID(),now=Date.now();
     const {lastRoom,lastRound,last}=this.pair.reverse;
@@ -60,7 +84,7 @@ export class LateReplies{
     if(!this.entries.size)return;
     const item=this.find(uri,round-1);
     if(item&&item.role!==role&&!item.arrived){
-      item.arrived=Date.now();delete item.closed;this.pair.onChange?.();
+      clearTimeout(item.timer);item.arrived=Date.now();delete item.closed;this.pair.onChange?.();
     }
   }
   // Validate the exact original prefix, not just the last message. A later
@@ -81,7 +105,7 @@ export class LateReplies{
     if(row?.role!==role||row.collectedAt)return;
     const msg=this.answer(row,room);
     if(!msg)return;
-    row.arrived??=Date.parse(msg.createdAt)||Date.now();
+    clearTimeout(row.timer);row.arrived??=Date.parse(msg.createdAt)||Date.now();
     delete row.closed;
     if(collect)row.collectedAt=Date.now();
     this.pair.onChange?.();
@@ -112,7 +136,7 @@ export class LateReplies{
     const view=room.currentRound>sent+1?{...result,historical:true}:
       reduceBrief(result,a,rev,{...room,handoff:original.handoff},sent);
     if(view.isError)return view;
-    row.arrived??=Date.parse(msg.createdAt)||Date.now();
+    clearTimeout(row.timer);row.arrived??=Date.parse(msg.createdAt)||Date.now();
     delete row.closed;row.collectedAt??=Date.now();
     p.onChange?.();
     return view;

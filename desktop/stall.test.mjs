@@ -114,6 +114,8 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
     start: true,
   }).selected;
   const pair = desk.pairs.get(groupId);
+  const clock = Date.now();
+  pair.stall.now = () => clock;
   const cCall = (args) => desk.handle({ ...args, id: codexId, role: 'codex' });
   const gCall = (args) => desk.handle({ ...args, id: agyId, role: 'agy' });
 
@@ -132,7 +134,7 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
 
   // Simulate AGY stuck busy with unchanged steps for 3 minutes.
   agyBusy = true;
-  agyUpdatedAt = Date.now() - 180_000;
+  agyUpdatedAt = clock - 180_000;
   await pump(pair, pair.revision);
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0][0], 'Agent Envoy');
@@ -154,6 +156,13 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
 
   const compactRead = await cCall({ op: 'read', room_uri: opened.roomUri, detail: 'compact' });
   assert.equal(compactRead.peerStalled?.suspectedApprovalWait, true);
+
+  await pump(pair, pair.revision);
+  assert.equal(alerts.length, 1);
+  agySteps++;
+  assert.equal((await cCall({ op: 'doctor' })).peerStalled, undefined);
+  await pump(pair, pair.revision);
+  assert.equal(alerts.length, 1);
 
   // Once AGY replies, stall clears immediately.
   agyBusy = false;

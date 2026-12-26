@@ -65,19 +65,20 @@ export class PeerStallTracker {
     }
     const ts = this.now();
     const stepVal = Number.isSafeInteger(steps) && steps >= 0 ? steps : null;
-    if (this.#key !== key || this.#steps !== stepVal || this.#since === null) {
+    const initial = this.#key !== key || this.#since === null;
+    if (initial || this.#steps !== stepVal) {
       this.#key = key;
       this.#steps = stepVal;
       this.#since = ts;
       this.#notified = false;
     }
-    let elapsed = ts - this.#since;
-    if (Number.isSafeInteger(updatedAt) && updatedAt > 0 && updatedAt <= ts) {
+    if (initial && Number.isSafeInteger(updatedAt) && updatedAt > 0 && updatedAt <= ts) {
       const hostIdle = ts - updatedAt;
-      if (hostIdle > elapsed && hostIdle <= 24 * 3600 * 1000) {
-        elapsed = Math.min(hostIdle, Math.max(elapsed, this.thresholdMs * 12));
+      if (hostIdle > 0 && hostIdle <= 24 * 3600 * 1000) {
+        this.#since = ts - Math.min(hostIdle, this.thresholdMs * 12);
       }
     }
+    const elapsed = ts - this.#since;
     if (elapsed < this.thresholdMs) {
       return { stalled: false, justStalled: false, elapsedMs: elapsed };
     }

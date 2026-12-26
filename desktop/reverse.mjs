@@ -177,7 +177,7 @@ export class ReverseReviews{
         this.repump=false;
         const p=this.pair,rev=p.revision;
         this.expire();
-        while(p.active&&p.revision===rev&&this.gate&&!this.pending&&!this.hasBusyTask()&&this.backlog.length){
+        while(p.active&&p.revision===rev&&this.gate&&!this.pending&&this.backlog.length&&!this.hasBusyTask()){
           const next=this.backlog[0];
           if(Date.now()>=next.expires){
             this.backlog.shift();this.dropQueued(next,'review_expired');continue;
@@ -221,7 +221,10 @@ export class ReverseReviews{
           return;
         }
       }while(this.repump);
-    }finally{this.pumping=false}
+    }finally{
+      this.pumping=false;
+      if(this.repump&&this.pair.active&&this.gate)void this.pump();
+    }
   }
   async handle(role,a){
     ensure(role==='codex','BAD_TARGET');
