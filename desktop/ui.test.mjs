@@ -286,3 +286,27 @@ test('obsolete jobs expose read-only status instructions',()=>{
   assert.match(text,/action=list/);assert.match(text,/已被新版替代/);
   assert.doesNotMatch(text,/action=claim/);
 });
+
+test('peerAccess augments main and manual_agy prompts only when enabled and never alters helper prompts',async()=>{
+  const {composePrompt,eventNames}=await import('./ui.mjs');
+  const helper=uid(),manual={id:uid(),state:'manual_agy'};
+  const baseCompose=composePrompt('codex','background','abcd1234',true,'问题');
+  assert.equal(composePrompt('codex','background','abcd1234',true,'问题',false,{localPreview:false,localRepo:false}),baseCompose);
+  assert.match(composePrompt('codex','background','abcd1234',true,'问题',false,{localPreview:true}),/本机环回预览.*不含 Envoy 面板端口/);
+  assert.match(composePrompt('codex','background','abcd1234',true,'问题',false,{localRepo:true}),/只读代码核查.*\.env/);
+  assert.match(composePrompt('codex','background','abcd1234',true,'问题',false,{localPreview:true,localRepo:true}),/本机环回预览.*与.*只读代码核查/);
+
+  const baseManual=promptFor('agy',manual,null,'abcd1234',false);
+  assert.match(baseManual,/不要搜索其他房间、执行操作或转发。/);
+  assert.equal(promptFor('agy',manual,null,'abcd1234',false,{localPreview:false,localRepo:false}),baseManual);
+  const previewManual=promptFor('agy',manual,null,'abcd1234',false,{localPreview:true});
+  assert.match(previewManual,/MANUAL_REQUEST.*本机环回预览/);
+  assert.match(previewManual,/不要搜索其他房间、修改文件或转发。/);
+
+  const baseHelper=promptFor('agy',null,helper,'abcd1234',true);
+  assert.equal(promptFor('agy',null,helper,'abcd1234',true,{localPreview:true,localRepo:true}),baseHelper);
+  assert.equal(eventNames.preview_enabled,'已允许对端访问本机预览页');
+  assert.equal(eventNames.preview_disabled,'已关闭对端访问本机预览页');
+  assert.equal(eventNames.repo_enabled,'已允许对端只读查本地代码');
+  assert.equal(eventNames.repo_disabled,'已关闭对端查看本地代码');
+});

@@ -45,6 +45,7 @@
     "README.md",
     "README.zh-CN.md",
     "LICENSE",
+    "desktop/access.mjs",
     "desktop/app.js",
     "desktop/catalog.mjs",
     "desktop/cli.mjs",

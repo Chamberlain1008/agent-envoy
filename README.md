@@ -63,6 +63,7 @@ Pair existing **Codex** and **Antigravity** main conversations inside a calm fro
   - Read-only context waterlines (`light` / `medium` / `heavy`, plus `cold` &gt; 15 min) nudge heavy chats to skip redundant background and stage long specs as UTF-8 `file` slices (up to 4 × 1 MiB) — never exposing chat titles or local paths.
 - **Immutable 30-minute snapshots**: Images and staged files live in panel memory for at most 30 minutes and clear on pause, restart, or unpair. Peers read verified manifest slots only — never disk paths named in prose.
 - **Default-on reverse review (multi-round &amp; queued)**: Antigravity can automatically notify the paired Codex main chat for read-only reviews across 2–6 rounds, with read-only file attachments and bounded FIFO queueing when Codex is busy. Opt out per message or persistently per pair in group settings; pause or restart always invalidates old tickets and queued items. Full parameter details live in the [Desktop guide](./desktop/README.md).
+- **Opt-in per-group read-only access**: Two independent, default-off switches controlled only via Web **Group Settings** or `agent-envoy desktop access` / `pair` (`--allow-local-preview`, `--allow-local-repo`) let a paired peer either blind-test explicit loopback HTTP URLs (`http://127.0.0.1`, `http://localhost`, `http://[::1]`, excluding Envoy's panel port) or inspect local workspace files and read-only `git status/log/diff/show` (excluding secrets, dotfiles, Envoy state, and all edits). Zero MCP schema overhead when off; chat replacement resets both to `false`, and active downgrade revokes unclaimed reverse tickets.
 
 Requires macOS and Node.js `>= 22.13`. See the [Desktop guide](./desktop/README.md) and [macOS installer &amp; recovery](./desktop/installer/README.md). Desktop rooms store plaintext locally and host apps may still invoke cloud models.
 
@@ -160,7 +161,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **388 tests passing** (189 core + offline Feishu, 199 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
+Current offline baseline: **395 tests passing** (189 core + offline Feishu, 206 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
 
 ```bash
 npm install

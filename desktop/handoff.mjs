@@ -146,6 +146,7 @@ export function compactContext(result){
     selfIdentity===lastAuthorId&&lastAuthorId===room.messages.at(-1).authorId&&nextTurn==='peer'&&latestMode==='read_only'){
     return {...result,instruction:'No new reply. Keep the same room and cursor. Do not resend or poll.',
       room:{roomUri,transport,selfIdentity,currentRound,maxRounds,latestMode,nextTurn,lastAuthorId,
+        ...(room.peerAccess?{peerAccess:room.peerAccess}:{}),
         anomalies:[],detail:'compact',unchanged:true,messages:[],omittedMessageCount:currentRound}};
   }
   const prev=room.messages[h.round-2],answer=room.messages[h.round];
@@ -153,6 +154,7 @@ export function compactContext(result){
     authorId,header,accepted,trust,body
   }));
   const compact={roomUri,transport,selfIdentity,currentRound,maxRounds,latestMode,nextTurn,lastAuthorId,
+    ...(room.peerAccess?{peerAccess:room.peerAccess}:{}),
     ...(room.attachmentWarning?{attachmentWarning:room.attachmentWarning}:{}),
     ...(room.attachments?.length?{attachments:room.attachments}:{}),
     anomalies:[],detail:'compact',handoff:h,messages,omittedMessageCount:room.messages.length-messages.length,

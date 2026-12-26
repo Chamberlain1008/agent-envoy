@@ -128,6 +128,18 @@ test('help works, bad flags return USAGE, non-TTY install fails immediately with
   const badName = await runCli(home, ['install', '--yes', '--name', 'x', '--json']);
   assert.equal(badName.code, 1);
   assert.equal(badName.json?.status, 'USAGE');
+
+  const badPreviewFlag = await runCli(home, ['install', '--yes', '--allow-local-preview', '--json']);
+  assert.equal(badPreviewFlag.code, 1);
+  assert.equal(badPreviewFlag.json?.status, 'USAGE');
+
+  const badAccessNoFlag = await runCli(home, ['access', 'demo', '--json']);
+  assert.equal(badAccessNoFlag.code, 1);
+  assert.equal(badAccessNoFlag.json?.status, 'USAGE');
+
+  const badAccessVal = await runCli(home, ['access', 'demo', '--preview', 'maybe', '--json']);
+  assert.equal(badAccessVal.code, 1);
+  assert.equal(badAccessVal.json?.status, 'USAGE');
 });
 
 test('hermetic managed lifecycle: doctor, install, standalone mcp & meter, idempotent re-run, uninstall', async (t) => {
@@ -346,6 +358,23 @@ test('offline status/chats/pair/pause/start, idempotency, title dedup, --codex s
   assert.equal(started.json.status, 'STAGED');
   assert.equal(started.json.autoRestoreOnStart, true);
 
+  // Offline pair with --allow-local-preview --allow-local-repo and access toggle preserving recent.
+  const accessOff = await runCli(home, ['access', p3.json.group.id, '--preview', 'on', '--repo', 'off', '--json']);
+  assert.equal(accessOff.code, 0, accessOff.stdout + accessOff.stderr);
+  assert.equal(accessOff.json.status, 'UPDATED_OFFLINE');
+  assert.deepEqual(accessOff.json.group.peerAccess, { localPreview: true, localRepo: false });
+  assert.equal(accessOff.json.group.autoRestoreQueued, true);
+  const rawOfflineGroups = JSON.parse(fs.readFileSync(join(pairDir, 'groups.json'), 'utf8'));
+  const g3Raw = rawOfflineGroups.groups.find((g) => g.id === p3.json.group.id);
+  assert.equal(g3Raw.localPreview, true);
+  assert.equal(Object.hasOwn(g3Raw, 'localRepo'), false);
+  assert.ok(rawOfflineGroups.recent.includes(p3.json.group.id));
+
+  // Existing pair called with --allow-local-repo enables it without clearing localPreview.
+  const pairUpgrade = await runCli(home, ['pair', '--codex', C3, '--agy', A3, '--allow-local-repo', '--json']);
+  assert.equal(pairUpgrade.code, 0, pairUpgrade.stdout + pairUpgrade.stderr);
+  assert.deepEqual(pairUpgrade.json.group.peerAccess, { localPreview: true, localRepo: true });
+
   // Boot Desk + startupAutoRestore activates staged pairs with reverse enabled and pairCode.
   const list = () => ({
     codex: [C1, C2, C3].map((id, i) => ({ id, title: `C${i}`, busy: false })),
@@ -457,4 +486,26 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   assert.equal(started.code, 0, started.stdout + started.stderr);
   assert.equal(started.json.status, 'STARTED');
   assert.equal(desk.status().groups[0].active, true);
+
+  const onlineAccess = await runCli(home, ['access', paired.json.group.id, '--preview', 'on', '--repo', 'off', '--json']);
+  assert.equal(onlineAccess.code, 0, onlineAccess.stdout + onlineAccess.stderr);
+  assert.equal(onlineAccess.json.status, 'UPDATED');
+  assert.deepEqual(onlineAccess.json.group.peerAccess, { localPreview: true, localRepo: false });
+  assert.deepEqual(desk.status().groups[0].peerAccess, { localPreview: true, localRepo: false });
+
+  const onlinePairAccess = await runCli(home, [
+    'pair',
+    '--codex',
+    C2,
+    '--agy',
+    A2,
+    '--allow-local-preview',
+    '--allow-local-repo',
+    '--json',
+  ]);
+  assert.equal(onlinePairAccess.code, 0, onlinePairAccess.stdout + onlinePairAccess.stderr);
+  assert.equal(onlinePairAccess.json.status, 'PAIRED_AND_ACTIVE');
+  assert.deepEqual(onlinePairAccess.json.group.peerAccess, { localPreview: true, localRepo: true });
+  const liveGroup2 = desk.status().groups.find((g) => g.id === onlinePairAccess.json.group.id);
+  assert.deepEqual(liveGroup2.peerAccess, { localPreview: true, localRepo: true });
 });

@@ -181,7 +181,9 @@ function render(){
   const panel=members(row,list,!!draft);
   if(promptScope&&!promptTargetMatches(promptScope,draft?null:g))expirePrompt();
   if(!draft&&g.active&&!promptScope)writePrompt(g);
-  else if(promptScope&&promptScope.deferReturns!==g.deferReturns){refreshPrompt(g);promptScope=g}
+  else if(promptScope&&(promptScope.deferReturns!==g.deferReturns||
+    !!promptScope.peerAccess?.localPreview!==!!g.peerAccess?.localPreview||
+    !!promptScope.peerAccess?.localRepo!==!!g.peerAccess?.localRepo)){refreshPrompt(g);promptScope=g}
   $('#history').replaceChildren(...(draft?[]:[timeline(g,list,tab,filter)]));
   if(draft){
     const stale=draft.id&&draft.revision!==state.revision;
@@ -227,9 +229,11 @@ function options(g){
     g.active&&btn(g.deferReturns?'resume-returns':'defer-returns',g.deferReturns?'恢复自动续接':'暂存后台回信',
       g.deferReturns?'play':'pause','option',{'aria-pressed':String(!!g.deferReturns)}),
     g.active&&btn('reverse',g.reverse?.enabled?'关闭 AGY 主动通知':'允许 AGY 通知 Codex','arrows','option',{'aria-pressed':String(!!g.reverse?.enabled)}),
+    btn('toggle-preview',g.peerAccess?.localPreview?'关闭对端访问本机预览页':'允许对端访问本机预览页 (127.0.0.1)','link','option',{'aria-pressed':String(!!g.peerAccess?.localPreview)}),
+    btn('toggle-repo',g.peerAccess?.localRepo?'关闭对端只读查本地代码':'允许对端只读查本地代码','sliders','option',{'aria-pressed':String(!!g.peerAccess?.localRepo)}),
     state.restorable.includes(g.id)&&btn('skip-restore','取消下次恢复','pause','option'),
     btn('remove','移除组合','trash','option.red',{disabled:g.active})),
-    el('p.explain',g.active?'暂存只影响本组新到的后台回信，暂停或重启后会重置。AGY 主动通知默认开启，手动关闭后会为本组记住该偏好；已送达的通知无法撤回。':'调整助手不影响主对话的协作记录。'),
+    el('p.explain',g.active?'暂存仅影响新到的后台回信，暂停或重启后重置；AGY 主动通知默认开启且记住关闭偏好；本机预览（排除 Envoy 面板端口）与本地代码只读开关默认关闭、禁止写入或读密钥，换主对话后重置。':'调整助手不影响记录；本机预览与本地代码只读开关默认关闭、禁止写入或读密钥，换主对话后重置。'),
     g.active&&g.verified&&el('div.verified',icon('check'),'本次协作已通过往返自测'));
 }
 function rename(g){
@@ -367,15 +371,16 @@ function writePrompt(g){
       '对方空闲时最多等 40 秒，忙时只排队一次，回信后自动续接。'):modeHint[mode];
     tip.textContent=(mode==='background'&&group?.deferReturns?
       '本组正在暂存回信。收到后，点「恢复自动续接」再处理。':hint)+(role==='agy'&&!enabled?' 如需快速问答，请先在组合设置中允许 AGY 通知 Codex。':'');
-    preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked);
+    preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked,group?.peerAccess);
     copyReady.title='粘贴到 '+brand[form.hidden?'codex':role]+' 主对话';
   };
   fallback.onchange=()=>update();
-  input.oninput=()=>{preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked)};
+  input.oninput=()=>{preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked,current()?.peerAccess)};
   copyReady.onclick=()=>run(()=>{
-    if(!promptTargetMatches(g,current()))return expirePrompt();
+    const live=current();
+    if(!promptTargetMatches(g,live))return expirePrompt();
     const target=form.hidden?'codex':role;
-    const text=form.hidden?promptFor('codex',null,null,g.pairCode):preview.textContent;
+    const text=form.hidden?promptFor('codex',null,null,live.pairCode,live.reverse?.enabled,live.peerAccess):preview.textContent;
     return copy(text,'已复制，请粘贴到 '+brand[target]+' 主对话');
   });
   update();
@@ -440,6 +445,14 @@ function perform(button){
         return confirmDialog('关闭 AGY 主动通知？','正在等待的评审会失效，已发出的通知无法撤回。','关闭通知',toggle,false);
       return toggle();
     }
+    case 'toggle-preview':
+    case 'toggle-repo':{
+      const isPreview=action==='toggle-preview';
+      const next=isPreview?!g.peerAccess?.localPreview:!g.peerAccess?.localRepo;
+      const payload=isPreview?{localPreview:next}:{localRepo:next};
+      const toastMsg=isPreview?(next?'已允许对端访问本机预览页':'已关闭对端访问本机预览页'):(next?'已允许对端只读查本地代码':'已关闭对端查看本地代码');
+      return change('peer_access',{id:g.id,...payload},toastMsg,rev);
+    }
     case 'rename':return rename(g);
     case 'remove':
       if(outstanding(g).length)return dialog('仍有后台任务',el('p.explain',errors.UNFINISHED_TASKS));
@@ -463,7 +476,7 @@ function perform(button){
       const text=notePrompt(g,id),source=g.consults.find(c=>c.receipt===id);
       return copy(text,'已复制，请粘贴到 '+brand[source.role]+' 原主对话');
     }
-    case 'copy-task':if(row&&g.active)return copy(promptFor(null,row,null,g.pairCode),'已复制，请粘贴到 '+(row.state==='manual_agy'?'Antigravity':'Codex')+' 主对话');return;
+    case 'copy-task':if(row&&g.active)return copy(promptFor(null,row,null,g.pairCode,g.reverse?.enabled,g.peerAccess),'已复制，请粘贴到 '+(row.state==='manual_agy'?'Antigravity':'Codex')+' 主对话');return;
     case 'cancel-job':
       if(row)return confirmDialog('取消任务 #'+short(id)+'？','该任务不再投递。已送达的通知和已经开始的工作无法撤回。','取消任务',()=>change('cancel',{id:g.id,job_id:id,state:row.state,changed:row.changed},'已取消本机任务',rev));
       return;

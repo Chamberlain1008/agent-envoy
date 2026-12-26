@@ -1,4 +1,5 @@
 import {available,observeSummary,idleHints} from './catalog.mjs';
+import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,agyManualInstruction,detectLoopbackPreviewUrl} from './access.mjs';
 import {estimate} from './context-cost.mjs';
 import {TextTurns,joinMs} from './turn.mjs';
 import {RoomStats,countBodies} from './room-stats.mjs';
@@ -109,6 +110,8 @@ export class Pair {
   warning(room,items){
     return [missingImage(room,items)&&missing,missingFile(room,items)&&fileWarning].filter(Boolean).join(' ');
   }
+  hasPeerAccess(){return hasPeerAccess(this.pair)}
+  peerAccess(){return peerAccessPayload(this.pair)}
   active=false; deferReturns=false; revision=randomUUID(); busy=false; events=[]; notified=new Set(); hosts=new Set();
   constructor(dir,list,notify,enqueue,{binding,queueConsult,queueReview}={}){
     this.receipts=new LateReplies(this);
@@ -338,7 +341,7 @@ export class Pair {
     check(room.test(uri)&&Number.isSafeInteger(round),'INVALID_ROOM');
     this.notified.add(key);
     if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
-    if(a.short_turn===true&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
+    if(!this.hasPeerAccess()&&a.short_turn===true&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
        !this.attachments(uri).length&&a.mode==='read_only'&&a.next_turn==='peer'){
       const ticket=this.turns.issue(this.revision,uri,round,followUp,a);
       if(ticket)return this.turns.deliver(ticket,msg=>this.notify(target.id,msg));
@@ -352,7 +355,7 @@ export class Pair {
         round===1&&!followUp?'Exact PING + 8 hex: reply PONG with same digits. ':'')+
       'Same room envoy_send once expected_round='+round+', '+
       (followUp?'mode=read_only, next_turn=peer':'mode=done, next_turn=done')+
-      '. No other tools, edits or delegation. After final SENT reply only ✓ in chat; do not repeat your review.';
+      '. '+agyWakeBoundary(this.pair)+' After final SENT reply only ✓ in chat; do not repeat your review.';
     return await this.notify(target.id,msg)?'notified':'manual';
   }
   async selfTest(id,rev){
@@ -420,7 +423,7 @@ export class Pair {
         this.auth(role,id,rev);
         taskUsage={throughRound:history.currentRound,messageTokens,timing};
       }
-      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role)}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
+      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role),peerAccess:normalizePeerAccess(this.pair)}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
         ...(role==='codex'?{quickBusy:true,idleWait:true,...(a.usage===true?{quickJoinMs:joinMs}:{})}:{}),
         ...(role==='codex'&&a.usage===true&&a.context_usage===true?
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),
@@ -469,7 +472,8 @@ export class Pair {
           throw Error('MATERIAL_EXPIRED');
         }
         return {status:'MANUAL_REQUEST',room,attachments,replyWith:{...job,pair_code:a.pair_code},
-          instruction:'Only review the supplied material. If still appropriate, use envoy_send once with replyWith fields and content. Never act or forward. After SENT reply only ✓ in chat, without repeating the review.'};
+          ...(this.hasPeerAccess()?{peerAccess:this.peerAccess()}:{}),
+          instruction:agyManualInstruction(this.pair)};
       }
       check(op==='send'&&Object.entries(job).every(([k,v])=>a[k]===v),'STALE_JOB');
     }
@@ -515,6 +519,10 @@ export class Pair {
       const view=result.room??result;
       const warning=this.warning(view,attached);
       if(view.roomUri===uri&&warning)result.attachmentWarning=warning;
+      if(this.hasPeerAccess()&&!result.isError){
+        if(result.room&&typeof result.room==='object')result.room.peerAccess=this.peerAccess();
+        else if(result.roomUri&&typeof result.roomUri==='string')result.peerAccess=this.peerAccess();
+      }
       if(a.known_context!==undefined&&result.status!=='WAITING_FOR_PEER'){
         check(view.roomUri===uri,'CONTEXT_MISMATCH');
         const compact=compactContext(result);
@@ -607,6 +615,10 @@ export class Pair {
         if(Object.values(hostContext).some(x=>x?.level==='heavy'))
           result.slimHint='Heavy chat: next time omit shared context fields and stage long (>1500 char) specs as read-only file attachments.';
       }
+      if(!this.pair?.localPreview&&mode!=='done'&&nextTurn!=='done'&&
+         detectLoopbackPreviewUrl(parsed?parsed.request:a.content)){
+        result.accessHint='Local preview access is currently off for this group: peer cannot open 127.0.0.1/localhost URLs unless enabled in Group Settings or via "agent-envoy desktop access <group> --preview on".';
+      }
       if(role==='agy'&&mode==='read_only'&&nextTurn==='peer'&&result.round%2===0&&a.content.length>=128&&a.content.trim()===a.content&&!a.content.includes('\r')&&!file&&!image)
         result.reply_ref=reference(rev,result.roomUri,role,result.round,a.content,'retained-reply-v1');
       if(typeof a.context_prefix==='string'&&/^[A-Za-z0-9_-]{22}$/.test(a.context_prefix))
@@ -643,7 +655,7 @@ export class Pair {
         }
         if(!peerInfo||peerInfo.id!==this.pair.agy){
           result.wake='manual';result.wake_reason??='wake_missing';
-        }else if(peerInfo.busy&&quick&&a.quick_mode==='wait'&&a.short_turn===true&&
+        }else if(!this.hasPeerAccess()&&peerInfo.busy&&quick&&a.quick_mode==='wait'&&a.short_turn===true&&
           a.expected_round===2&&result.round===3&&mode==='read_only'&&nextTurn==='peer'&&
           !this.pendingWake&&!this.pumping&&!this.attachments(uri).length&&
           this.turns.join(this,rev,uri,a)){

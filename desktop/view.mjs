@@ -83,14 +83,23 @@ export function sidebar(groups,selected,restore){
   if(restore.length)bar.replaceChildren(icon('clock'),el('span','上次开启的 '+restore.length+' 个组合已暂停'),
     btn('restore','恢复可用组合',null,'plain'));
 }
+export function accessLabel(peerAccess){
+  const preview=!!peerAccess?.localPreview,repo=!!peerAccess?.localRepo;
+  if(preview&&repo)return '本机预览 + 代码只读';
+  if(preview)return '本机预览只读';
+  if(repo)return '本地代码只读';
+  return '';
+}
 export function top(g,draft){
   const head=$('#header');
   if(draft){head.hidden=true;head.replaceChildren();return}
   const title=g.name;
+  const access=accessLabel(g.peerAccess);
   head.hidden=false;
   head.replaceChildren(
     el('div.heading',el('h1.truncate',{title},title),
-      el('span.state',dot(g.active),g.active?'协作中':'已暂停')),
+      el('span.state',dot(g.active),g.active?'协作中':'已暂停'),
+      access?el('button.accessbadge',{type:'button','data-do':'options',title:'点击调整本组对端只读权限'},access):null),
     el('div.actions',
       btn(g.active?'pause':'start',g.active?'暂停协作':'开始协作',g.active?'pause':'play',g.active?'secondary':'primary'),
       minor('options','组合设置','more',{'aria-haspopup':'dialog'}))

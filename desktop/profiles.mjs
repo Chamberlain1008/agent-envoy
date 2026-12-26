@@ -27,6 +27,8 @@ export function validateProfiles(groups){
   for(const p of groups){
     ensure(p&&validId(p.id)&&validId(p.key),'INVALID_PROFILE');
     ensure(p.reverse===undefined||typeof p.reverse==='boolean','INVALID_PROFILE');
+    ensure(p.localPreview===undefined||typeof p.localPreview==='boolean','INVALID_PROFILE');
+    ensure(p.localRepo===undefined||typeof p.localRepo==='boolean','INVALID_PROFILE');
     ensure(validName(p.name),'BAD_NAME');
     names.push(p.name.normalize('NFKC')); keys.push(p.id,p.key);
     for(const role of roles){
@@ -42,14 +44,20 @@ export function validateProfiles(groups){
 }
 export function members(p,role){return [p[role],...p.helpers[role]]}
 export function configuration(a,old){
+  ensure(a.localPreview===undefined||typeof a.localPreview==='boolean','BAD_ACTION');
+  ensure(a.localRepo===undefined||typeof a.localRepo==='boolean','BAD_ACTION');
   const change=!old||roles.some(role=>a[role]!==old[role]);
   const reverse=a.reverse!==undefined?a.reverse:(change?true:old?.reverse!==false);
+  const localPreview=a.localPreview!==undefined?a.localPreview:(change?false:old?.localPreview===true);
+  const localRepo=a.localRepo!==undefined?a.localRepo:(change?false:old?.localRepo===true);
   return {
     id:old?.id??randomUUID(), key:change?randomUUID():old.key,
     name:typeof a.name==='string'?a.name.trim():'',
     codex:a.codex, agy:a.agy,
     helpers:{codex:a.helpers?.codex??[],agy:a.helpers?.agy??[]},
-    ...(reverse===true?{}:{reverse})
+    ...(reverse===true?{}:{reverse}),
+    ...(localPreview?{localPreview:true}:{}),
+    ...(localRepo?{localRepo:true}:{})
   };
 }
 export function validateSelection(p,list,old){

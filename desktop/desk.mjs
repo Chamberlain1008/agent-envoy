@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {normalizePeerAccess} from './access.mjs';
 import {Pair} from './pair.mjs';
 import {Registry,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
 
@@ -40,7 +41,7 @@ export class Desk{
       const p=this.pairs.get(g.id);
       let queue=[],queueError=false;
       try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}
-      return {id:g.id,name:g.name,codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,pairCode:p.active?p.revision.slice(-8):undefined,
+      return {id:g.id,name:g.name,codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
         events:p.events,queue,queueError,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
     })};
   }
@@ -150,6 +151,28 @@ export class Desk{
         save(next);
         p.pair=entry;
         p.reverse.toggle(a.enabled);
+        break;
+      }
+      case 'peer_access':{
+        ensure(a.localPreview!==undefined||a.localRepo!==undefined,'BAD_ACTION');
+        ensure(a.localPreview===undefined||typeof a.localPreview==='boolean','BAD_ACTION');
+        ensure(a.localRepo===undefined||typeof a.localRepo==='boolean','BAD_ACTION');
+        ensure(!p.busy,'BUSY');
+        const prevPreview=g.localPreview===true,prevRepo=g.localRepo===true;
+        const nextPreview=a.localPreview!==undefined?a.localPreview:prevPreview;
+        const nextRepo=a.localRepo!==undefined?a.localRepo:prevRepo;
+        const entry={...g};
+        if(nextPreview)entry.localPreview=true;else delete entry.localPreview;
+        if(nextRepo)entry.localRepo=true;else delete entry.localRepo;
+        const next=groups.map(row=>row===g?entry:row);
+        save(next);
+        p.pair=entry;
+        if(nextPreview!==prevPreview)p.record(nextPreview?'preview_enabled':'preview_disabled');
+        if(nextRepo!==prevRepo)p.record(nextRepo?'repo_enabled':'repo_disabled');
+        if(p.active&&((prevPreview&&!nextPreview)||(prevRepo&&!nextRepo))){
+          if(p.reverse.backlog.length)p.reverse.revokeBacklog();
+          if(p.reverse.pending&&!p.reverse.pending.claimedAt)p.reverse.finish('review_revoked');
+        }
         break;
       }
       case 'skip_restore':

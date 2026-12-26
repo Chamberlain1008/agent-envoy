@@ -32,13 +32,14 @@ npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --
 npx -y github:Chamberlain1008/agent-envoy desktop status --json
 npx -y github:Chamberlain1008/agent-envoy desktop chats --limit 10 --json
 npx -y github:Chamberlain1008/agent-envoy desktop pair --latest --json
+npx -y github:Chamberlain1008/agent-envoy desktop access <id-or-name> --preview on --repo off --json
 npx -y github:Chamberlain1008/agent-envoy desktop pause <id-or-name> --json
 npx -y github:Chamberlain1008/agent-envoy desktop start <id-or-name> --json
 npx -y github:Chamberlain1008/agent-envoy desktop uninstall --yes --json
 npx -y github:Chamberlain1008/agent-envoy desktop recover --yes --json
 ```
 
-`pair` 支持 `--latest`、`--codex <uuid|self|latest>`、`--agy <uuid|latest>`、`--name <name>`、`--no-reverse` 和 `--no-start`（在线时直走私有 `0700` Unix 套接字 `POST /admin`，不会暴露到 HTTP 面板或 MCP；离线时暂存进 `groups.json` 与 `recent`，等面板启动后自动恢复）。已有手动/原型安装时 `install` 会保留原配置并返回 `ALREADY_CONFIGURED`，不会覆盖。
+`pair` 支持 `--latest`、`--codex <uuid|self|latest>`、`--agy <uuid|latest>`、`--name <name>`、`--no-reverse`、`--no-start`、`--allow-local-preview` 和 `--allow-local-repo`（在线时直走私有 `0700` Unix 套接字 `POST /admin`，不会暴露到 HTTP 面板或 MCP；离线时暂存进 `groups.json` 与 `recent`，等面板启动后自动恢复）。`access <id-or-name> [--preview <on|off>] [--repo <on|off>]` 与网页「组合设置」是仅有的对端只读权限入口：两项默认均为关闭且相互独立——`localPreview` 允许对端在交接明确要求时用只读浏览器访问环回 HTTP 预览页（`http://127.0.0.1`、`http://localhost`、`http://[::1]`，排除 Envoy 面板端口 `48773` 及 `ENVOY_PANEL_PORT`），`localRepo` 允许对端在非 UI 盲测时只读查看指定本地工作区/分支文件与 `git status/log/diff/show`（严禁 `.env*`/密钥/dotfiles/`~/.local/state/envoy-*` 或任何写入）。更换主对话时两项自动重置为关闭；活跃组从开启改为关闭时会自动撤销尚未认领的反向评审队列与凭单；开启任一项时自动绕过 `envoy_turn` 短回合通道以确保完整权限边界随房间交付；关闭 `localPreview` 时若发送含环回预览 URL 的交接会返回非阻塞 `accessHint`。已有手动/原型安装时 `install` 会保留原配置并返回 `ALREADY_CONFIGURED`，不会覆盖。
 
 1. 启用 Antigravity 中的 Envoy 本机协作，重载两端 MCP。打开 [本机面板](http://127.0.0.1:48773/)，点「新建组合」。首次使用会直接打开选择界面。
 2. 每端各选一个已有对话，用名称或短编号搜索。可以自定组名，留空则根据对话名生成。点「保存并开始」。仅保存的组合可以随时开启。

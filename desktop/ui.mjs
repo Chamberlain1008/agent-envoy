@@ -44,6 +44,8 @@ export const states={
 export const eventNames={
   returns_deferred:'开始暂存后台回信',returns_resumed:'恢复自动续接',
   reverse_enabled:'已允许 AGY 通知 Codex',reverse_disabled:'已关闭 AGY 主动通知',
+  preview_enabled:'已允许对端访问本机预览页',preview_disabled:'已关闭对端访问本机预览页',
+  repo_enabled:'已允许对端只读查本地代码',repo_disabled:'已关闭对端查看本地代码',
   review_waiting:'AGY 评审已排队，等待 Codex 空闲',
   review_queued:'已收到 AGY 评审请求',review_claimed:'正在评审 AGY 的请求',review_done:'已回复 AGY',
   review_manual:'通知未确认，需手动查收',review_expired:'评审通知已过期',review_invalid:'评审未完成，需核对原会话',
@@ -125,7 +127,15 @@ export function consultation(item){
   const tip=!item.readAt?'如果长时间未读，请查看助手对话里是否有工具确认提示。':'';
   return {label,times:times.join(' · '),tip};
 }
-export function promptFor(role,task,helper,pairCode,reverse=false){
+function accessNote(peerAccess){
+  const preview=!!peerAccess?.localPreview,repo=!!peerAccess?.localRepo;
+  if(!preview&&!repo)return '';
+  const clauses=[];
+  if(preview)clauses.push('本机环回预览（127.0.0.1/localhost/[::1]，不含 Envoy 面板端口）只读盲测');
+  if(repo)clauses.push('指定本地分支或相对路径只读代码核查（严禁读取 .env/密钥/Envoy 状态或修改文件）');
+  return '本组已开启'+clauses.join('与')+'。';
+}
+export function promptFor(role,task,helper,pairCode,reverse=false,peerAccess=null){
   if(helper){
     if(!/^[0-9a-f]{8}$/.test(pairCode)||!locatorPattern.test(helper))throw Error('STALE_JOB');
     return '请只调用一次本机 Envoy 的 envoy_consult，带 pair_code='+pairCode+'、helper_code='+short(helper)+' 和 wait_reply_sec=40。只发必要摘要，不匹配就停止。超时保留原凭单，不重发、不跨端转发。请助手看一下当前方案，指出最需要调整的一点。';
@@ -134,7 +144,7 @@ export function promptFor(role,task,helper,pairCode,reverse=false){
     if(!locatorPattern.test(task.id)||!/^[0-9a-f]{8}$/.test(pairCode))throw Error('STALE_JOB');
     const bind='pair_code='+pairCode+' 和 job_id='+task.id;
     if(task.state==='manual_agy')return '请用本机 Envoy 的 envoy_read，只传 '+bind+
-      '。仅在 MANUAL_REQUEST 时按给定材料做只读评审，用 envoy_send 带 replyWith 的全部字段和 content 回复一次。发送成功后在对话中只回 ✓，不复述评审。其他状态停止。不要搜索其他房间、执行操作或转发。';
+      '。仅在 MANUAL_REQUEST 时按给定材料做只读评审，'+accessNote(peerAccess)+'用 envoy_send 带 replyWith 的全部字段和 content 回复一次。发送成功后在对话中只回 ✓，不复述评审。其他状态停止。不要搜索其他房间、'+(peerAccess?.localPreview||peerAccess?.localRepo?'修改文件':'执行操作')+'或转发。';
     if(task.state==='superseded')return '请用本机 Envoy 的 envoy_tasks，action=list，只查 '+bind+
       '。该任务已被新版替代，只汇报状态，不要认领、套用或重发。';
     if(task.state==='held')return '请用本机 Envoy 的 envoy_tasks，action=list，只查 '+bind+
@@ -145,7 +155,7 @@ export function promptFor(role,task,helper,pairCode,reverse=false){
       '任务被替代时用 supersede。处理后带原编号、配对码和 lease 执行 finish，若绑定了 checkpoint 则再次独立核对并带上，冲突或不确定用 hold。其他状态停止，不重发。';
   }
   const guard=pairCode?'用本机 Envoy 的 envoy_handoff，带上 pair_code='+pairCode+'，不匹配就停止。':'请用本机 Envoy。';
-  if(pairCode)return composePrompt(role,role==='codex'?'background':reverse?'quick':'message',pairCode,reverse);
+  if(pairCode)return composePrompt(role,role==='codex'?'background':reverse?'quick':'message',pairCode,reverse,'',false,peerAccess);
   return guard+'请对方只读评审。已共享背景可省略 context，只传本轮问题和必要行号或局部差异。请对方先说结论、分歧和具体改法，不复述背景。';
 }
 
@@ -158,7 +168,7 @@ export const modeHint={
   twice:'首轮给出意见，补充变化后再复核一次。只传有改动的内容。',
   message:'发送到本组收件箱。Codex 需要主动查收。'
 };
-export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=false){
+export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=false,peerAccess=null){
   if(deferBusy&&(role!=='codex'||mode!=='quick'))throw Error('BAD_BUSY_POLICY');
   if(!roles.includes(role)||!modesFor(role,enabled).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
     throw Error('SESSION_CHANGED');
@@ -175,7 +185,7 @@ export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=f
       '带 notify_codex=false 发送普通留言，不主动唤醒，保留房间供对方查收。':
       '普通留言，不主动唤醒，保留房间供对方查收。'
   };
-  return start+how[mode]+'\n'+(question.trim()||'指出关键遗漏、理由和具体改法。');
+  return start+how[mode]+accessNote(peerAccess)+'\n'+(question.trim()||'指出关键遗漏、理由和具体改法。');
 }
 
 // Search the same public metadata as the panel. Never search message bodies,
