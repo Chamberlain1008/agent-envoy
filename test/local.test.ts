@@ -8,6 +8,9 @@ import { LocalStore } from "../src/transports/local-store.js";
 import { defaultLocalBase, LocalTransport } from "../src/transports/local.js";
 import { parseRoomUri, formatRoomUri, formatEnvelope } from "../src/protocol.js";
 import type { EnvoyTransport } from "../src/types.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createEnvoyServer } from "../src/server.js";
 
 const invite = { transport: "local" as const, selfHandle: "codex", target: "agy",
   nextTurn: "peer", topic: "Review", content: "Review the diff." };
@@ -654,5 +657,23 @@ it("rejects opener R1 non-done replays in local fold and rejects R1 done withdra
     const folded = await engine.read(uri, { selfHandle: "alice" });
     assert.equal(folded.currentRound, 1);
     assert.deepEqual(folded.anomalies, [{ id: "m2", code: "OUT_OF_TURN" }]);
+  }
+});
+
+it("marks only strictly read-only standard MCP tools with readOnlyHint", async (t) => {
+  const server = createEnvoyServer();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "envoy-annotations-test", version: "1" });
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  const byName = new Map((await client.listTools()).tools.map(tool => [tool.name, tool]));
+  for (const name of ["envoy_guide", "envoy_doctor", "envoy_read", "envoy_wait"]) {
+    assert.equal(byName.get(name)?.annotations?.readOnlyHint, true, name);
+  }
+  for (const name of ["envoy_open", "envoy_send"]) {
+    assert.notEqual(byName.get(name)?.annotations?.readOnlyHint, true, name);
   }
 });

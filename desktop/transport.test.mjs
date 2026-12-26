@@ -270,7 +270,7 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  const {tools}=await client.listTools();
  const {encodingForModel}=createRequire(new URL('./meter/package.json',import.meta.url))('js-tiktoken');
  const tokens=encodingForModel('gpt-4o').encode(JSON.stringify(tools)).length;
- assert.ok(tokens<=(role==='codex'?2020:1670),role+' menu: '+tokens+' tokens');
+ assert.ok(tokens<=(role==='codex'?2060:1710),role+' menu: '+tokens+' tokens');
  const read=tools.find(t=>t.name==='envoy_read');
  assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
  assert.equal(read.description.includes('job_id'),role==='agy');
@@ -355,4 +355,36 @@ test('startupAutoRestore respects ENVOY_NO_AUTO_RESTORE, skips empty list scan, 
  const callsBeforeEmpty=listCalls;
  assert.deepEqual(startupAutoRestore(desk1,{}),{restored:0,skipped:[]});
  assert.equal(listCalls,callsBeforeEmpty);
+});
+
+test('desktop MCP exposes accurate readOnlyHint annotations for Codex and AGY',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'ep-ann-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const expected={
+  codex:{
+   readOnly:['envoy_guide','envoy_read','envoy_read_file','envoy_get_attachment','envoy_contacts'],
+   mutating:['envoy_doctor','envoy_handoff','envoy_send','envoy_tasks','envoy_review','envoy_consult','envoy_note']
+  },
+  agy:{
+   readOnly:['envoy_guide','envoy_doctor','envoy_read','envoy_read_file','envoy_contacts'],
+   mutating:['envoy_handoff','envoy_send','envoy_turn','envoy_consult','envoy_note']
+  }
+ };
+ for(const role of ['codex','agy']){
+  const client=new Client({name:'envoy-annotations-test',version:'1'});
+  await client.connect(new StdioClientTransport({
+   command:process.execPath,
+   args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],
+   env:{HOME:home,ENVOY_MCP_HELPERS:'1'},
+   stderr:'ignore'
+  }));
+  t.after(()=>client.close());
+  const byName=new Map((await client.listTools()).tools.map(tool=>[tool.name,tool]));
+  for(const name of expected[role].readOnly){
+   assert.deepEqual(byName.get(name)?.annotations,{readOnlyHint:true,openWorldHint:false},role+' '+name);
+  }
+  for(const name of expected[role].mutating){
+   assert.notEqual(byName.get(name)?.annotations?.readOnlyHint,true,role+' '+name);
+  }
+ }
 });

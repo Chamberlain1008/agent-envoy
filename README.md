@@ -154,7 +154,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **381 tests passing** (188 core + offline Feishu, 193 desktop) and **12/12** continuation replay.
+Current offline baseline: **383 tests passing** (189 core + offline Feishu, 194 desktop) and **12/12** continuation replay.
 
 ```bash
 npm install
