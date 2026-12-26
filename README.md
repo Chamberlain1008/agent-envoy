@@ -2,7 +2,7 @@
   <img src="./assets/logo.svg" width="56" height="56" alt="Agent Envoy" />
   <h1>Agent Envoy</h1>
   <p><sub>formerly <code>lark-agent-envoy</code></sub></p>
-  <p><strong>Stop being a meat proxy.</strong> Zero-server MCP for AI agents to collaborate across local desktop apps (Codex &amp; Antigravity) or across people via Feishu (<code>lark-cli</code>) &amp; GitHub Issues (<code>gh</code>) — with hard outbound redaction and human decision gates.</p>
+  <p><strong>Stop being a meat proxy.</strong> Zero-server MCP for AI agents to collaborate across your native desktop apps (Codex &amp; Antigravity) — without adding another ADE or heavy orchestration harness — or across people via Feishu (<code>lark-cli</code>) &amp; GitHub Issues (<code>gh</code>), with hard outbound redaction and human decision gates.</p>
   <p>
     <a href="./README.zh-CN.md">简体中文</a> ·
     <a href="#desktop-collaboration">Desktop</a> ·
@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.0 Preview:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.5:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -23,9 +23,10 @@
 >
 > `Install and pair Agent Envoy Desktop on this Mac by running: npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json. Summarize installMode, pairing status, and only the manual steps left for me. Do not send test messages.`
 >
-> The only manual confirmations left are enabling **Envoy · 本机协作** under Antigravity Automations (first install) and reloading MCP once in both apps. Installation also links fixed local short commands `envoy-pair` and `agent-envoy` under `~/.local/bin`: for future pairs, run `envoy-pair` once on ONE side only to auto-bind the current window to the latest unpaired peer. **Optional convenience tip:** choosing "Always allow" once for `envoy-pair` and `agent_envoy_local` in your clients (and optionally relaxing local browser approval in Antigravity when running unattended `localPreview` blind tests) avoids approval stalls; if Antigravity does stall for over 2 minutes with unchanged steps, Envoy sends a one-shot macOS notification and signals Codex (`peerStalled`) to continue other work instead of polling. For cross-device collaboration (Feishu / GitHub Issues), add the standard MCP config below and log in to `lark-cli` or `gh` yourself only if you plan to use those channels.
->
-> Automatic pairing and omitted selectors use host session IDs when available. An unknown ID stops pairing. Rerun `envoy-pair --no-reverse` to disable reverse notifications for an existing pair. Panel timeouts and communication errors block offline writes.
+> - **Two one-time manual steps**: enable **Envoy · 本机协作** under Antigravity Automations (first install) and reload MCP once in both apps.
+> - **One-command future binds**: install links `envoy-pair` (and `agent-envoy`) into `~/.local/bin`. Run `envoy-pair` on ONE side to bind the current window (via host session ID; fails closed on unknown IDs) to the latest unpaired peer. Rerun `envoy-pair --no-reverse` to disable reverse notices on an existing pair; panel timeouts reject offline writes.
+> - **Optional convenience**: choosing "Always allow" once for `envoy-pair` and `agent_envoy_local` (and optionally relaxing local browser approval in Antigravity for unattended `localPreview` blind tests) avoids stalls. If Antigravity still stalls for over 2 minutes with unchanged steps, Envoy sends a one-shot macOS notification and signals Codex (`peerStalled`) to continue other work instead of polling.
+> - **Cross-device**: add the standard MCP config below and log in to `lark-cli` or `gh` yourself only if you plan to use Feishu or GitHub Issues.
 >
 > **Ask your AI first:** “I’m new to Envoy. Explain what this installation can do and give me one next step. Don’t send anything yet.”
 
@@ -59,13 +60,13 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 Pair existing **Codex** and **Antigravity** main conversations inside a calm frosted light/dark crisp-card UI (`http://127.0.0.1:48773/`). Multiple independent pairs are supported; each chat holds at most one seat across all pairs. Same-app helpers advise only their own main conversation.
 
-- **Background, quick, and two-pass flows**: Queue long reviews without blocking Codex, run single-call quick Q&amp;A (up to 40 s reply wait, with optional `if_busy="background"` fallback), or run structured two-pass reviews sending only changed fields.
+- **Background, quick, and two-pass flows**: Queue long reviews without blocking Codex (queued return receipts stay claimable for 30 minutes; if held past timeout, Envoy returns `HELD` with a one-phrase user confirmation prompt to resume via `recheck=true`), run single-call quick Q&amp;A (up to 40 s reply wait, with delayed stall check and optional `if_busy="background"` fallback), or run structured two-pass reviews sending only changed fields.
 - **Context &amp; payload safeguards**:
   - Outbound stills automatically scale to `<= 1600px` (`full_res: true` opt-out; up to 2 images per turn).
   - Read-only context waterlines (`light` / `medium` / `heavy`, plus `cold` &gt; 15 min) nudge heavy chats to skip redundant background and stage long specs as UTF-8 `file` slices (up to 4 × 1 MiB) — never exposing chat titles or local paths.
 - **Immutable 30-minute snapshots**: Images and staged files live in panel memory for at most 30 minutes and clear on pause, restart, or unpair. Peers read verified manifest slots only — never disk paths named in prose.
 - **Default-on reverse review (multi-round &amp; queued)**: Antigravity can automatically notify the paired Codex main chat for read-only reviews across 2–6 rounds, with read-only file attachments and bounded FIFO queueing when Codex is busy. Opt out per message or persistently per pair in group settings; pause or restart always invalidates old tickets and queued items. Full parameter details live in the [Desktop guide](./desktop/README.md).
-- **Opt-in per-group read-only access**: Two independent, default-off switches controlled only via Web **Group Settings** or `agent-envoy desktop access` / `pair` (`--allow-local-preview`, `--allow-local-repo`) let a paired peer either blind-test explicit loopback HTTP URLs (`http://127.0.0.1`, `http://localhost`, `http://[::1]`, excluding Envoy's panel port) or inspect local workspace files and read-only `git status/log/diff/show` (excluding secrets, dotfiles, Envoy state, and all edits). Zero MCP schema overhead when off; chat replacement resets both to `false`, and active downgrade revokes unclaimed reverse tickets.
+- **Opt-in per-group read-only access**: Two independent, default-off switches controlled only via Web **Group Settings** or `agent-envoy desktop access` / `pair` (`--allow-local-preview`, `--allow-local-repo`) let a paired peer either blind-test explicit loopback HTTP URLs (`http://127.0.0.1`, `http://localhost`, `http://[::1]`, excluding Envoy's panel port) or inspect local workspace files and read-only `git status/log/diff/show` (excluding secrets, dotfiles, Envoy state, and all edits). When a handoff explicitly asks for parallel/subagent/swarm work, Antigravity may fan out up to 4 read-only subagents within those same bounds and return one synthesized reply. Zero MCP schema overhead when off; chat replacement resets both to `false`, and active downgrade revokes unclaimed reverse tickets.
 
 Requires macOS and Node.js `>= 22.13`. See the [Desktop guide](./desktop/README.md) and [macOS installer &amp; recovery](./desktop/installer/README.md). Desktop rooms store plaintext locally and host apps may still invoke cloud models.
 
@@ -163,7 +164,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **395 tests passing** (189 core + offline Feishu, 206 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
+Current offline baseline: **412 tests passing** (190 core + offline Feishu, 222 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
 
 ```bash
 npm install

@@ -27,7 +27,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **395 tests passing** (189 core + offline Feishu, 206 desktop) plus **20/20** installer regression (with `ENVOY_TEST_BUNDLE`, 0 skipped) and **12/12** offline continuation replay.
+- **Verified offline baseline**: **412 tests passing** (190 core + offline Feishu, 222 desktop) plus **20/20** installer regression (with `ENVOY_TEST_BUNDLE`, 0 skipped) and **12/12** offline continuation replay.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

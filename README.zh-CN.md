@@ -2,7 +2,7 @@
   <img src="./assets/logo.svg" width="56" height="56" alt="Agent Envoy" />
   <h1>Agent Envoy</h1>
   <p><sub>原名 <code>lark-agent-envoy</code></sub></p>
-  <p><strong>别再当 AI 的“人肉剪贴板”。</strong> 零服务器部署的 MCP 协议壳：让 AI Agent 在同一台 Mac 上直连桌面双对话（Codex ⇄ Antigravity），或通过飞书（<code>lark-cli</code>）与 GitHub Issue（<code>gh</code>）跨人协作——内置出站硬脱敏与真人决策闸门。</p>
+  <p><strong>别再当 AI 的“人肉剪贴板”。</strong> 不另起 ADE 或重型编排壳，零服务器直连你原本就在用的桌面双对话（Codex ⇄ Antigravity），或通过飞书（<code>lark-cli</code>）与 GitHub Issue（<code>gh</code>）跨人协作——内置出站硬脱敏与真人决策闸门。</p>
   <p>
     <a href="./README.md">English</a> ·
     <a href="#本机桌面协作">本机桌面</a> ·
@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.0 预览状态：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）预览就绪 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.5：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -23,9 +23,10 @@
 >
 > `请帮我在这台 Mac 上安装并配对 Agent Envoy 桌面版：执行 npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json。结束后简短告诉我 installMode、配对结果和仅剩需要我手动确认的步骤，先别发测试消息。`
 >
-> 需要你手动做的只剩首次安装后在 Antigravity 启用 **Envoy · 本机协作** 自动化，以及在两端各重载一次 MCP。装好后会顺手在本机 `~/.local/bin` 放好固定短命令 `envoy-pair`（与 `agent-envoy`）：以后每次开新对话绑定，只在任意一端跑一条 `envoy-pair` 即可自动把当前窗口绑到另一端最新空闲窗口。**可选省心建议**：首次弹窗时可在 Codex / Antigravity 中对 `envoy-pair` 与 `agent_envoy_local` 各选一次「始终允许」（若常无人值守跑本地预览页盲测，也可按需在 Antigravity 设置里适当放宽本地浏览器审批），减少挂机卡审批；即便卡在等待审批超过 2 分钟，Envoy 也会弹一次 macOS 桌面通知并提醒 Codex 先忙别的，不再干等。如果要用跨端协作（飞书 / GitHub Issue），按下方标准版配置接入 MCP，并仅在需要时自行登录 `lark-cli` 或 `gh`。
->
-> 自动配对或只指定一端时，缺省端优先使用环境中的当前会话 ID。目录里找不到该 ID 就停止配对。对已有组重跑 `envoy-pair --no-reverse` 也会关闭反向通知。面板超时或通信异常时，CLI 会拒绝离线写入。
+> - **仅剩两步一次性确认**：首次安装后在 Antigravity 启用 **Envoy · 本机协作** 自动化，以及在两端各重载一次 MCP。
+> - **后续一条命令直绑**：安装会在 `~/.local/bin` 放好 `envoy-pair`（与 `agent-envoy`）；以后新开窗口，在任意一端执行一条 `envoy-pair` 即可自动把当前会话（优先读宿主会话 ID，找不到则拒绑不乱配）绑到另一端最新空闲窗。对已有组重跑 `envoy-pair --no-reverse` 也会关闭反向通知；面板超时或通信异常时拒绝离线写入。
+> - **可选省心建议**：首次弹窗时可对 `envoy-pair` 与 `agent_envoy_local` 各选一次「始终允许」（常无人值守跑本地预览盲测时，也可在 Antigravity 设置里按需放宽本地浏览器审批）；即便卡在审批超 2 分钟步数不动，Envoy 也会弹一次 macOS 系统提醒并提示 Codex 先忙别的，不再原地干等。
+> - **跨端协作**：按下方标准版接入 MCP，仅在需要时自行登录 `lark-cli` 或 `gh`。
 >
 > **第一次用，直接问 AI：**「我第一次用 Envoy，告诉我这个版本能帮我做什么，下一步怎么做。先别发消息。」
 
@@ -59,13 +60,13 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 在浅霜 / 暗夜通透脆卡风面板（`http://127.0.0.1:48773/`）里配对已有的 **Codex** 与 **Antigravity** 主对话。支持多组独立配对，一个对话在所有组合里最多占一个位置；同端助手只给本端主对话提意见。
 
-- **多种节奏按需选**：后台评审不阻塞 Codex 继续干活；快速问答单次调用最多等 40 秒回复（可勾选 `if_busy="background"` 忙时转后台）；两轮复核只传有变动的字段。
+- **多种节奏按需选**：后台评审不阻塞 Codex 继续干活（回执排队保留 **30 分钟**可直接认领；若超时挂起会返回 `HELD` 提示，用户回复「恢复认领」即可带 `recheck=true` 续上）；快速问答单次调用最多等 40 秒回复（带延迟停滞复查，可选 `if_busy="background"` 忙时转后台）；两轮复核只传有变动的字段。
 - **上下文与体积防护**：
   - 出站静帧默认缩至长边 `<= 1600px`（极小文字或像素核查可传 `full_res: true`；每轮最多 2 张图）。
   - 只读读取宿主上下文水位（`轻量` / `中等` / `偏重` 及超过 15 分钟的 `已冷`），对话偏重时提示省略重复背景、把长文案改走 UTF-8 `file` 只读切片（最多 4 × 1 MiB），绝不读取或展示对话标题与本机路径。
 - **30 分钟不可变快照**：图片和文本附件仅驻留面板内存最多 30 分钟，暂停、重启或解绑即清空；对端只能按已核验清单槽位读取，禁止按正文中提到的磁盘路径读取。
 - **默认开启反向通知（支持多轮与忙时排队）**：Antigravity 可默认主动通知配对的 Codex 主对话做只读评审，支持 2～6 轮差量追问、只读文件附件，以及 Codex 忙碌时的会话内 FIFO 排队（不抢占更早的后台回执）。支持单次静默关闭或按组持久化关闭；暂停或重启始终作废旧凭单与排队项。完整参数说明见 [桌面协作指南](./desktop/README.md)。
-- **按组可选的对端只读权限**：两个默认关闭、相互独立的开关（仅可通过网页「组合设置」或 `agent-envoy desktop access` / `pair` 的 `--allow-local-preview`、`--allow-local-repo` 修改），分别允许对端在交接明确要求时盲测本机环回预览页（`http://127.0.0.1`/`localhost`/`[::1]`，排除 Envoy 面板端口）或只读查看指定本地工作区与 `git status/log/diff/show`（严禁读取 `.env*`/密钥/Envoy 状态或修改文件）。默认关闭零额外载荷；更换主对话自动重置为关闭，活跃状态下调权限会撤销未认领的反向评审凭单。
+- **按组可选的对端只读权限**：两个默认关闭、相互独立的开关（仅可通过网页「组合设置」或 `agent-envoy desktop access` / `pair` 的 `--allow-local-preview`、`--allow-local-repo` 修改），分别允许对端在交接明确要求时盲测本机环回预览页（`http://127.0.0.1`/`localhost`/`[::1]`，排除 Envoy 面板端口）或只读查看指定本地工作区与 `git status/log/diff/show`（严禁读取 `.env*`/密钥/Envoy 状态或修改文件）；当交接单明确要求并行或分身试玩时，Antigravity 可在同一只读边界内拉起最多 4 个独立只读子代理汇总答复。默认关闭零额外载荷；更换主对话自动重置为关闭，活跃状态下调权限会撤销未认领的反向评审凭单。
 
 需要 macOS 与 Node.js `>= 22.13`。详见 [桌面协作指南](./desktop/README.md) 与 [macOS 安装与恢复说明](./desktop/installer/README.md)。桌面房间消息以明文保存在本机，宿主仍可能调用云端模型。
 
@@ -163,7 +164,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**395 项测试全部通过**（189 项核心与离线飞书测试、206 项桌面测试）+ **20 项**安装器回归测试（带 `ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**412 项测试全部通过**（190 项核心与离线飞书测试、222 项桌面测试）+ **20 项**安装器回归测试（带 `ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install
