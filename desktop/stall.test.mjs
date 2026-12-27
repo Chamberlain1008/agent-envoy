@@ -45,12 +45,46 @@ test('PeerStallTracker detects unchanged busy steps after threshold, notifies on
   assert.equal(hit2.justStalled, false);
   assert.equal(hit2.info.stalledSec, 150);
 
-  // Step count moves forward -> clears stall.
+  // Step count moves forward -> clears active stall episode.
   const moved = tracker.observe({ waiting: true, busy: true, steps: 11, updatedAt: clock });
   assert.equal(moved.stalled, false);
   assert.equal(moved.justStalled, false);
 
-  // AGY goes idle -> resets cleanly.
+  // Another >2m pause on the SAME task key marks stalled again for Codex doctor,
+  // but never re-fires a duplicate macOS desktop alert (justStalled stays false).
+  clock += 130_000;
+  const hitAgain = tracker.observe({ waiting: true, busy: true, steps: 11, updatedAt: clock - 130_000 });
+  assert.equal(hitAgain.stalled, true);
+  assert.equal(hitAgain.justStalled, false);
+
+  // New task key with stale pre-task updatedAt (10 min old) must NOT false-alarm at +30s.
+  const taskStart = clock;
+  clock += 30_000;
+  const freshTask = tracker.observe({
+    waiting: true,
+    busy: true,
+    steps: 11,
+    updatedAt: taskStart - 600_000,
+    startedAt: taskStart,
+    key: 'room2#1',
+  });
+  assert.equal(freshTask.stalled, false);
+  assert.equal(freshTask.justStalled, false);
+
+  // Only after a real 120s since taskStart does the new task key alert once.
+  clock += 90_000;
+  const freshHit = tracker.observe({
+    waiting: true,
+    busy: true,
+    steps: 11,
+    updatedAt: taskStart - 600_000,
+    startedAt: taskStart,
+    key: 'room2#1',
+  });
+  assert.equal(freshHit.stalled, true);
+  assert.equal(freshHit.justStalled, true);
+
+  // AGY goes idle -> resets active episode cleanly.
   assert.equal(tracker.observe({ waiting: true, busy: false, steps: 11 }).stalled, false);
 });
 
@@ -114,7 +148,7 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
     start: true,
   }).selected;
   const pair = desk.pairs.get(groupId);
-  const clock = Date.now();
+  let clock = Date.now();
   pair.stall.now = () => clock;
   const cCall = (args) => desk.handle({ ...args, id: codexId, role: 'codex' });
   const gCall = (args) => desk.handle({ ...args, id: agyId, role: 'agy' });
@@ -130,11 +164,18 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
     'codex'
   );
   assert.equal(opened.status, 'OPENED');
+  clock = Date.now();
   await pump(pair, pair.revision);
 
-  // Simulate AGY stuck busy with unchanged steps for 3 minutes.
+  // Stale updatedAt from a prior idle period (10m before task creation) must NOT alert 30s into the new task.
   agyBusy = true;
-  agyUpdatedAt = clock - 180_000;
+  agyUpdatedAt = clock - 600_000;
+  clock += 30_000;
+  await pump(pair, pair.revision);
+  assert.equal(alerts.length, 0);
+
+  // Once 3 real minutes elapse since task start with unchanged steps, alert fires once.
+  clock += 150_000;
   await pump(pair, pair.revision);
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0][0], 'Agent Envoy');
@@ -160,9 +201,16 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
   await pump(pair, pair.revision);
   assert.equal(alerts.length, 1);
   agySteps++;
+  agyUpdatedAt = clock;
   assert.equal((await cCall({ op: 'doctor' })).peerStalled, undefined);
   await pump(pair, pair.revision);
   assert.equal(alerts.length, 1);
+
+  // Even if a long playtest pauses >2m again later in the SAME task, desktop alert never re-fires.
+  clock += 180_000;
+  await pump(pair, pair.revision);
+  assert.equal(alerts.length, 1);
+  assert.equal((await cCall({ op: 'doctor' })).peerStalled?.suspectedApprovalWait, true);
 
   // Once AGY replies, stall clears immediately.
   agyBusy = false;

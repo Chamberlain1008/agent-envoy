@@ -34,7 +34,7 @@ export class LateReplies{
         const room=await p.engine.read(row.room,{selfHandle:row.role});
         if(!valid())return;
         const msg=this.answer(row,room);
-        if(msg===null)p.checkStall({waiting:true,key:row.room+'#'+row.sent});
+        if(msg===null)p.checkStall({waiting:true,key:row.room+'#'+row.sent,startedAt:row.created});
         else if(msg){row.arrived=Date.parse(msg.createdAt)||Date.now();p.onChange?.()}
       }catch{} // One best-effort check, never retry or redeliver.
     },Math.min(p.stall.thresholdMs,ttl));

@@ -552,7 +552,9 @@ test('quick receipt alone triggers one delayed sample and preserves stall hints'
  p.alert=()=>alerts++;
  p.engine.wait=async a=>{
    const room=await p.engine.read(a.roomUri,a);
-   p.lookup=()=>({id:f.agy,busy:true,context:{value:3,updatedAt:Date.now()-180000}});
+   const start=Date.now();
+   t.mock.timers.tick(180000);
+   p.lookup=()=>({id:f.agy,busy:true,context:{value:3,updatedAt:start}});
    return {room,status:'WAITING_FOR_PEER',waitedForRoundAfter:a.afterRound};
  };
  const out=await f.open({background:undefined,wait_reply_sec:5});

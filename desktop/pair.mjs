@@ -166,7 +166,7 @@ export class Pair {
   activate({tasks,engine}){
     this.latestUri=undefined;this.counts=new ReadCounts();
     this.tasks=tasks;this.engine=engine;this.nextRecovery=0;this.deferred=false;this.retryHead=null;
-    this.revision=randomUUID();this.active=true;this.hosts.clear();this.stall.reset();
+    this.revision=randomUUID();this.active=true;this.hosts.clear();this.stall.clear();
     this.reverse.arm();
     this.record('start');this.schedule();
   }
@@ -174,7 +174,7 @@ export class Pair {
     check(!this.busy,'BUSY');
     this.pendingWake?.abort();this.pendingWake=null;
     this.latestUri=undefined;this.active=false;this.deferReturns=false;this.revision=randomUUID();
-    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.followUps.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.reset();
+    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.followUps.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.clear();
     this.hosts.clear();this.record('pause');
   }
   schedule(delay=0){
@@ -234,16 +234,16 @@ export class Pair {
   lookup(role,id){
     return this.available?this.available(role,id):this.list()[role]?.find(x=>x.id===id);
   }
-  checkStall({waiting=null,peer,key=null,rows}={}){
+  checkStall({waiting=null,peer,key=null,startedAt,rows}={}){
     if(!this.active||!this.pair?.agy)return undefined;
-    let isWaiting=waiting,effectiveKey=key;
+    let isWaiting=waiting,effectiveKey=key,effectiveStart=startedAt;
     if(isWaiting===null){
       try{
         rows??=this.tasks?.rows()??[];
         const activeJob=rows.find(r=>['new','notifying','waiting'].includes(r.state));
         const receipt=this.receipts.pending();
-        if(activeJob){isWaiting=true;effectiveKey??=activeJob.room+'#'+activeJob.sent}
-        else if(receipt){isWaiting=true;effectiveKey??=receipt.room+'#'+receipt.sent}
+        if(activeJob){isWaiting=true;effectiveKey??=activeJob.room+'#'+activeJob.sent;effectiveStart??=activeJob.created}
+        else if(receipt){isWaiting=true;effectiveKey??=receipt.room+'#'+receipt.sent;effectiveStart??=receipt.created}
         else if(this.pendingWake){isWaiting=true;effectiveKey??=this.pendingWake.key}
         else isWaiting=false;
       }catch{isWaiting=false}
@@ -257,6 +257,7 @@ export class Pair {
       busy:Boolean(agyPeer?.busy),
       steps:agyPeer?.context?.value,
       updatedAt:agyPeer?.context?.updatedAt,
+      startedAt:effectiveStart,
       key:effectiveKey??'agy',
     });
     if(res.justStalled){
@@ -588,7 +589,9 @@ export class Pair {
       }
       if(role==='codex'&&!result.isError&&
          (result.status==='WAITING_FOR_PEER'||(view.roomUri===uri&&view.latestMode==='read_only'&&view.nextTurn==='peer'&&view.currentRound%2===1))){
-        const stalled=this.checkStall({waiting:true,key:uri+'#'+(view.currentRound??1)});
+        const round=view.currentRound??1;
+        const msgTime=Date.parse(view.messages?.[round-1]?.createdAt);
+        const stalled=this.checkStall({waiting:true,key:uri+'#'+round,startedAt:Number.isFinite(msgTime)?msgTime:undefined});
         if(stalled)result.peerStalled=stalled;
       }
       if(a.known_context!==undefined&&result.status!=='WAITING_FOR_PEER'){
@@ -754,7 +757,7 @@ export class Pair {
         if(result.wake==='manual')result.instruction='Written. Verify the original room. Never resend.';
         this.record(result.wake_reason??result.wake,other,result.round);
       }else if(other==='codex'){
-        this.stall.reset();
+        this.stall.clear();
         result.wake='codex_read_or_wait';
         if(this.tasks){
           try{
