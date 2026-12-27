@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -106,6 +107,8 @@ Subcommands:
       Uninstall a managed v1 installation while preserving histories and backups.
   recover [--yes] [--json]
       Recover an incomplete managed v1 installation transaction.
+  reload [--json]
+      Restart the supervised panel from disk and wait for group restoration.
   status [--json]
       Show live panel status (or offline staged groups if panel is offline).
   chats [--limit <1..50>] [--json]
@@ -158,6 +161,7 @@ const FLAG_SPECS = {
   'link-bin': { bool: ['--json'], value: [] },
   uninstall: { bool: ['--yes', '--json'], value: [] },
   recover: { bool: ['--yes', '--json'], value: [] },
+  reload: { bool: ['--json'], value: [] },
   status: { bool: ['--json'], value: [] },
   chats: { bool: ['--json'], value: ['--limit'] },
   pair: {
@@ -275,7 +279,7 @@ function readSafeFile(p) {
 }
 
 async function discoverInstall(home) {
-  const pairDir = join(home, PAIR_STATE_REL);
+  const pairDir = process.env.ENVOY_PAIR_DIR || process.env.ENVOY_DESKTOP_STATE_DIR || join(home, PAIR_STATE_REL);
   const installStateDir = join(home, INSTALL_STATE_REL);
   const txFile = join(installStateDir, 'transaction.json');
   const managedDest = join(home, MANAGED_DEST_REL);
@@ -1472,6 +1476,49 @@ async function cmdRemove(home, cmd, flags) {
   emit({ ok: result !== 'CANCELLED', status: result, removedShims }, asJson, [result]);
 }
 
+async function cmdReload(home, flags) {
+  const info = await discoverInstall(home);
+  if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED', 'Run recover first.');
+  const before = await callAdmin(info, 'status');
+  if (!before.online) throw new CliError('OFFLINE', 'Start the Envoy automation in Antigravity first.');
+  if (before.error) throw new CliError(before.status);
+  const restart = 'Restart the Envoy automation in Antigravity once to enable reload.';
+  if (before.reloadRequired) throw new CliError('RELOAD_REQUIRED', restart);
+  const previousPid = before.data?.pid;
+  const previousVersion = before.data?.appVersion;
+  if (!before.adminSupported || !Number.isInteger(previousPid)) throw new CliError('NOT_SUPERVISED', restart);
+
+  const auth = info.generation ? { generation: info.generation } : {};
+  const reply = await socketPost(info.socketPath, '/admin', { op: 'reload', ...auth });
+  if (reply.statusCode !== 200 || reply.data?.status !== 'RELOADING') {
+    const status = reply.data?.status || 'PANEL_UNREACHABLE';
+    throw new CliError(status, status === 'NOT_SUPERVISED' ? restart : status);
+  }
+
+  // During handover the socket may be absent while the registry is still locked.
+  // Poll read-only and never resubmit the reload request.
+  const deadline = performance.now() + 10000;
+  while (true) {
+    await delay(100);
+    const left = Math.ceil(deadline - performance.now());
+    if (left <= 0) throw new CliError('RELOAD_TIMEOUT', 'No new panel worker confirmed within 10 seconds.');
+    let response;
+    try {
+      response = await socketPost(info.socketPath, '/admin', { op: 'status', ...auth }, Math.min(left, 1000));
+    } catch (e) {
+      if (['ENOENT', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE'].includes(e.code)) continue;
+      throw new CliError('PANEL_UNREACHABLE');
+    }
+    const { pid, appVersion: version, groups, status } = response.data ?? {};
+    if (response.statusCode !== 200 || status !== 'ONLINE' || !Number.isInteger(pid) ||
+        pid === previousPid || pid === reply.data.pid) continue;
+    const activeGroups = groups.filter((g) => g.active).length;
+    emit({ ok: true, status: 'RELOADED', previousVersion, version, activeGroups, pid }, flags['--json'],
+      [`RELOADED ${previousVersion} → ${version} · PID ${pid} · ${activeGroups} active group(s)`]);
+    return;
+  }
+}
+
 async function cmdStatus(home, flags) {
   const asJson = Boolean(flags['--json']);
   const info = await discoverInstall(home);
@@ -1745,6 +1792,9 @@ export async function runDesktopCli(args = []) {
       case 'uninstall':
       case 'recover':
         await cmdRemove(home, cmd, flags);
+        return;
+      case 'reload':
+        await cmdReload(home, flags);
         return;
       case 'status':
         await cmdStatus(home, flags);

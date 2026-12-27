@@ -102,6 +102,10 @@ export class Registry{
     if(panel)this.lock=lockRegistry(dir);
     try{this.#read()}catch(e){this.lock?.close();throw e}
   }
+  releasePanelLock(){
+    this.lock?.close();
+    this.lock=undefined;
+  }
   #read(){
     const saved=load(this.file);
     if(saved!==undefined){

@@ -5,19 +5,19 @@ import {once} from 'node:events';
 import {request as httpRequest} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {Desk} from './desk.mjs';
-import {servers} from './panel.mjs';
+import {servers,supervise,RELOAD_EXIT_CODE} from './panel.mjs';
 import {call} from './client.mjs';
 
-async function setup(t){
+async function setup(t,options){
   const dir=mkdtempSync(join(tmpdir(),'envoy-pan-'));
   const cards=()=>Array.from({length:6},(_,i)=>({title:'example '+i,id:uuid(),busy:false}));
   const codex=cards(),agy=cards();
   const posts=[];
   const fake=async(...args)=>{posts.push(args);return true};
   const d=new Desk(dir,()=>({codex,agy}),fake,fake,fake,undefined,fake);
-  const {web,rpc}=servers(d,0),path=join(dir,'panel.sock');
+  const {web,rpc}=servers(d,0,options),path=join(dir,'panel.sock');
   web.listen(0,'127.0.0.1');await once(web,'listening');
   rpc.listen(path);await once(rpc,'listening');
   t.after(()=>{
@@ -33,7 +33,7 @@ async function setup(t){
   const get=(tag,signal)=>fetch(origin+'/status',{headers:tag?{...headers,'If-None-Match':tag}:headers,signal});
   const make=i=>({action:'create',codex:codex[i].id,agy:agy[i].id,name:'组合 '+i,start:true});
   const c=(i,args)=>call('codex',codex[i].id,args,path),g=(i,args)=>call('agy',agy[i].id,args,path);
-  return {d,c,g,post,get,make,origin,headers,codex,agy,posts};
+  return {path,d,c,g,post,get,make,origin,headers,codex,agy,posts};
 }
 test('status wait is event-driven, closes on disconnect, atomic snapshots, stale second tab blocked',async t=>{
   const {d,post,get,make,origin,headers}=await setup(t);
@@ -375,4 +375,60 @@ test('reply preview requires a same-origin panel POST and the exact group job, n
   pair.engine.read=async(...args)=>{const room=await read(...args);pair.pause();return room};
   assert.equal((await request()).status,409);
   assert.equal((await request()).status,409);
+});
+
+function admin(socketPath,op){
+  return new Promise((resolve,reject)=>{
+    const req=httpRequest({socketPath,path:'/admin',method:'POST'},res=>{
+      let body='';
+      res.on('data',chunk=>body+=chunk);
+      res.on('end',()=>resolve([res.statusCode,JSON.parse(body)]));
+    });
+    req.on('error',reject);
+    req.end(JSON.stringify({op}));
+  });
+}
+
+test('reload is private to supervised admin sockets',async t=>{
+  const {origin,headers,get,path}=await setup(t);
+  const publicStatus=await (await get()).json();
+  assert.ok(!('pid' in publicStatus)&&!('supervised' in publicStatus));
+  const denied=await fetch(origin+'/admin',{method:'POST',headers,body:JSON.stringify({op:'reload'})});
+  assert.equal(denied.status,404);
+  const [code,error]=await admin(path,'reload');
+  assert.equal(code,409);
+  assert.equal(error.status,'NOT_SUPERVISED');
+  assert.match(error.message,/Antigravity once/);
+  assert.equal((await admin(path,'status'))[1].supervised,false);
+});
+
+test('reload rejects busy writes, then drains active pairs after acknowledging',async t=>{
+  const {promise,resolve}=Promise.withResolvers();
+  const {path,d,post,make}=await setup(t,{onReload:resolve});
+  await post(make(0));
+  const [pair]=d.pairs.values();
+  pair.busy=true;
+  assert.equal((await admin(path,'reload'))[1].status,'BUSY');
+  pair.busy=false;
+  const [code,result]=await admin(path,'reload');
+  assert.equal(code,200);
+  assert.equal(result.status,'RELOADING');
+  assert.equal(result.pid,process.pid);
+  await promise;
+  assert.equal(pair.active,false);
+  assert.equal(d.registry.recent.length,1);
+});
+
+test('supervisor stops after six consecutive reload exits and passes through failures',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'panel-loop-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const script=join(dir,'worker.mjs'),log=join(dir,'runs');
+  writeFileSync(script,`import fs from 'node:fs';
+    fs.appendFileSync(process.argv[2],'x');
+    process.exit(Number(process.argv[3]));`);
+  assert.equal(RELOAD_EXIT_CODE,75);
+  assert.equal(await supervise(script,[log,'75']),1);
+  assert.equal(readFileSync(log,'utf8'),'xxxxxx');
+  assert.equal(await supervise(script,[log,'42']),42);
+  assert.equal(readFileSync(log,'utf8'),'xxxxxxx');
 });

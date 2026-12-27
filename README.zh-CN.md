@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.8：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.9：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -51,6 +51,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 ---
 
 ## 本机桌面协作
+
+**更新面板** · 从旧版升级到 v0.2.9 后，先在 Antigravity 手动重启一次 Envoy 自动化，启动命令不变。以后更新磁盘上的桌面代码后，运行 `agent-envoy desktop reload` 即可。加 `--json` 可查看前后版本、新进程 PID 和恢复的活跃组数。已打开的面板网页需刷新。
 
 **v0.2.6** · 短审稿选快速问答，直说结论和分歧。长盲测、并行评审选 Codex 后台评审，派发前用 `envoy_doctor` 查看本组 `peerAccess.localPreview`。权限和路由提示不会自动改设置或重发任务。
 
@@ -168,7 +170,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**419 项测试全部通过**（190 项核心与离线飞书测试、229 项桌面测试）+ **20 项**安装器回归测试（带 `ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**424 项测试全部通过**（190 项核心与离线飞书测试、234 项桌面测试）+ **12/12** 续接回放。
 
 ```bash
 npm install

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -639,4 +639,85 @@ test('panel lock before listen, socket timeout and connection reset all forbid o
   reset = true;
   assert.equal((await grant()).json.status, 'PANEL_UNREACHABLE');
   assert.equal(fs.readFileSync(file, 'utf8'), original);
+});
+
+test('desktop reload switches real workers, preserving host environment and active groups', async (t) => {
+  const home = makeHome(t);
+  const dir = join(home, 'isolated');
+  const socket = join(dir, 'bridge.sock');
+  const env = { ENVOY_PAIR_DIR: dir };
+  const reload = () => runCli(home, ['reload', '--json'], env);
+  assert.equal((await reload()).json.status, 'OFFLINE');
+  for (const [codex, agy] of [[C1, A1], [C2, A2]]) {
+    const staged = await runCli(home, ['pair', '--codex', codex, '--agy', agy, '--preview', '--no-reverse', '--json'], env);
+    assert.equal(staged.json.status, 'STAGED', staged.stdout);
+  }
+  const registry = join(dir, 'groups.json');
+  const saved = fs.readFileSync(registry, 'utf8');
+  assert.ok(JSON.parse(saved).groups.every(g => g.reverse === false && g.localPreview));
+  // Observe only synthetic values in the workers, without adding a diagnostic endpoint.
+  const probe = join(home, 'probe.cjs');
+  fs.writeFileSync(probe, `
+    const { ENVOY_PANEL_WORKER, ANTIGRAVITY_LS_ADDRESS, ANTIGRAVITY_CSRF_TOKEN, HOME } = process.env;
+    if (ENVOY_PANEL_WORKER === '1') require('node:fs').writeFileSync(HOME + '/' + process.pid,
+      JSON.stringify([ANTIGRAVITY_LS_ADDRESS, ANTIGRAVITY_CSRF_TOKEN]));
+  `);
+  const panel = spawn(process.execPath, [resolve('desktop/panel.mjs')], {
+    env: { ...env, HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', NODE_OPTIONS: '--require=' + probe,
+      ANTIGRAVITY_LS_ADDRESS: 'synthetic.invalid', ANTIGRAVITY_CSRF_TOKEN: 'fixture' },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  const exited = once(panel, 'exit');
+  try {
+    const status = async () => (await unixPost(socket, '/admin', { op: 'status' })).data;
+    let before;
+    for (let i = 0; i < 200 && panel.exitCode === null; i++) {
+      try { before = await status(); break; }
+      catch { await new Promise(resolve => setTimeout(resolve, 40)); }
+    }
+    assert.equal(before?.supervised, true);
+    assert.ok(before.pid > 0 && before.pid !== panel.pid);
+    assert.equal(fs.statSync(socket).mode & 0o777, 0o700);
+    assert.equal(before.groups.filter(g => g.active).length, 2);
+    const result = await reload();
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    const after = await status();
+    assert.notEqual(after.pid, before.pid);
+    assert.deepEqual(result.json, { ok: true, status: 'RELOADED', previousVersion: before.appVersion,
+      version: after.appVersion, activeGroups: 2, pid: after.pid });
+    assert.ok(after.groups.every(g => g.active && g.peerAccess.localPreview));
+    assert.equal(fs.readFileSync(registry, 'utf8'), saved);
+    for (const { pid } of [before, after]) {
+      assert.deepEqual(JSON.parse(fs.readFileSync(join(home, String(pid)))), ['synthetic.invalid', 'fixture']);
+    }
+  } finally {
+    panel.kill('SIGTERM');
+    await exited;
+  }
+});
+
+test('desktop reload gives one-time restart guidance for a standalone worker', async (t) => {
+  const home = makeHome(t);
+  const env = { ENVOY_DESKTOP_STATE_DIR: join(home, 'state'), ENVOY_NO_SUPERVISOR: '1' };
+  const panel = spawn(process.execPath, [resolve('desktop/panel.mjs')], {
+    env: { HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', ...env },
+    stdio: 'inherit',
+  });
+  const exited = once(panel, 'exit');
+  try {
+    const socket = join(env.ENVOY_DESKTOP_STATE_DIR, 'bridge.sock');
+    for (let i = 0; i < 200 && !fs.existsSync(socket) && panel.exitCode === null; i++) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    const result = await runCli(home, ['reload', '--json'], env);
+    assert.equal(result.code, 1);
+    assert.equal(result.json.status, 'NOT_SUPERVISED');
+    assert.match(result.json.message, /Antigravity once/);
+    const { data } = await unixPost(socket, '/admin', { op: 'status' });
+    assert.equal(data.pid, panel.pid);
+    assert.equal(data.supervised, false);
+  } finally {
+    panel.kill('SIGTERM');
+    await exited;
+  }
 });

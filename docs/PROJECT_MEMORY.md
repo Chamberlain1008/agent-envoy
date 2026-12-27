@@ -3,11 +3,17 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.8`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.9`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-27)
+
+### v0.2.9
+- After upgrading from an older version, restart the Envoy automation in Antigravity once. Subsequent in-place updates use `agent-envoy desktop reload [--json]`. The CLI waits up to ten seconds for a different online PID and reports the active group count.
+- Only the private Unix socket accepts `POST /admin` with `op: "reload"`. Keep PID and supervision flags off the web and MCP interfaces. Reject busy writes, finish the response, close sockets and release the registry lock without editing recent groups.
+- The original launch command starts a supervisor that forwards termination signals and preserves the host environment. Only exit 75 reloads the worker from disk. A sixth reload in 30 seconds stops the supervisor. Session attachments expire on restart.
+- Isolated stdio checks measured 9 Codex tools (2,042 tokens) and 7 Antigravity tools (1,700 tokens) with o200k_base.
 
 ### v0.2.6
 - Separate arrival, queue submission, manual or held recovery, claim and completion. Only an explicit same-origin panel POST can preview a verified group job. Read-only SQLite lookup skips maintenance and excludes leases. Group labels stay on the catalog route because they may derive from chat titles.
@@ -35,7 +41,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **419 tests passing** (190 core + offline Feishu, 229 desktop) plus **20/20** installer regression (with `ENVOY_TEST_BUNDLE`, 0 skipped) and **12/12** offline continuation replay.
+- **Verified offline baseline**: **424 tests passing** (190 core + offline Feishu, 234 desktop) and **12/12** offline continuation replay. The separate installer suite previously passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

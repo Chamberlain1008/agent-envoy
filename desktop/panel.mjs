@@ -4,7 +4,10 @@ import {readRequest as input,fits} from './limits.mjs';
 import {generation,committed} from './deployment.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
-import { execFile } from 'node:child_process';
+import { PACKAGE_VERSION } from '../dist/server.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { constants } from 'node:os';
+import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -173,6 +176,17 @@ async function crossDevice(route,data,{runner,dist=new URL('../dist/',import.met
 }
 
 export function servers(pair,port=48773,options={}){
+  let reloading=false;
+  const supervised=process.env.ENVOY_SUPERVISED==='1'||typeof options.onReload==='function';
+  const shutdown=async()=>{
+    await Promise.all([web,rpc].map(server=>new Promise(resolve=>{
+      server.close(resolve);
+      server.closeAllConnections();
+    })));
+    pair.close?.();
+    if(options.onReload)await options.onReload();
+    else process.exit(RELOAD_EXIT_CODE);
+  };
   const hostFor=()=>'127.0.0.1:'+(port||web.address().port);
   const csrf=randomBytes(24).toString('hex');
   const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/ui.mjs',['ui.mjs','text/javascript']],['/view.mjs',['view.mjs','text/javascript']],['/style.css',['style.css','text/css']]]);
@@ -181,7 +195,7 @@ export function servers(pair,port=48773,options={}){
     res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Content-Security-Policy',"default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-    if(!committed())return json(res,{},503);
+    if(reloading||!committed())return json(res,{},503);
     const host=hostFor();
     // A link from another app may navigate to the shell, never to its private API.
     const navigation=req.method==='GET'&&req.url==='/'&&req.headers['sec-fetch-mode']==='navigate';
@@ -209,7 +223,10 @@ export function servers(pair,port=48773,options={}){
         // User labels may be derived from chat titles. Keep them off /status.
         groupNames:Object.fromEntries((pair.registry?.groups??[]).map(g=>[g.id,g.name]))});
       if(req.method==='POST'&&req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json'){
-        if(req.url==='/pair')return json(res,pair.set(await input(req)));
+        if(req.url==='/pair'){
+          const body=await input(req);
+          return reloading?json(res,{},503):json(res,pair.set(body));
+        }
         if(req.url==='/cross-device/doctor'||req.url==='/cross-device/preview')
           return json(res,await crossDevice(req.url,await input(req),options));
       }
@@ -228,9 +245,19 @@ export function servers(pair,port=48773,options={}){
       else if(data.upload!==undefined)throw Error('INVALID_IMAGE');
       if(!committed()||generation&&data.generation!==generation)
         return json(res,{status:'RELOAD_REQUIRED',isError:true},409);
+      if(reloading)return json(res,{status:'RELOADING',isError:true},409);
       if(admin){
         if(!data||typeof data!=='object'||Array.isArray(data))throw Error('BAD_ACTION');
-        if(data.op==='status')return json(res,{status:'ONLINE',...pair.status()});
+        if(data.op==='status')return json(res,{status:'ONLINE',...pair.status(),pid:process.pid,supervised});
+        if(data.op==='reload'){
+          if(!supervised)return json(res,{status:'NOT_SUPERVISED',isError:true,
+            message:'Panel is not running under supervisor. Restart the Envoy automation in Antigravity once to enable reload.'},409);
+          if(pair.busy||pair.pumping)throw Error('BUSY');
+          reloading=true;
+          res.once('close',()=>{if(!res.writableFinished)reloading=false});
+          res.once('finish',shutdown);
+          return json(res,{status:'RELOADING',version:PACKAGE_VERSION,pid:process.pid});
+        }
         if(data.op==='list')return json(res,{status:'ONLINE',catalog:pair.list(),desk:pair.status()});
         if(data.op==='set'){
           if(!data.group||typeof data.group!=='object'||Array.isArray(data.group))throw Error('BAD_ACTION');
@@ -263,19 +290,70 @@ export function startupAutoRestore(desk,env=process.env){
   if(env?.ENVOY_NO_AUTO_RESTORE==='1')return {restored:0,skipped:[],disabled:true};
   return desk.autoRestore();
 }
-if(process.argv[1]&&fs.realpathSync(process.argv[1])===fileURLToPath(import.meta.url)){
+export const RELOAD_EXIT_CODE=75;
+export async function supervise(scriptPath,args=process.argv.slice(2)){
+  let child,stopping;
+  const forward=signal=>{
+    stopping=signal;
+    child?.kill(signal);
+  };
+  process.on('SIGINT',forward);
+  process.on('SIGTERM',forward);
+  const reloads=[];
+  try{
+    while(!stopping){
+      child=spawn(process.execPath,[scriptPath,...args],{
+        stdio:'inherit',env:{...process.env,ENVOY_PANEL_WORKER:'1',ENVOY_SUPERVISED:'1'}
+      });
+      const code=await new Promise((resolve,reject)=>{
+        child.once('error',reject);
+        child.once('exit',(code,signal)=>resolve(code??128+constants.signals[signal]));
+      });
+      child=undefined;
+      if(code!==RELOAD_EXIT_CODE)return code;
+      if(stopping)break;
+      const now=performance.now();
+      while(reloads.length&&now-reloads[0]>=30000)reloads.shift();
+      reloads.push(now);
+      if(reloads.length>5){
+        console.error('RELOAD_LIMIT: more than five panel reloads in 30 seconds');
+        return 1;
+      }
+      await delay(150);
+    }
+    return 128+constants.signals[stopping];
+  }finally{
+    process.off('SIGINT',forward);
+    process.off('SIGTERM',forward);
+  }
+}
+
+function startPanel(){
   if(!committed())throw Error('INSTALL_INCOMPLETE');
   process.umask(0o077);
   fs.mkdirSync(base,{recursive:true,mode:0o700});
   const st=fs.lstatSync(base);
   if(!st.isDirectory()||st.uid!==process.getuid()||st.mode&0o077)throw Error('PRIVATE_DIRECTORY_REQUIRED');
   const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview,desktopNotify,{panel:true});
-  const {web,rpc}=servers(desk);
-  web.listen(48773,'127.0.0.1',()=>{
+  const raw=process.env.ENVOY_PANEL_PORT||'48773';
+  if(!/^\d+$/.test(raw)||Number(raw)>65535)throw Error('INVALID_PORT');
+  const port=Number(raw);
+  const {web,rpc}=servers(desk,port);
+  web.listen(port,'127.0.0.1',()=>{
     if(fs.existsSync(socketPath)){
       if(!fs.lstatSync(socketPath).isSocket())throw Error('UNEXPECTED_SOCKET_PATH');
       fs.unlinkSync(socketPath);
     }
-    rpc.listen(socketPath,()=>startupAutoRestore(desk));
+    rpc.listen(socketPath,()=>{
+      fs.chmodSync(socketPath,0o700);
+      startupAutoRestore(desk);
+    });
   });
+}
+
+const scriptPath=fileURLToPath(import.meta.url);
+if(process.argv[1]&&fs.realpathSync(process.argv[1])===scriptPath){
+  if(process.env.ENVOY_PANEL_WORKER!=='1'&&process.env.ENVOY_NO_SUPERVISOR!=='1')
+    process.exitCode=await supervise(scriptPath);
+  else startPanel();
 }

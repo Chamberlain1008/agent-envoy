@@ -29,6 +29,15 @@ export class Desk{
     };
     for(const g of this.registry.groups)this.pairs.set(g.id,this.make(g));
   }
+  get busy(){return [...this.pairs.values()].some(p=>p.busy||p.pumping)}
+  close(){
+    this.listeners.clear();
+    for(const p of this.pairs.values()){
+      p.onChange=undefined;
+      if(p.active)p.pause();
+    }
+    this.registry.releasePanelLock();
+  }
   get active(){return [...this.pairs.values()].some(p=>p.active)}
   get restorable(){return this.registry.recent.filter(id=>!this.pairs.get(id)?.active)}
   diagnostics(){

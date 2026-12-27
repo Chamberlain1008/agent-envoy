@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.8:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.9:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -51,6 +51,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 ---
 
 ## Desktop Collaboration
+
+**Panel updates** · After upgrading from an older release, restart the Envoy automation in Antigravity once. Keep the existing launch command. For later in-place updates, run `agent-envoy desktop reload`. Add `--json` to see both versions, the new PID and the number of active groups. Refresh any open panel tab.
 
 **v0.2.6** · Use quick Q&A for a short verdict and disagreements. For long blind tests or parallel reviews, request Codex background review. Check `envoy_doctor` → `peerAccess.localPreview` first. Routing and access hints never change permissions or resend work.
 
@@ -168,7 +170,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **419 tests passing** (190 core + offline Feishu, 229 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
+Current offline baseline: **424 tests passing** (190 core + offline Feishu, 234 desktop) and **12/12** continuation replay.
 
 ```bash
 npm install

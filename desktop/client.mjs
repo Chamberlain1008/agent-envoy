@@ -12,7 +12,7 @@ import {projectWrite,readVisible} from './lean.mjs';
 import { handoff } from './handoff.mjs';
 import {consultAndWait} from './quick.mjs';
 import { uuid } from './catalog.mjs';
-export const base=join(homedir(),'.local','state','envoy-pair');
+export const base=process.env.ENVOY_PAIR_DIR||process.env.ENVOY_DESKTOP_STATE_DIR||join(homedir(),'.local','state','envoy-pair');
 export function hasConfiguredHelpers(dir=base,env=process.env){
   if(env.ENVOY_MCP_HELPERS==='1')return true;
   if(env.ENVOY_MCP_HELPERS==='0')return false;
