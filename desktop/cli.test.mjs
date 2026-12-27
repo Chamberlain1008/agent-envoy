@@ -663,7 +663,7 @@ test('desktop reload switches real workers, preserving host environment and acti
       JSON.stringify([ANTIGRAVITY_LS_ADDRESS, ANTIGRAVITY_CSRF_TOKEN]));
   `);
   const panel = spawn(process.execPath, [resolve('desktop/panel.mjs')], {
-    env: { ...env, HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', NODE_OPTIONS: '--require=' + probe,
+    env: { ...env, HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', ENVOY_NO_UPDATE_CHECK: '1', NODE_OPTIONS: '--require=' + probe,
       ANTIGRAVITY_LS_ADDRESS: 'synthetic.invalid', ANTIGRAVITY_CSRF_TOKEN: 'fixture' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -698,7 +698,7 @@ test('desktop reload switches real workers, preserving host environment and acti
 
 test('desktop reload gives one-time restart guidance for a standalone worker', async (t) => {
   const home = makeHome(t);
-  const env = { ENVOY_DESKTOP_STATE_DIR: join(home, 'state'), ENVOY_NO_SUPERVISOR: '1' };
+  const env = { ENVOY_DESKTOP_STATE_DIR: join(home, 'state'), ENVOY_NO_SUPERVISOR: '1', ENVOY_NO_UPDATE_CHECK: '1' };
   const panel = spawn(process.execPath, [resolve('desktop/panel.mjs')], {
     env: { HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', ...env },
     stdio: 'inherit',
@@ -716,8 +716,148 @@ test('desktop reload gives one-time restart guidance for a standalone worker', a
     const { data } = await unixPost(socket, '/admin', { op: 'status' });
     assert.equal(data.pid, panel.pid);
     assert.equal(data.supervised, false);
+    const runtime = join(home, '.local/share/envoy-desktop/desktop');
+    fs.mkdirSync(runtime, { recursive: true });
+    fs.writeFileSync(join(runtime, 'panel.mjs'), 'old');
+    const upgraded = await runCli(home, ['upgrade', '--yes', '--json'], env);
+    assert.equal(upgraded.json.status, 'UPGRADED', upgraded.stdout);
+    assert.equal(upgraded.json.reloaded, false);
+    assert.equal(upgraded.json.reloadRequired, true);
+    assert.match(upgraded.json.nextSteps[0], /Antigravity once/);
   } finally {
     panel.kill('SIGTERM');
     await exited;
   }
+});
+
+const target = JSON.parse(fs.readFileSync('package.json')).version;
+const upgrade = (home, ...flags) => runCli(home, ['upgrade', '--yes', '--json', ...flags]);
+
+test('upgrade requires an installation, explicit consent and a committed transaction', async t => {
+  const home = makeHome(t);
+  assert.equal((await upgrade(home)).json.status, 'NOT_INSTALLED');
+  const runtime = join(home, '.local/share/envoy-desktop/desktop');
+  fs.mkdirSync(runtime, { recursive: true });
+  fs.writeFileSync(join(runtime, 'panel.mjs'), 'old');
+  assert.equal((await runCli(home, ['upgrade', '--json'])).json.status, 'CONFIRMATION_REQUIRED');
+  const store = join(home, '.local/state/envoy-install-v1');
+  fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(join(store, 'transaction.json'), '{"phase":"installing"}');
+  assert.equal((await upgrade(home)).json.status, 'RECOVERY_REQUIRED');
+  assert.equal(fs.readFileSync(join(runtime, 'panel.mjs'), 'utf8'), 'old');
+});
+
+test('manual upgrade preserves custom files, registry, room history and unmanaged shims', async t => {
+  const home = makeHome(t);
+  const runtime = join(home, '.local/share/envoy-desktop');
+  const state = join(home, '.local/state/envoy-pair');
+  const bin = join(home, '.local/bin');
+  for (const dir of [join(runtime, 'desktop'), state, bin]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const protectedFiles = [join(runtime, 'desktop/index.html'), join(runtime, 'desktop/local.mjs'),
+    join(runtime, 'local.mjs'), join(state, 'groups.json'), join(state, 'tasks-a.sqlite'),
+    join(state, 'room.json'), join(bin, 'agent-envoy')];
+  for (const f of protectedFiles) fs.writeFileSync(f, 'custom');
+  fs.writeFileSync(join(bin, 'envoy-pair'), '#!/bin/sh\n# envoy-managed-shim\n');
+  fs.writeFileSync(join(runtime, 'desktop/panel.mjs'), 'old');
+  const result = await upgrade(home);
+  assert.equal(result.json.status, 'UPGRADED', result.stdout);
+  assert.equal(result.json.reloaded, false);
+  assert.match(result.json.nextSteps[0], /next/);
+  assert.equal(fs.readFileSync(join(result.json.backup, 'desktop/panel.mjs'), 'utf8'), 'old');
+  assert.match(fs.readFileSync(join(bin, 'envoy-pair'), 'utf8'), /dist\/cli.js/);
+  for (const f of ['desktop/app.js', 'desktop/style.css', 'desktop/update-check.mjs', 'desktop/installer/manage.mjs'])
+    assert.deepEqual(fs.readFileSync(join(runtime, f)), fs.readFileSync(f));
+  const app = join(runtime, 'desktop/app.js');
+  fs.writeFileSync(app, 'modified');
+  assert.equal((await upgrade(home)).json.status, 'UP_TO_DATE');
+  assert.equal(fs.readFileSync(app, 'utf8'), 'modified');
+  assert.equal((await upgrade(home, '--force')).json.status, 'UPGRADED');
+  assert.deepEqual(fs.readFileSync(app), fs.readFileSync('desktop/app.js'));
+  for (const f of protectedFiles) assert.equal(fs.readFileSync(f, 'utf8'), 'custom');
+});
+
+test('managed upgrade reloads actual installed worker, retains generation and active group', async t => {
+  const home = makeHome(t);
+  const runtime = join(home, '.local/share/envoy-desktop-v1');
+  const state = join(home, '.local/state/envoy-pair');
+  const install = () => runCli(home, ['install', '--yes', '--json']);
+  assert.equal((await install()).json.status, 'INSTALLED');
+  const generation = fs.readFileSync(join(runtime, 'READY'), 'utf8');
+  const socket = join(state, 'bridge-' + generation + '.sock');
+  const status = async () => (await unixPost(socket, '/admin', { op: 'status', generation })).data;
+  for (const name of ['package.json', 'dist/server.js']) {
+    const file = join(runtime, name);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(target, '0.2.9'));
+  }
+  const staged = await runCli(home, ['pair', '--codex', C1, '--agy', A1, '--no-reverse', '--json']);
+  assert.equal(staged.json.status, 'STAGED', staged.stdout);
+  const registry = join(state, 'groups.json');
+  const saved = fs.readFileSync(registry);
+  const child = spawn(process.execPath, [join(runtime, 'desktop/panel.mjs')], {
+    env: { HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0', ENVOY_NO_UPDATE_CHECK: '1' },
+    stdio: 'inherit',
+  });
+  const exited = once(child, 'exit');
+  try {
+    for (let i = 0; i < 200 && !fs.existsSync(socket) && child.exitCode === null; i++)
+      await new Promise(resolve => setTimeout(resolve, 40));
+    const previous = await status();
+    assert.equal(previous.appVersion, '0.2.9');
+    const result = await upgrade(home);
+    assert.equal(result.json.status, 'UPGRADED', result.stdout);
+    assert.equal(result.json.reloaded, true, result.stdout);
+    assert.equal(result.json.previousVersion, previous.appVersion);
+    assert.equal(result.json.version, target);
+    assert.equal(result.json.activeGroups, 1);
+    const live = await status();
+    assert.notEqual(previous.pid, live.pid);
+    assert.equal(live.appVersion, target);
+    assert.equal(live.groups[0].active, true);
+    assert.deepEqual(fs.readFileSync(registry), saved);
+    const deferred = await execFileAsync(join(home, '.local/bin/agent-envoy'),
+      ['desktop', 'upgrade', '--yes', '--force', '--no-reload', '--json'],
+      { env: { HOME: home, PATH: process.env.PATH, ENVOY_PANEL_PORT: '0' } });
+    assert.equal(JSON.parse(deferred.stdout).reloadRequired, true);
+    assert.equal((await status()).pid, live.pid);
+  } finally {
+    child.kill('SIGTERM');
+    await exited;
+  }
+  assert.equal((await install()).json.status, 'UNCHANGED');
+  assert.equal((await runCli(home, ['uninstall', '--yes', '--json'])).json.status, 'REMOVED');
+});
+
+test('status and doctor show cached releases without trusting stored commands', async t => {
+  const home = makeHome(t);
+  const dir = join(home, '.local/state/envoy-pair');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(join(dir, 'update-check.json'), JSON.stringify({
+    checkedAt: Date.now(), latestVersion: '9.0.0', upgradeCommand: 'unsafe',
+    releaseUrl: 'https://github.com/Chamberlain1008/agent-envoy/releases/tag/v9.0.0',
+  }));
+  for (const command of ['doctor', 'status']) {
+    const result = await runCli(home, [command, '--json']);
+    assert.equal(result.json.update.latestVersion, '9.0.0');
+    assert.match(result.json.update.upgradeCommand, /^npx -y github:/);
+    assert.match((await runCli(home, [command])).stdout.trim().split('\n').at(-1), /Update available: .* -> v9.0.0/);
+    assert.equal((await runCli(home, [command, '--json'], { ENVOY_NO_UPDATE_CHECK: '1' })).json.update, undefined);
+  }
+});
+
+
+test('failed file replacement restores earlier runtime entries in reverse order', async t => {
+  const { manager } = await import('./installer/manage.mjs');
+  const home = makeHome(t);
+  const runtime = join(home, '.local/share/envoy-desktop');
+  const stage = join(home, 'stage');
+  const panel = join(runtime, 'desktop/panel.mjs');
+  fs.mkdirSync(join(runtime, 'desktop'), { recursive: true });
+  fs.mkdirSync(join(stage, 'payload/desktop'), { recursive: true });
+  fs.writeFileSync(panel, 'old');
+  fs.writeFileSync(join(stage, 'payload/desktop/panel.mjs'), 'new');
+  fs.writeFileSync(join(stage, 'payload/desktop/app.js'), 'new');
+  // The missing staged dist directory forces a failure after the desktop files move.
+  assert.throws(() => manager(home, stage).upgrade(runtime, null), /ENOENT/);
+  assert.equal(fs.readFileSync(panel, 'utf8'), 'old');
+  assert.equal(fs.existsSync(join(runtime, 'desktop/app.js')), false);
 });

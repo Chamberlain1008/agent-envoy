@@ -76,6 +76,7 @@ async function run(){
   console.log('配对后可按需只读分享用户选定的文本快照。模型可能上云。短审稿选快速问答，长盲测选后台评审，先看本组预览权限。面板只读预览不认领任务。两轮复核用 two_pass=true 留房追问，可等对方空闲。仅在未中断且仍获授权时续读同组回执的同前缀 nextTicket。中断后按原房间与轮次恢复。纯文字快问收到 envoy_turn 时按票据读取，中断后省略 kept 恢复全部历史。重载两端 MCP 后询问使用方式。');
   console.log('将写入 ~/.local/share/envoy-desktop-v1、Codex 与 AGY 的 agent_envoy_local 和 envoy-pair 自动化。');
   console.log('配置备份在 ~/.local/state/envoy-install-v1。保留工具审批，安装后需手动启用。');
+  console.log('面板启动后会只读检查 GitHub 新版，设置 ENVOY_NO_UPDATE_CHECK=1 可关闭。需要升级时运行 npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes。');
   const result=await m.install(()=>confirm(autoYes));
   console.log(result);
   if(result==='INSTALLED')console.log('请在 AGY 启用 Envoy 自动化，纯文字快问收到 envoy_turn 时按票据读取，中断后省略 kept 恢复全部历史。重载两端 MCP 后打开 http://127.0.0.1:48773/ 。在主对话说「我第一次用 Envoy，请带我上手，先别发消息」。');

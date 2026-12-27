@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.9`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.10`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-27)
+
+### v0.2.10
+- Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` to upgrade from the current GitHub package. The installer lock protects file replacement and timestamped backups. Keep the managed generation and journal hashes in sync, preserve manual HTML and local overrides, and leave pairing data alone. Confirm a different worker PID and the target version before reporting reload success. Use `--no-reload` to defer, `--force` for same-version replacement and `--json` for structured results.
+- Only panel startup checks GitHub Releases asynchronously. No user identity, redirects, automatic downloads or execution. The private cache lasts 12 hours. Set `ENVOY_NO_UPDATE_CHECK=1` to opt out. The badge, desktop status and doctor surface validated newer releases only. Keep MCP offline and use injected fetchers in tests.
 
 ### v0.2.9
 - After upgrading from an older version, restart the Envoy automation in Antigravity once. Subsequent in-place updates use `agent-envoy desktop reload [--json]`. The CLI waits up to ten seconds for a different online PID and reports the active group count.
@@ -41,7 +45,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **424 tests passing** (190 core + offline Feishu, 234 desktop) and **12/12** offline continuation replay. The separate installer suite previously passed 20/20 with `ENVOY_TEST_BUNDLE`.
+- **Verified offline baseline**: **434 tests passing** (190 core + offline Feishu, 244 desktop) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

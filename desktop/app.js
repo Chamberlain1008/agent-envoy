@@ -107,21 +107,45 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWatch()
 window.addEventListener('pageshow',e=>{if(e.persisted)run(refresh)});
 window.addEventListener('pagehide',stopWatch);
 
-function renderVersion(ver){
+function renderVersion(ver,update){
   if(typeof ver!=='string'||!ver)return;
-  let node=$('#app-version');
-  if(!node){
-    const host=$('.topbar-right');
-    if(!host)return;
-    node=el('span.app-ver',{id:'app-version','aria-label':'版本号'});
-    host.prepend(node);
-  }
-  node.textContent='v'+ver.replace(/^v/i,'');
-  node.hidden=false;
+  const host=$('.topbar-right');
+  const old=$('#app-version');
+  if(!host&&!old)return;
+  const label='v'+ver.replace(/^v/i,'');
+  const version=update?.latestVersion;
+  const key=JSON.stringify([label,update]);
+  if(old?.dataset.release===key)return;
+  $('#update-card')?.remove();
+  const badge=el(update?'button.app-ver.update-badge':'span.app-ver',{id:'app-version'});
+  badge.dataset.release=key;
+  badge.textContent=label;
+  if(old)old.replaceWith(badge);
+  else host.prepend(badge);
+  if(!update)return;
+  badge.type='button';
+  badge.setAttribute('popovertarget','update-card');
+  const hint=el('span');
+  hint.textContent='新版 v'+version;
+  badge.append(hint);
+  const card=el('section.update-card',{id:'update-card',popover:'auto','aria-labelledby':'update-title'});
+  const title=el('strong',{id:'update-title'});
+  title.textContent='Envoy v'+version;
+  const detail=el('p');
+  detail.textContent='在终端运行以下命令即可升级，已有配对会保留。';
+  const command=el('code');
+  command.textContent=update.upgradeCommand;
+  const release=el('a',{href:update.releaseUrl,rel:'noopener noreferrer',target:'_blank'});
+  release.textContent='查看发布说明 ↗';
+  const button=el('button.primary',{type:'button'});
+  button.textContent='复制升级命令';
+  button.onclick=()=>run(()=>copy(command.textContent,'已复制升级命令','升级命令'));
+  card.append(title,detail,command,el('div',release,button));
+  document.body.append(card);
 }
 function use(data){
   if(data.version!==2)throw Error('RELOAD_REQUIRED');
-  renderVersion(data.appVersion);
+  renderVersion(data.appVersion,data.update);
   for(const g of data.groups){
     if(g.name!=null)(list.groupNames??={})[g.id]=g.name;
     else g.name=list.groupNames?.[g.id]??'组合 '+short(g.id);

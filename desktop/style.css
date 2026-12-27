@@ -948,3 +948,37 @@ dialog::backdrop { background: rgba(16, 20, 32, 0.24); }
 @media (prefers-reduced-motion: reduce) {
   button, input, textarea { transition: none; }
 }
+
+.update-badge {
+  max-width: 23vw;
+  overflow: hidden;
+  padding: 5px 9px;
+  border-radius: 99px;
+  color: var(--sub);
+  background: var(--soft);
+  gap: 6px;
+}
+.update-badge span { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
+.update-card {
+  position: fixed;
+  inset: 54px 14px auto auto;
+  margin: 0;
+  width: min(344px, calc(100vw - 28px));
+  padding: 18px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 18px;
+  background: var(--glass);
+  backdrop-filter: blur(24px);
+  color: var(--fg);
+  box-shadow: 0 8px 32px rgb(12 18 44 / 14%), var(--pill-shadow);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.update-card p { margin: 8px 0 12px; color: var(--sub); line-height: 1.55; }
+.update-card code { display: block; padding: 10px; border-radius: 10px; background: var(--surface); white-space: normal; font-size: 12px; }
+.update-card div { margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.update-card a { color: var(--accent); text-decoration: none; font-size: 13px; }
+@media (max-width: 740px) {
+  .update-badge { font-size: 0; gap: 0; max-width: 35vw; }
+  .update-badge span { font-size: 12px; }
+}

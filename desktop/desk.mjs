@@ -47,7 +47,7 @@ export class Desk{
       verified:active.length>0&&verified===active.length,hosts:[...new Set(active.flatMap(p=>[...p.hosts]))]};
   }
   status({labels=true}={}){
-    return {version:2,appVersion:PACKAGE_VERSION,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
+    return {version:2,appVersion:PACKAGE_VERSION,update:this.update??null,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
       const p=this.pairs.get(g.id);
       let queue=[],queueError=!!p.queueFailure;
       try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}

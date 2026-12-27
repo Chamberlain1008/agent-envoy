@@ -1,12 +1,16 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
-## v0.2.9 · 更新面板
+## v0.2.10 · 更新面板
 
-从旧版升级到 v0.2.9 后，先在 Antigravity 手动重启一次 Envoy 自动化，启动命令不变。以后更新磁盘上的桌面代码后，运行 `agent-envoy desktop reload` 即可。加 `--json` 可查看前后版本、新进程 PID 和恢复的活跃组数。
+在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
+
+面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+`agent-envoy desktop upgrade` 使用当前命令所属包中的文件。非交互运行需加 `--yes`。同版默认跳过，`--force` 可强制重装。`--json` 返回版本、备份位置和重载结果。用 `--no-reload` 延后重载，准备好后执行 `agent-envoy desktop reload`。
 
 重载只通过本机私有 Unix 套接字执行。若返回 `BUSY`，等当前写入完成再试。面板会恢复仍可用的组并保留权限和反向通知设置。旧会话的附件会失效，已打开的面板网页需刷新。
 
-本版离线回归共 424 项（核心 190 项、桌面 234 项），另有 12 项续接回放。
+本版离线回归共 434 项（核心 190 项、桌面 244 项），另有 12 项续接回放。
 
 ## v0.2.6 · 选评审方式和查收回信
 

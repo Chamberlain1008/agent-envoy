@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {Desk} from './desk.mjs';
-import {servers,supervise,RELOAD_EXIT_CODE} from './panel.mjs';
+import {servers,supervise,RELOAD_EXIT_CODE,refreshUpdate} from './panel.mjs';
 import {call} from './client.mjs';
 
 async function setup(t,options){
@@ -431,4 +431,22 @@ test('supervisor stops after six consecutive reload exits and passes through fai
   assert.equal(readFileSync(log,'utf8'),'xxxxxx');
   assert.equal(await supervise(script,[log,'42']),42);
   assert.equal(readFileSync(log,'utf8'),'xxxxxxx');
+});
+
+test('status wakes on newer release only and remains available offline',async t=>{
+  const {d,get,path}=await setup(t);
+  const initial=await get(),tag=initial.headers.get('etag');
+  const {appVersion,update}=await initial.json();
+  assert.equal(update,null);
+  const releaseUrl='https://github.com/Chamberlain1008/agent-envoy/releases/tag/v9.0.0';
+  const refresh=fetcher=>refreshUpdate(d,join(path,'..'),{env:{},ttlMs:0,fetcher});
+  await refresh(async()=>{throw Error('offline')});
+  assert.equal((await (await get()).json()).update,null);
+  for(const tag_name of [appVersion,'v0.0.1','v9.0.0']){
+    await refresh(async()=>Response.json({tag_name,html_url:releaseUrl}));
+    if(tag_name!=='v9.0.0')assert.equal((await (await get()).json()).update,null);
+  }
+  const data=await (await get(tag,AbortSignal.timeout(2000))).json();
+  assert.deepEqual(data.update,{latestVersion:'9.0.0',releaseUrl,
+    upgradeCommand:'npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes'});
 });

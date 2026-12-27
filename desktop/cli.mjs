@@ -1,3 +1,5 @@
+import { PACKAGE_VERSION } from '../dist/server.js';
+import { compareSemver, readUpdateCache, updateNotice } from './update-check.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -39,6 +41,7 @@ const RUNTIME_DESKTOP_FILES = [
   'tasks.mjs',
   'turn.mjs',
   'ui.mjs',
+  'update-check.mjs',
   'view.mjs',
   'README.md',
 ];
@@ -107,6 +110,8 @@ Subcommands:
       Uninstall a managed v1 installation while preserving histories and backups.
   recover [--yes] [--json]
       Recover an incomplete managed v1 installation transaction.
+  upgrade [--yes] [--no-reload] [--force] [--json]
+      Back up and update an installed runtime from this package. Reload a supervised panel unless deferred.
   reload [--json]
       Restart the supervised panel from disk and wait for group restoration.
   status [--json]
@@ -161,6 +166,7 @@ const FLAG_SPECS = {
   'link-bin': { bool: ['--json'], value: [] },
   uninstall: { bool: ['--yes', '--json'], value: [] },
   recover: { bool: ['--yes', '--json'], value: [] },
+  upgrade: { bool: ['--yes', '--no-reload', '--force', '--json'], value: [] },
   reload: { bool: ['--json'], value: [] },
   status: { bool: ['--json'], value: [] },
   chats: { bool: ['--json'], value: ['--limit'] },
@@ -653,6 +659,11 @@ function stageInstallBase(home, rootDir) {
       fs.copyFileSync(join(rootDir, 'desktop', 'meter', f), join(meterDest, f));
     }
 
+    const manifest = JSON.parse(fs.readFileSync(join(payload, 'package.json'), 'utf8'));
+    fs.mkdirSync(join(desktopDest, 'installer'), { mode: 0o700 });
+    for (const entry of manifest.files.filter(f => /^desktop\/installer\/[\w.-]+$/.test(f))) {
+      fs.copyFileSync(join(rootDir, entry), join(payload, entry));
+    }
     const nmSource = findNodeModulesRoot(rootDir);
     if (!nmSource) {
       throw new CliError('DEPENDENCIES_MISSING', 'Could not locate runtime node_modules.');
@@ -1163,6 +1174,18 @@ async function performPair(home, info, opts) {
   };
 }
 
+async function emitStatus(info, live, payload, asJson, lines) {
+  if (process.env.ENVOY_NO_UPDATE_CHECK !== '1') {
+    const current = live?.appVersion ?? installedVersion(info) ?? PACKAGE_VERSION;
+    const update = updateNotice(current, live?.update) ?? updateNotice(current, await readUpdateCache(info.pairDir));
+    if (update) {
+      payload.update = update;
+      lines.push(`Update available: v${current} -> v${update.latestVersion} · run: ${update.upgradeCommand}`);
+    }
+  }
+  emit(payload, asJson, lines);
+}
+
 async function cmdDoctor(home, flags) {
   const asJson = Boolean(flags['--json']);
   const { catalog } = await import('./catalog.mjs');
@@ -1195,10 +1218,12 @@ async function cmdDoctor(home, flags) {
     checks.install = { ok: true, status: 'NEW', installMode: 'none' };
   }
 
+  let live;
   let panel = 'OFFLINE';
   let groups = { total: 0, active: 0, staged: 0 };
   if (info.socketPath) {
     const probe = await callAdmin(info, 'status');
+    live = probe.data;
     if (probe.online) {
       panel = probe.reloadRequired ? 'RELOAD_REQUIRED' : 'ONLINE';
       if (probe.adminSupported && !probe.error && probe.data) {
@@ -1229,7 +1254,7 @@ async function cmdDoctor(home, flags) {
     groups,
     checks,
   };
-  emit(payload, asJson, [
+  await emitStatus(info, live, payload, asJson, [
     `Install mode: ${info.installMode} · Panel: ${panel}`,
     `Catalog counts: codex=${host.codexCount}, agy=${host.agyCount}`,
     `Groups: total=${groups.total}, active=${groups.active}, staged=${groups.staged}`,
@@ -1272,7 +1297,7 @@ function ensureUserDir(home, targetDir, mode = 0o755) {
   }
 }
 
-function installBinShims(home, runtimeDir) {
+function installBinShims(home, runtimeDir, refreshOnly = false) {
   if (!runtimeDir) return { binDir: join(home, '.local/bin'), installed: [], skipped: [] };
   const cliJs = join(runtimeDir, 'dist', 'cli.js');
   if (!statSafe(cliJs)?.isFile()) {
@@ -1290,7 +1315,7 @@ function installBinShims(home, runtimeDir) {
   for (const [name, content] of specs) {
     const dest = join(binDir, name);
     const existing = statSafe(dest);
-    if (existing && !isManagedShimFile(dest)) {
+    if ((existing || refreshOnly) && !isManagedShimFile(dest)) {
       skipped.push(name);
       continue;
     }
@@ -1476,10 +1501,83 @@ async function cmdRemove(home, cmd, flags) {
   emit({ ok: result !== 'CANCELLED', status: result, removedShims }, asJson, [result]);
 }
 
+function installedVersion(info) {
+  if (!info.runtimeDir) return null;
+  try {
+    const version = JSON.parse(readSafeFile(join(info.runtimeDir, 'package.json')))?.version;
+    if (info.generation && typeof version === 'string') return version;
+    // Manual installations can keep their own package manifest.
+    const code = readSafeFile(join(info.runtimeDir, 'dist/server.js'));
+    return code?.match(/export const PACKAGE_VERSION = ["'](\d+\.\d+\.\d+)["']/)?.[1] ?? version ?? null;
+  } catch { return null; }
+}
+
+async function cmdUpgrade(home, flags) {
+  const info = await discoverInstall(home);
+  const json = flags['--json'];
+  if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED', 'Run desktop recover first.');
+  if (!flags['--yes'] && !process.stdin.isTTY) throw new CliError('CONFIRMATION_REQUIRED', 'Pass --yes in non-interactive mode.');
+  if (!info.runtimeDir) throw new CliError('NOT_INSTALLED', 'Run desktop install first.');
+  if (!await confirmPrompt(flags['--yes'])) return emit({ ok: false, status: 'CANCELLED' }, json, ['CANCELLED']);
+  const previousVersion = installedVersion(info);
+  const targetVersion = PACKAGE_VERSION;
+  const versions = { previousVersion, targetVersion, version: targetVersion };
+  const comparison = compareSemver(previousVersion, targetVersion);
+  if (!flags['--force'] && comparison === 0) {
+    return emit({ ok: true, status: 'UP_TO_DATE', ...versions }, json, ['UP_TO_DATE v' + targetVersion]);
+  }
+  if (!flags['--force'] && comparison === 1) throw new CliError('NEWER_INSTALLED', 'Use a newer package to upgrade.');
+  const before = await callAdmin(info, 'status');
+  const { manager } = await import('./installer/manage.mjs');
+  const tempBase = stageInstallBase(home, pkgRoot);
+  let backup;
+  try {
+    backup = manager(home, tempBase).upgrade(info.runtimeDir, info.generation);
+  } finally {
+    fs.rmSync(tempBase, { recursive: true, force: true });
+  }
+  const result = { ok: true, status: 'UPGRADED', ...versions, backup, reloaded: false };
+  const nextSteps = [];
+  try {
+    if (SHIM_NAMES.some(name => isManagedShimFile(join(home, '.local/bin', name)))) {
+      installBinShims(home, info.runtimeDir, true);
+    }
+  } catch { nextSteps.push('Run desktop link-bin to refresh the CLI shortcuts.'); }
+  if (!before.online) {
+    nextSteps.push('The next Envoy automation start will use the new version.');
+  } else if (!before.data?.supervised) {
+    result.reloadRequired = true;
+    nextSteps.push('Restart the Envoy automation in Antigravity once to enable supervised reload.');
+  } else if (flags['--no-reload']) {
+    result.reloadRequired = true;
+    nextSteps.push('Run agent-envoy desktop reload when ready.');
+  } else {
+    try {
+      const worker = await reloadWorker(info, before, targetVersion);
+      Object.assign(result, { reloaded: true, activeGroups: worker.activeGroups, pid: worker.pid });
+    } catch (error) {
+      result.reloadRequired = true;
+      result.reloadError = errCode(error);
+      nextSteps.push('Reload unconfirmed. Check desktop status and restart the Envoy automation in Antigravity if needed.');
+    }
+  }
+  emit({ ...result, nextSteps }, json, [
+    'UPGRADED v' + targetVersion + (result.reloaded ? ' · reloaded · active groups ' + result.activeGroups : ''),
+    'Backup: ' + backup, ...nextSteps,
+  ]);
+}
+
 async function cmdReload(home, flags) {
   const info = await discoverInstall(home);
   if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED', 'Run recover first.');
   const before = await callAdmin(info, 'status');
+  const worker = await reloadWorker(info, before);
+  const { previousVersion, version, activeGroups, pid } = worker;
+  emit({ ok: true, status: 'RELOADED', ...worker }, flags['--json'],
+    [`RELOADED ${previousVersion} → ${version} · PID ${pid} · ${activeGroups} active group(s)`]);
+}
+
+async function reloadWorker(info, before, targetVersion) {
   if (!before.online) throw new CliError('OFFLINE', 'Start the Envoy automation in Antigravity first.');
   if (before.error) throw new CliError(before.status);
   const restart = 'Restart the Envoy automation in Antigravity once to enable reload.';
@@ -1511,11 +1609,9 @@ async function cmdReload(home, flags) {
     }
     const { pid, appVersion: version, groups, status } = response.data ?? {};
     if (response.statusCode !== 200 || status !== 'ONLINE' || !Number.isInteger(pid) ||
-        pid === previousPid || pid === reply.data.pid) continue;
+        (targetVersion && version !== targetVersion) || pid === previousPid || pid === reply.data.pid) continue;
     const activeGroups = groups.filter((g) => g.active).length;
-    emit({ ok: true, status: 'RELOADED', previousVersion, version, activeGroups, pid }, flags['--json'],
-      [`RELOADED ${previousVersion} → ${version} · PID ${pid} · ${activeGroups} active group(s)`]);
-    return;
+    return { previousVersion, version, activeGroups, pid };
   }
 }
 
@@ -1528,14 +1624,14 @@ async function cmdStatus(home, flags) {
   const probe = await callAdmin(info, 'status');
   if (probe.online) {
     if (probe.reloadRequired) {
-      emit({ ok: false, status: 'RELOAD_REQUIRED', panel: 'RELOAD_REQUIRED', installMode: info.installMode }, asJson, [
+      await emitStatus(info, probe.data, { ok: false, status: 'RELOAD_REQUIRED', panel: 'RELOAD_REQUIRED', installMode: info.installMode }, asJson, [
         'Panel: RELOAD_REQUIRED',
       ]);
       process.exitCode = 1;
       return;
     }
     if (!probe.adminSupported) {
-      emit(
+      return emitStatus(info, probe.data,
         {
           ok: true,
           status: 'ONLINE',
@@ -1548,17 +1644,15 @@ async function cmdStatus(home, flags) {
         asJson,
         [`Panel: ONLINE (${info.installMode})`, 'Admin route unavailable; reload Envoy panel to pair via CLI.']
       );
-      return;
     }
     if (probe.error) throw new CliError(probe.status || 'UNAVAILABLE');
     const restorableSet = new Set(probe.data.restorable ?? []);
     const groups = (probe.data.groups ?? []).map((g) => formatGroupOnline(g, restorableSet));
     const payload = { ok: true, status: 'ONLINE', panel: 'ONLINE', installMode: info.installMode, groups };
-    emit(payload, asJson, [
+    return emitStatus(info, probe.data, payload, asJson, [
       `Panel: ONLINE (${info.installMode}) · groups=${groups.length}`,
       ...groups.map((g) => `- ${g.name} [${g.active ? 'ACTIVE' : 'PAUSED'}]${g.pairCode ? ` #${g.pairCode}` : ''} (${g.id})`),
     ]);
-    return;
   }
 
   const ro = await readRegistryReadOnly(info.pairDir);
@@ -1566,7 +1660,7 @@ async function cmdStatus(home, flags) {
   const groups = ro.groups.map((g) => formatGroupOffline(g, recentSet));
   const nextStep = buildNextSteps(false, false)[0];
   const payload = { ok: true, status: 'OFFLINE', panel: 'OFFLINE', installMode: info.installMode, groups, nextStep };
-  emit(payload, asJson, [
+  return emitStatus(info, probe.data, payload, asJson, [
     `Panel: OFFLINE (${info.installMode}) · groups=${groups.length}`,
     ...groups.map((g) => `- ${g.name} [${g.autoRestoreQueued ? 'STAGED' : 'PAUSED'}] (${g.id})`),
     `Next: ${nextStep}`,
@@ -1792,6 +1886,9 @@ export async function runDesktopCli(args = []) {
       case 'uninstall':
       case 'recover':
         await cmdRemove(home, cmd, flags);
+        return;
+      case 'upgrade':
+        await cmdUpgrade(home, flags);
         return;
       case 'reload':
         await cmdReload(home, flags);

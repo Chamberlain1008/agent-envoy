@@ -177,6 +177,64 @@ export function manager(home,base,{checkpoint=()=>{},available=freePort}={}){
     if(dir(side)&&fs.readdirSync(side).length===0)fs.rmdirSync(side);
     fs.renameSync(journal,join(backup,'closed.json'));syncDir(store);
   }
+  function personalize(stage,id){
+    const module=join(stage,'desktop/deployment.mjs'),page=join(stage,'desktop/index.html');
+    const code=read(module);
+    check(code.includes('const generation=null;'),'RUNTIME_UNSUPPORTED');
+    put(module,code.replace('const generation=null;','const generation="'+id+'";'));
+    put(page,localize(read(page)));
+  }
+  // Serialize with install/remove. Move the old dependencies into the backup
+  // on the same volume, without making another copy of node_modules.
+  function upgrade(runtime,generation){
+    return locked(()=>{
+      const tx=state();
+      check(dir(join(runtime,'desktop')),'MISSING_RUNTIME');
+      check(generation?runtime===dest&&tx?.phase==='installed'&&tx.id===generation&&
+        read(ready)===generation&&read(join(dest,'INSTALL_ID'))===generation:
+        !tx&&!stat(dest)&&runtime===join(home,'.local/share/envoy-desktop'),'STATE_CHANGED');
+      check(volume(store)===volume(runtime),'DIFFERENT_VOLUMES');
+      const backup=fs.mkdtempSync(join(store,'upgrade-'+Date.now()+'-'));
+      const preservePage=!tx&&stat(join(runtime,'desktop/index.html'));
+      const entries=fs.readdirSync(join(payload,'desktop'))
+        .filter(f=>!preservePage||f!=='index.html').map(f=>join('desktop',f));
+      entries.push('dist');
+      if(tx){
+        put(join(backup,'transaction.json'),JSON.stringify(tx));
+        // A forced refresh through an installed shim already has the
+        // generation and localized HTML. Keep its original package digest.
+        const code=read(join(payload,'desktop/deployment.mjs'));
+        if(!code.includes('const generation="'+generation+'";')){
+          tx.payload=tree(payload);
+          personalize(payload,generation);
+        }
+        entries.push('node_modules','SKILL.md','package.json');
+      }else{
+        for(const f of ['package.json','node_modules'])if(!stat(join(runtime,f)))entries.push(f);
+      }
+      fs.mkdirSync(join(backup,'desktop'),{mode:privateMode});
+      const moved=[];
+      try{
+        for(const entry of entries){
+          const old=join(runtime,entry),saved=join(backup,entry),next=join(payload,entry);
+          if(stat(old))fs.renameSync(old,saved);
+          moved.push({old,saved,next});
+          fs.renameSync(next,old);
+        }
+        if(tx){
+          tx.installedHash=tree(dest,true);
+          save(tx);
+        }
+        return backup;
+      }catch(error){
+        for(const {old,saved,next} of moved.reverse()){
+          if(stat(old))fs.renameSync(old,next);
+          if(stat(saved))fs.renameSync(saved,old);
+        }
+        throw error;
+      }
+    });
+  }
   async function install(confirm){
     const current=inspect();
     if(current==='INSTALLED')return 'UNCHANGED';
@@ -196,11 +254,7 @@ export function manager(home,base,{checkpoint=()=>{},available=freePort}={}){
       fs.cpSync(payload,stage,{recursive:true,errorOnExist:true,force:false});
       fs.chmodSync(stage,privateMode);
       check(tree(stage)===tx.payload,'COPY_CHANGED');
-      const module=join(stage,'desktop/deployment.mjs'),page=join(stage,'desktop/index.html');
-      const code=read(module);
-      check(code.includes('const generation=null;'),'RUNTIME_UNSUPPORTED');
-      put(module,code.replace('const generation=null;','const generation="'+tx.id+'";'));
-      put(page,localize(read(page)));
+      personalize(stage,tx.id);
       put(join(stage,'INSTALL_ID'),tx.id);
       save(tx);
       try{
@@ -235,5 +289,5 @@ export function manager(home,base,{checkpoint=()=>{},available=freePort}={}){
       return recover?'RECOVERED':'REMOVED';
     });
   }
-  return {inspect,install,remove,state,targets,dest,store};
+  return {inspect,install,upgrade,remove,state,targets,dest,store};
 }

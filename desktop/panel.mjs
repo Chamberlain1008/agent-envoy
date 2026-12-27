@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { enqueue,enqueueConsult,enqueueReview } from './codex-queue.mjs';
 import { desktopNotify } from './stall.mjs';
+import {checkForUpdate,updateNotice} from './update-check.mjs';
 import {Desk} from './desk.mjs';
 
 // Hold one conditional request while the visible tab is idle. Events wake it
@@ -328,6 +329,12 @@ export async function supervise(scriptPath,args=process.argv.slice(2)){
   }
 }
 
+export async function refreshUpdate(desk,stateDir,options={}){
+  const result=await checkForUpdate({...options,currentVersion:PACKAGE_VERSION,stateDir});
+  desk.update=updateNotice(PACKAGE_VERSION,result);
+  desk.changed();
+}
+
 function startPanel(){
   if(!committed())throw Error('INSTALL_INCOMPLETE');
   process.umask(0o077);
@@ -347,6 +354,7 @@ function startPanel(){
     rpc.listen(socketPath,()=>{
       fs.chmodSync(socketPath,0o700);
       startupAutoRestore(desk);
+      if(process.env.ENVOY_NO_UPDATE_CHECK!=='1')void refreshUpdate(desk,base).catch(()=>{});
     });
   });
 }

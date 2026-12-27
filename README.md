@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.9:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.10:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -52,7 +52,9 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 ## Desktop Collaboration
 
-**Panel updates** · After upgrading from an older release, restart the Envoy automation in Antigravity once. Keep the existing launch command. For later in-place updates, run `agent-envoy desktop reload`. Add `--json` to see both versions, the new PID and the number of active groups. Refresh any open panel tab.
+**Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
+
+After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
 
 **v0.2.6** · Use quick Q&A for a short verdict and disagreements. For long blind tests or parallel reviews, request Codex background review. Check `envoy_doctor` → `peerAccess.localPreview` first. Routing and access hints never change permissions or resend work.
 
@@ -170,7 +172,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **424 tests passing** (190 core + offline Feishu, 234 desktop) and **12/12** continuation replay.
+Current offline baseline: **434 tests passing** (190 core + offline Feishu, 244 desktop) and **12/12** continuation replay.
 
 ```bash
 npm install
