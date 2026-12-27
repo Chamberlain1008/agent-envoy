@@ -1,7 +1,9 @@
-import {roles,helperToast,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt} from './ui.mjs';
+import {states,roles,helperToast,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt} from './ui.mjs';
 import {$,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
-const session=$('meta[name=session]').content,modal=$('#modal');
+const session=$('meta[name=session]').content;
+const modal=$('#modal')??el('dialog',{id:'modal','aria-labelledby':'dialogTitle'});
+if(!modal.isConnected)document.body.append(modal);
 const tiny=matchMedia('(max-width: 760px)');
 let state={groups:[],restorable:[]},list={codex:[],agy:[]},selected=sessionStorage.getItem('envoy.selected'),
   draft,promptScope,refreshPrompt,tab='tasks',filter=false,busy=false,noticeTimer,watcher,reconnect,tag,epoch=0,online=false;
@@ -69,6 +71,8 @@ function watch(){
     try{
       const result=await api('/status',{signal:activeRequest.signal,etag:tag});
       if(epoch!==version)return;
+      if(result.data&&result.data.revision!==state.revision)await loadList();
+      if(epoch!==version)return;
       if(!online)notice('');
       connection(true);tag=result.tag;
       if(result.data&&JSON.stringify(result.data)!==JSON.stringify(state))use(result.data);
@@ -118,6 +122,10 @@ function renderVersion(ver){
 function use(data){
   if(data.version!==2)throw Error('RELOAD_REQUIRED');
   renderVersion(data.appVersion);
+  for(const g of data.groups){
+    if(g.name!=null)(list.groupNames??={})[g.id]=g.name;
+    else g.name=list.groupNames?.[g.id]??'组合 '+short(g.id);
+  }
   if(modal.open&&modal.dataset.keep!=='1'&&state.revision!==data.revision){modal.close();toast('组合状态已变更，请重新核对')}
   state={version:data.version,appVersion:data.appVersion,revision:data.revision,restorable:data.restorable,groups:data.groups};
   if(!current())selected=state.groups[0]?.id;
@@ -136,7 +144,7 @@ async function change(action,args={},message='',revision=state.revision){
   }catch(e){
     if(e.message==='STALE_PANEL'){
       modal.close();
-      const res=await api('/status');use(res.data);
+      const [res]=await Promise.all([api('/status'),loadList()]);use(res.data);
     }
     throw e;
   }finally{
@@ -230,6 +238,31 @@ function dialog(title,...children){
   modal.replaceChildren(head,el('div.warning',{id:'dialogError',role:'alert',hidden:true}),...children);
   if(!modal.open)modal.showModal();
   modal.querySelector('[autofocus]')?.focus();
+}
+async function previewReply(g,row){
+  if(!g?.active||!row?.readable)return;
+  const body=el('pre.reply-body','正在读取原房回信…');
+  const note=el('p.explain','只读预览 · 不影响当前主窗任务');
+  const meta=el('p.reply-meta');
+  dialog('只读预览',note,meta,body);
+  let data;
+  try{({data}=await api('/pair/preview-reply',{payload:{groupId:g.id,jobId:row.id}}))}
+  catch(error){
+    if(!modal.open||!body.isConnected)return;
+    body.textContent='无法核对原房回信，请关闭后刷新任务列表。';
+    if(error.message==='RELOAD_REQUIRED')throw error;
+    return;
+  }
+  if(!modal.open||!body.isConnected||current()?.pairCode!==g.pairCode)return;
+  $('#dialogTitle').textContent=data.unclaimed?'只读预览 · 未认领进主任务':'只读预览 · '+states[data.state];
+  meta.textContent='R'+data.round+' · '+new Date(data.arrived).toLocaleString()+' · '+states[data.state];
+  if(data.round!==data.jobRound)note.textContent+=' · 当前显示原房最新回信，任务对应 R'+data.jobRound;
+  body.textContent=data.body;
+  const segments=Object.entries({notifyToReadMs:'通知到首读',readToReplyMs:'首读到写回',
+    replyToQueueMs:'写回到入队',queueToClaimMs:'入队到领取',totalMs:'发出到领取'})
+    .filter(([key])=>Number.isFinite(data.timing?.[key]))
+    .map(([key,label])=>label+' '+data.timing[key]+' ms');
+  if(segments.length)modal.append(el('details.reply-meta',el('summary','首轮耗时'),el('p',segments.join(' · '))));
 }
 function confirmDialog(title,text,yes,fn,danger=true){
   const submit=btn('confirm',yes,null,danger?'danger':'primary');
@@ -489,6 +522,7 @@ function perform(button){
       const text=notePrompt(g,id),source=g.consults.find(c=>c.receipt===id);
       return copy(text,'已复制，请粘贴到 '+brand[source.role]+' 原主对话');
     }
+    case 'preview-reply':return previewReply(g,row);
     case 'copy-task':if(row&&g.active)return copy(promptFor(null,row,null,g.pairCode,g.reverse?.enabled,g.peerAccess),'已复制，请粘贴到 '+(row.state==='manual_agy'?'Antigravity':'Codex')+' 主对话');return;
     case 'cancel-job':
       if(row)return confirmDialog('取消任务 #'+short(id)+'？','该任务不再投递。已送达的通知和已经开始的工作无法撤回。','取消任务',()=>change('cancel',{id:g.id,job_id:id,state:row.state,changed:row.changed},'已取消本机任务',rev));

@@ -68,6 +68,7 @@ export function projectRead(raw,args,scope){
   }
   const {roomUri,currentRound,maxRounds,latestMode,nextTurn,messages}=r;
   const lean={detail:'lean',roomUri,currentRound,maxRounds,latestMode,nextTurn,handoff:briefView,
+    ...(r.replyGuidance?{replyGuidance:r.replyGuidance}:{}),
     ...(r.peerAccess?{peerAccess:r.peerAccess}:{}),
     ...(raw.peerStalled?{peerStalled:raw.peerStalled}:{}),
     ...(messages.length&&reply===undefined?{messages}:{}),

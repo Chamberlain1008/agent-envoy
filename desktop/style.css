@@ -779,6 +779,17 @@ code.cmd {
 .sample.blocked, .sample.blocked strong { background: var(--sand); color: var(--warn); }
 .sample.blocked p { margin-top: 6px; }
 
+.readable, .job .preview { color: var(--ok-fg); font-size: 12px; }
+.readable { background: var(--ok-bg); border-radius: 12px; padding: 2px 7px; }
+.job .preview { padding: 6px 10px; border: 1px solid var(--hair); border-radius: 12px; }
+.job .preview:hover { background: var(--ok-bg); }
+.reply-body {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 42vh; overflow: auto;
+  padding: 14px; background: var(--surface); border-radius: 14px; font: inherit; line-height: 1.65;
+}
+.reply-meta { color: var(--sub); font-size: 12px; margin-block: 10px; line-height: 1.6; }
+.reply-meta summary { cursor: pointer; }
+
 /* Dialog & Toast (frosted glass) */
 dialog {
   width: min(468px, calc(100vw - 30px));
@@ -914,6 +925,8 @@ dialog::backdrop { background: rgba(16, 20, 32, 0.24); }
   .tabs, .rowtitle { gap: 10px; }
   .tab { font-size: 13px; }
   .job .plain { font-size: 0; gap: 0; }
+  .job:has(.preview) .details { flex-basis: calc(100% - 42px); }
+  .job .preview { margin-left: 39px; }
   .activity { flex-wrap: wrap; }
   .footer { flex-wrap: wrap; gap: 6px; }
   .namefield > span { flex-wrap: wrap; gap: 6px; }

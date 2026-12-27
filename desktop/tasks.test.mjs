@@ -616,3 +616,77 @@ test('queued return receipt stays claimable for 30m and returns HELD recovery hi
  assert.equal(resumedB.room.messages.at(-1).body,'advice');
  await f.task('finish',b,{lease:resumedB.lease});
 });
+
+test('preview reads every arrived state without maintenance, lease changes or recovery',async t=>{
+ const f=make(t),j=await f.open({checkpoint:'abc1234'}),q=f.p.tasks;
+ await f.reply(j);
+ const preview=async state=>{
+   const snapshot=q.snapshot()[0];
+   assert.equal(snapshot.state,state);assert.equal(snapshot.readable,true);
+   const read=()=>q.use(db=>db.prepare('SELECT * FROM jobs').all(),true);
+   const before=read(),prune=q.prune;
+   q.prune=()=>assert.fail('preview tried maintenance');
+   const result=await f.p.previewReply(j.job_id);
+   q.prune=prune;
+   assert.equal(result.body,'advice');assert.equal(result.state,state);
+   assert.equal(result.unclaimed,!['claimed','finished'].includes(state));
+   assert.deepEqual(read(),before);
+ };
+ await preview('ready');
+ for(const state of ['posting','queued','manual','held']){
+   assert.ok(q.move(q.rows()[0],state));await preview(state);
+ }
+ assert.equal((await f.task('claim',j)).status,'HELD');
+ assert.equal((await f.task('claim',j,{recheck:true})).status,'CHECKPOINT_REQUIRED');
+ const {lease}=await f.task('claim',j,{checkpoint:'abc1234',recheck:true});
+ await preview('claimed');
+ await f.task('finish',j,{checkpoint:'abc1234',lease});await preview('finished');
+ assert.deepEqual(f.posts,[]);
+});
+
+test('first-exchange timings use observed endpoints only and reject text or unbounded intervals',async()=>{
+ const {RoomStats}=await import('./room-stats.mjs');
+ const stats=new RoomStats(),uri='test-room';
+ stats.wrote({roomUri:uri,round:1,topic:'private-title',body:'private-text'},'codex');
+ const start=stats.report(uri).openedAt;
+ stats.mark(uri,'notifiedAt',start+4);stats.mark(uri,'firstReadAt',start+15);
+ stats.mark(uri,'firstReadAt',start+17);stats.mark(uri,'repliedAt',start+35);
+ stats.mark(uri,'queuedAt',start+37);stats.mark(uri,'claimedAt',start+50);
+ stats.note(uri,'title','private-title');stats.mark(uri,'path','private-path');
+ const r=stats.report(uri);
+ assert.deepEqual([r.notifyToReadMs,r.readToReplyMs,r.replyToQueueMs,r.queueToClaimMs,r.totalMs],[11,20,2,13,50]);
+ assert.doesNotMatch(JSON.stringify(r),/private-|test-room|title|path|body/);
+ stats.wrote({roomUri:'empty',round:1},'codex');
+ stats.mark('empty','notifiedAt',100);stats.mark('empty','firstReadAt',90);
+ stats.mark('empty','claimedAt',start+9*86400000);
+ const missing=stats.report('empty');
+ for(const key of ['queuedAt','repliedAt','notifyToReadMs','readToReplyMs','replyToQueueMs','queueToClaimMs','totalMs'])
+   assert.equal(missing[key],null);
+});
+
+test('doctor sees real background claim and synchronous delivery, preview and failed claim do not count',async t=>{
+ const f=make(t),j=await f.open({checkpoint:'abc1234'});
+ await f.run();await f.g({op:'read',room_uri:j.roomUri});await f.reply(j);await f.run();
+ assert.equal((await f.task('claim',j)).status,'CHECKPOINT_REQUIRED');
+ assert.equal((await f.p.previewReply(j.job_id)).timing.claimedAt,null);
+ await f.task('claim',j,{checkpoint:'abc1234'});
+ const {taskUsage:{timing}}=await f.c({op:'doctor',usage:true,room_uri:j.roomUri});
+ for(const key of ['notifyToReadMs','readToReplyMs','replyToQueueMs','queueToClaimMs','totalMs'])
+   assert.ok(Number.isSafeInteger(timing[key])&&timing[key]>=0,key);
+ const sync=await handoff({topic:'short',content:'review'},f.c);
+ await f.reply(sync);await f.c({op:'read',room_uri:sync.roomUri});
+ const r=f.p.roomStats.report(sync.roomUri);
+ assert.equal(r.queuedAt,null);assert.equal(r.firstReadAt,null);assert.ok(r.claimedAt>=r.repliedAt);
+});
+
+test('finished job preview identifies a newer peer reply in the same verified room',async t=>{
+ const f=make(t),j=await f.open({two_pass:true});
+ await f.reply(j,{mode:'read_only',next_turn:'peer'});
+ const {lease}=await f.task('claim',j);
+ await f.task('finish',j,{lease});
+ await handoff({room_uri:j.roomUri,expected_round:2,content:'second question'},f.c);
+ await f.reply(j,{expected_round:3,content:'latest answer'});
+ const result=await f.p.previewReply(j.job_id);
+ assert.equal(result.round,4);assert.equal(result.jobRound,2);
+ assert.equal(result.body,'latest answer');assert.equal(result.state,'finished');
+});

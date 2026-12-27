@@ -37,14 +37,20 @@ export class Desk{
     return {status:'ONLINE',active:!!active.length,activeCount:active.length,verifiedCount:verified,
       verified:active.length>0&&verified===active.length,hosts:[...new Set(active.flatMap(p=>[...p.hosts]))]};
   }
-  status(){
+  status({labels=true}={}){
     return {version:2,appVersion:PACKAGE_VERSION,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
       const p=this.pairs.get(g.id);
       let queue=[],queueError=!!p.queueFailure;
       try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}
-      return {id:g.id,name:g.name,codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
+      return {id:g.id,...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
         events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
     })};
+  }
+  previewReply(data){
+    ensure(data&&validId(data.groupId)&&validId(data.jobId)&&Object.keys(data).length===2,'BAD_JOB');
+    const pair=this.pairs.get(data.groupId);
+    ensure(pair?.active,'PAIR_PAUSED');
+    return pair.previewReply(data.jobId);
   }
   autoRestore(){
     const items=this.restorable;

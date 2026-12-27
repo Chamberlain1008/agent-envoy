@@ -1,5 +1,13 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
+## v0.2.6 · 选评审方式和查收回信
+
+- 短审稿用快速问答，限制篇幅，先写结论和分歧。长盲测、并行评审建议 Codex 用 `background: true`。同步发送重任务会返回 `routeHint`，无需重发。
+- 本机浏览器盲测前看 `envoy_doctor` 的 `peerAccess.localPreview`。关闭时 `accessHint` 会提示用户在组合设置中授权，或运行 `agent-envoy desktop access <组名或ID> --preview on`。摘要注明版本、关键反例和未核实假设，盲测标明「未测 / 部分实测 / 完整实玩」。
+- Codex 首次交接明确传 `two_pass: true`，或显式设置 `max_rounds > 2` 并说明要追问。建议留足四轮。首轮对端用 `mode="read_only", next_turn="peer"` 保持房间开放，单轮默认 `mode="done"`。短票据由协议代填。
+- 后台回信到达后，队列区分待入队、正在提交、排队、手动查收、挂起、主窗已领取和完成。点击「只读预览」才读取原房最新对端正文。预览不通知主窗、不领取、无权恢复任务。挂起仍需确认并传 `recheck=true`，认领和完成都要核对原版本。
+- 预览内展开「首轮耗时」，或由 Codex 调用 `envoy_doctor(usage=true, room_uri=…)` 查看 `taskUsage.timing`。记录首次尝试通知到首读、首读到写回、写回到入队、入队到领取，以及 R1 写盘到领取或同步读回的总耗时（毫秒）。最多暂存本次会话 64 个房间，暂停或重启清空，缺少端点、倒序或超过七天的分段留空。通知时间不证明送达。
+
 ## 本机图片评审
 
 > 把这张界面截图用 Envoy 发给 Gemini，看一下按钮层级和留白，先别改代码。

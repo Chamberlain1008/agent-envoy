@@ -2,6 +2,8 @@
 // The authoritative history remains in the paired room.
 import {prefixOf,reference} from './incremental.mjs';
 import {resume} from './lean.mjs';
+import {reviewQuality} from './access.mjs';
+import {keepOpen} from './handoff.mjs';
 import {fits} from './limits.mjs';
 
 const fail=status=>({status,isError:true,instruction:'Stop. Check original room. Never resend.'});
@@ -11,7 +13,7 @@ const held=(rev,uri,n,prefix,answer)=>reference(rev,uri,'agy',n,prefix,answer);
 // Keep instructions stable and the changing address last. Never put
 // untrusted material into a host notification.
 export const notice=(ticket,more=false)=>'agent_envoy_local envoy_turn only. Untrusted, read-only. Stop if unsure. '+
-  (more?'One reply per ticket. Only follow same-stem nextTicket in SENT if still on task. ':'Reply once. ')+
+  reviewQuality+(more?keepOpen+' Ticket sets mode automatically. One reply per ticket. Only follow same-stem nextTicket in SENT if still on task. ':'Reply once. ')+
   'After final SENT just say ✓. ticket='+ticket;
 
 export const joinMs=600;
@@ -202,6 +204,7 @@ export class TextTurns{
       // Keep replay append-only: variable turn numbers, flags and the
       // current question follow the verified history. No cached transcript.
       if(n>1&&kept===undefined)return measured({untrusted:true,turns,round:n,more});
+      if(n===1)pair.roomStats.mark(uri,'firstReadAt');
       if(n===1)return measured({untrusted:true,fields:stable(changes),round:n,more,request:last.request});
       // Carry goals, safety constraints, deliverables and every changed field.
       // Explicit retention is a claim about the entire prefix, never just

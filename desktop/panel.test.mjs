@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID as uuid} from 'node:crypto';
 import {once} from 'node:events';
+import {request as httpRequest} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -332,4 +333,46 @@ test('AGY auto-wake over RPC omits notify_codex and pair_code, blocks withdrawal
  assert.equal((await g(1,{op:'handoff',topic:'disabled explicit',content:'blocked',notify_codex:true})).status,'REVIEW_DISABLED');
  assert.equal((await g(0,{op:'handoff',topic:'bad code',content:'blocked',pair_code:pairCode==='00000000'?'ffffffff':'00000000'})).status,'SESSION_CHANGED');
  assert.equal(posts.length,1);
+});
+
+test('reply preview requires a same-origin panel POST and the exact group job, never collects or posts',async t=>{
+  const {d,post,get,make,origin,headers,c,g,posts}=await setup(t);
+  const groupId=(await (await post({...make(0),name:'private-label'})).json()).selected;
+  const other=(await (await post(make(1))).json()).selected;
+  const pair=d.pairs.get(groupId);
+  pair.schedule=()=>{};
+  const j=await c(0,{op:'handoff',topic:'private-topic',content:'private-brief',checkpoint:'123abcd',background:true});
+  const url=origin+'/pair/preview-reply',data={groupId,jobId:j.job_id};
+  const request=(body=data,extra={})=>fetch(url,{method:'POST',headers:{...headers,'Sec-Fetch-Site':'same-origin',...extra},body:JSON.stringify(body)});
+  assert.equal((await request()).status,409);
+  const body='<img onerror=alert(1)> private-answer';
+  await g(0,{op:'send',room_uri:j.roomUri,expected_round:1,mode:'done',next_turn:'done',content:body});
+  const snapshot=await (await get()).text();
+  assert.doesNotMatch(snapshot,/private-|example 0|123abcd|envoy:\/\/|lease|checkpoint/);
+  assert.equal(JSON.parse(snapshot).groups[0].queue[0].readable,true);
+  const before=pair.tasks.rows(),count=posts.length;
+  assert.equal((await fetch(url,{headers})).status,403);
+  const wrongHost=httpRequest(url,{method:'POST',headers:{...headers,'Sec-Fetch-Site':'same-origin',Host:'localhost'}});
+  wrongHost.end(JSON.stringify(data));
+  const [denied]=await once(wrongHost,'response');denied.resume();
+  assert.equal(denied.statusCode,403);
+  for(const extra of [{'Sec-Fetch-Site':'none'},{'Sec-Fetch-Site':'cross-site'},{Origin:'null'},{'x-envoy-panel':'bad'},{'Content-Type':'text/plain'}])
+    assert.equal((await request(data,extra)).status,403);
+  assert.equal((await fetch(url,{method:'POST',headers,body:JSON.stringify(data)})).status,403);
+  for(const bad of [{...data,groupId:other},{...data,roomUri:j.roomUri},{...data,jobId:uuid()}])
+    assert.equal((await request(bad)).status,409);
+  assert.equal((await (await request({padding:'x'.repeat(513)})).json()).status,'TOO_LARGE');
+  const res=await request();
+  assert.equal(res.status,200);
+  assert.match(res.headers.get('content-security-policy'),/default-src 'none'/);
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  const result=await res.json();
+  assert.equal(result.body,body);assert.equal(result.state,'ready');assert.equal(result.round,2);
+  assert.equal(result.unclaimed,true);assert.equal(result.timing.claimedAt,null);
+  assert.doesNotMatch(JSON.stringify(result),/private-(topic|brief)|123abcd|lease|checkpoint/);
+  assert.deepEqual(pair.tasks.rows(),before);assert.equal(posts.length,count);
+  const read=pair.engine.read.bind(pair.engine);
+  pair.engine.read=async(...args)=>{const room=await read(...args);pair.pause();return room};
+  assert.equal((await request()).status,409);
+  assert.equal((await request()).status,409);
 });

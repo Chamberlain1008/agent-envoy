@@ -10,6 +10,8 @@ const pending="state NOT IN ('finished','cancelled','expired')";
 const uri=/^envoy:\/\/local\/rm_[0-9a-f]{24}$/;
 const outgoing=['new','notifying','waiting','manual_agy'];
 const incoming=['ready','posting','queued','manual'];
+const readable=(row,room=row.room)=>Number.isSafeInteger(row.arrived)&&uri.test(room)&&
+  [...incoming,'held','claimed','finished'].includes(row.state);
 const maxAge=24*3600*1000;
 const queueHoldMs=30*60*1000;
 export function validateTask(a,role){
@@ -61,17 +63,17 @@ export class Tasks{
     db.prepare("UPDATE jobs SET state='manual_agy',changed=? WHERE state='notifying' AND changed<?").run(t,t-30000);
     db.prepare("UPDATE jobs SET state='expired',lease=NULL,changed=? WHERE "+pending+" AND created<?").run(t,t-maxAge);
   }
-  // The browser never receives room content, leases or checkpoints. Avoid
+  // The status snapshot never includes room content, leases or checkpoints. Avoid
   // opening a database for each idle browser refresh (especially across groups).
   snapshot(){
     if(this.cache?.until>Date.now())return this.cache.values;
     const values=this.use(db=>{
       this.prune(db);
-      const select='SELECT id,state,sent,created,changed,arrived FROM jobs WHERE ';
+      const select='SELECT id,state,sent,created,changed,arrived,room FROM jobs WHERE ';
       return [
         ...db.prepare(select+pending+' ORDER BY arrived IS NULL,arrived,rowid').all(),
         ...db.prepare(select+'NOT ('+pending+') ORDER BY changed DESC LIMIT 6').all()
-      ];
+      ].map(({room,...row})=>({...row,readable:readable(row,room)}));
     });
     // This bridge is the sole writer. Long periods with only completed tasks
     // should not open one database per idle group per browser heartbeat.
@@ -107,7 +109,16 @@ export class Tasks{
     return {job_id:id,room_uri:row.room,expected_round:row.sent,
       mode:row.followup?'read_only':'done',next_turn:row.followup?'peer':'done'};
   }
-  async inspect(row,engine){
+  // Preview must never enter rows()/snapshot(): both can run maintenance.
+  previewRow(id){
+    check(typeof id==='string'&&uuid.test(id),'BAD_JOB');
+    const row=this.use(db=>db.prepare(
+      'SELECT id,room,sent,arrived,state,created,changed FROM jobs WHERE id=?').get(id),true);
+    check(row&&readable(row)&&
+      (row.state==='finished'?row.changed>Date.now()-7*maxAge:row.created>Date.now()-maxAge),'STALE_JOB');
+    return row;
+  }
+  async inspect(row,engine,preview=false){
     check(uri.test(row.room)&&uuid.test(row.id),'BAD_JOB');
     const room=await engine.read(row.room,{selfHandle:'codex'});
     const n=row.sent;
@@ -116,9 +127,22 @@ export class Tasks{
     if(!ok||room.hints?.length||room.activeSelfConflictIds?.length||room.selfIdentity!=='codex'||
       room.messages.some((m,i)=>m.header.from!==m.authorId||m.authorId!==(i%2?'agy':'codex')||
         i%2&&m.trust!=='UNTRUSTED_PEER_DATA'))return {reason:room.anomalies?.length?'ROOM_ANOMALY':'INVALID_HISTORY'};
-    // A durable row can outlive its in-memory attachments.
-    if(!this.available(room))return {reason:'MATERIAL_EXPIRED'};
     const brief=reconstruct(room);
+    if(preview){
+      // Verify the job anchor before projecting the latest peer turn.
+      const anchor=room.messages[n],answer=room.messages.findLast(m=>m.authorId==='agy');
+      const arrived=Date.parse(answer?.createdAt);
+      check(brief?.owner==='codex'&&brief.round>=n&&anchor?.authorId==='agy'&&
+        Date.parse(anchor.createdAt)===row.arrived&&typeof answer?.body==='string'&&Number.isFinite(arrived),'STALE_JOB');
+      return {body:answer.body,round:answer.header.round,arrived,jobRound:n+1};
+    }
+    // A durable job may outlive its materials. Keep a verified arrival visible
+    // while the claim and finish paths still require the original materials.
+    if(!this.available(room)){
+      const at=Date.parse(room.messages[n]?.createdAt);
+      return {reason:'MATERIAL_EXPIRED',arrived:brief?.owner==='codex'&&brief.round===n&&
+        room.currentRound===n+1&&Number.isFinite(at)?at:null};
+    }
     if(brief?.owner!=='codex'||brief.round!==n)return {reason:'HANDOFF_UNVERIFIED'};
     if(room.currentRound===n&&room.nextTurn!=='done')return {waiting:true};
     const answer=room.messages[n];
@@ -243,6 +267,7 @@ export async function pump(p,rev){
     try{posted=await p.enqueue(p.pair.codex,next.id)}catch{}
     if(valid()&&!posted)p.roomStats?.note(next.room,'manual');
     if(!q.move({...next,state:'posting'},posted?'queued':'manual')||!valid())return;
+    if(posted&&next.sent===1)p.roomStats?.mark(next.room,'queuedAt');
     p.record(posted?'queued':'manual','codex',next.sent+1);
   };
   const outbound=async()=>{

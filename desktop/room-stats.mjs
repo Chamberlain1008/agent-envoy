@@ -29,18 +29,34 @@ export async function countBodies(messages){
   finally{running=false}
 }
 
+const stages=['openedAt','notifiedAt','firstReadAt','repliedAt','queuedAt','claimedAt'];
+function elapsed(start,end){
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end))return null;
+  const ms=end-start;
+  return ms>=0&&ms<=7*86400000?ms:null;
+}
 export class RoomStats{
   #items=new Map();
   note(uri,key,n=1){
     const row=this.#items.get(uri);
-    if(row)row[key]=(row[key]??0)+n;
+    if(row&&['failedCalls','timeouts','fileBytes','imageReads','manual','idleMs'].includes(key)&&Number.isFinite(n))
+      row[key]=(row[key]??0)+n;
   }
-  wrote({roomUri:uri,round}){
+  mark(uri,key,at=Date.now()){
+    const row=this.#items.get(uri);
+    if(key==='firstReadAt'&&row?.repliedAt!=null)return;
+    if(row&&stages.includes(key)&&Number.isSafeInteger(at)&&at>=0)row[key]??=at;
+  }
+  wrote({roomUri:uri,round},role){
     if(!this.#items.has(uri)){
       if(this.#items.size>=64)this.#items.delete(this.#items.keys().next().value);
       this.#items.set(uri,{firstRound:round,replyMs:[],timeouts:0,manual:0,failedCalls:0});
     }
     const r=this.#items.get(uri);
+    if(round===1){
+      r.opener=role;
+      this.mark(uri,'openedAt');
+    }else if(round===2&&role!==r.opener)this.mark(uri,'repliedAt');
     const now=performance.now();
     if(round%2)r.since=now;
     else if(r.since!==undefined){r.replyMs.push(Math.round(now-r.since));delete r.since}
@@ -49,7 +65,14 @@ export class RoomStats{
   report(uri){
     const row=this.#items.get(uri);
     if(!row)return unavailable;
-    const {since,...counts}=row;
+    const {since,opener,...counts}=row;
+    for(const key of stages)counts[key]??=null;
+    const {openedAt,notifiedAt,firstReadAt,repliedAt,queuedAt,claimedAt}=counts;
+    Object.assign(counts,{
+      notifyToReadMs:elapsed(notifiedAt,firstReadAt),readToReplyMs:elapsed(firstReadAt,repliedAt),
+      replyToQueueMs:elapsed(repliedAt,queuedAt),queueToClaimMs:elapsed(queuedAt,claimedAt),
+      totalMs:elapsed(openedAt,claimedAt)
+    });
     return {status:'SESSION',...counts,replyMs:[...counts.replyMs]};
   }
 }

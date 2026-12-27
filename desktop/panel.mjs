@@ -17,13 +17,13 @@ import {Desk} from './desk.mjs';
 // immediately. A bounded refresh still picks up expiries and third-party exits.
 const snapshots=new WeakMap();
 export function panelStatus(req,res,desk,wait=24000){
-  if(!desk.listeners)return json(res,desk.status());
+  if(!desk.listeners)return json(res,desk.status({labels:false}));
   const provided=req.headers['if-none-match'];
   const publish=()=>{
     if(res.destroyed||res.writableEnded)return;
     // Expiries may change the public view without a host message. Snapshot
     // the actual serialized response and never return 304 for changed data.
-    const body=JSON.stringify(desk.status());
+    const body=JSON.stringify(desk.status({labels:false}));
     let cached=snapshots.get(desk);
     if(!cached||cached.body!==body){
       cached={tag:'"envoy-'+randomBytes(12).toString('hex')+'"',body,change:desk.change};
@@ -197,8 +197,17 @@ export function servers(pair,port=48773,options={}){
         return res.end(body);
       }
       if(req.headers['x-envoy-panel']!==csrf)return json(res,{},403);
+      if(req.url==='/pair/preview-reply'){
+        if(req.method!=='POST'||req.headers.origin!=='http://'+host||
+           req.headers['sec-fetch-site']!=='same-origin'||req.headers['content-type']!=='application/json')
+          return json(res,{},403);
+        const reply=await pair.previewReply(await input(req,512));
+        return committed()?json(res,reply):json(res,{},503);
+      }
       if(req.method==='GET'&&req.url==='/status')return panelStatus(req,res,pair);
-      if(req.method==='GET'&&req.url==='/list')return json(res,pair.list());
+      if(req.method==='GET'&&req.url==='/list')return json(res,{...pair.list(),
+        // User labels may be derived from chat titles. Keep them off /status.
+        groupNames:Object.fromEntries((pair.registry?.groups??[]).map(g=>[g.id,g.name]))});
       if(req.method==='POST'&&req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json'){
         if(req.url==='/pair')return json(res,pair.set(await input(req)));
         if(req.url==='/cross-device/doctor'||req.url==='/cross-device/preview')

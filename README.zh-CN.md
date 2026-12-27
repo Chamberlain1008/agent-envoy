@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.5：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.6：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -51,6 +51,10 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 ---
 
 ## 本机桌面协作
+
+**v0.2.6** · 短审稿选快速问答，直说结论和分歧。长盲测、并行评审选 Codex 后台评审，派发前用 `envoy_doctor` 查看本组 `peerAccess.localPreview`。权限和路由提示不会自动改设置或重发任务。
+
+任务队列分别展示回信到达、入队、领取进度。点击「只读预览」可看原房最新回信并展开首轮耗时，不会认领任务。也可用 `envoy_doctor(usage=true, room_uri=…)` 查看，未观测到的阶段留空。需要追问时首轮传 `two_pass=true`，对端用 `mode="read_only", next_turn="peer"` 留房。摘要写明当前版本、关键反例和未核实假设，盲测注明「未测 / 部分实测 / 完整实玩」。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/desktop-dark.png" />
@@ -164,7 +168,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**412 项测试全部通过**（190 项核心与离线飞书测试、222 项桌面测试）+ **20 项**安装器回归测试（带 `ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**419 项测试全部通过**（190 项核心与离线飞书测试、229 项桌面测试）+ **20 项**安装器回归测试（带 `ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

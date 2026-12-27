@@ -37,9 +37,9 @@ export const ranked=groups=>groups.slice().sort((a,b)=>Number(issues(b))-Number(
 export const outstanding=g=>g.queue.filter(pending);
 export const states={
   new:'等待 Antigravity 空闲',notifying:'正在通知 Antigravity',waiting:'等待 Antigravity 回复',
-  manual_agy:'需在 Antigravity 查收',ready:'回信已到，等待排队',posting:'正在通知 Codex',
-  queued:'已排入 Codex 主对话',manual:'需在 Codex 查收',claimed:'Codex 正在处理',
-  finished:'已完成',cancelled:'已取消',held:'已挂起，需核对',superseded:'旧版本已挂起，勿套用',expired:'已过期'
+  manual_agy:'需在 Antigravity 查收',ready:'回信已到，待入队',posting:'正在提交到主窗队列',
+  queued:'已入队，等待主窗空闲',manual:'等待手动查收',claimed:'主窗已领取，处理中',
+  finished:'已完成',cancelled:'已取消',held:'已挂起，需确认恢复',superseded:'旧版本已挂起，勿套用',expired:'已过期'
 };
 export const eventNames={
   returns_deferred:'开始暂存后台回信',returns_resumed:'恢复自动续接',
@@ -157,15 +157,15 @@ export function promptFor(role,task,helper,pairCode,reverse=false,peerAccess=nul
   }
   const guard=pairCode?'用本机 Envoy 的 envoy_handoff，带上 pair_code='+pairCode+'，不匹配就停止。':'请用本机 Envoy。';
   if(pairCode)return composePrompt(role,role==='codex'?'background':reverse?'quick':'message',pairCode,reverse,'',false,peerAccess);
-  return guard+'请对方只读评审。已共享背景可省略 context，只传本轮问题和必要行号或局部差异。请对方先说结论、分歧和具体改法，不复述背景。';
+  return guard+'请对方只读评审。已共享背景可省略 context，只传本轮问题和必要行号或局部差异。请对方先说结论、分歧和具体改法，不复述背景。摘要注明当前版本、关键反例和未核实假设，勿把假设当事实。盲测标明未测 / 部分实测 / 完整实玩。';
 }
 
 export const modesFor=(role,enabled)=>role==='codex'?
   [['background','后台评审'],['quick','快速问答'],['twice','两轮复核']]:
   [...(enabled?[['quick','快速问答'],['twice','两轮复核']]:[]),['message','普通留言']];
 export const modeHint={
-  background:'发出后可以继续用 Codex。回信会在原对话排队处理。',
-  quick:'一次调用，最多等 40 秒。迟到的回信可在任务队列中查收。',
+  background:'短审稿选快速问答，长盲测/大评审选后台评审。回信会在原对话排队处理。',
+  quick:'短审稿直奔结论和分歧。一次调用，最多等 40 秒。迟到的回信可在任务队列中查收。',
   twice:'首轮给出意见，补充变化后再复核一次。只传有改动的内容。',
   message:'发送到本组收件箱。Codex 需要主动查收。'
 };
@@ -174,13 +174,13 @@ export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=f
   if(!roles.includes(role)||!modesFor(role,enabled).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
     throw Error('SESSION_CHANGED');
   const peer=role==='codex'?'Gemini':'Codex';
-  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。已共享背景默认不传 context，长文案改用 file 只读切片，只传本轮问题和必要的局部差异、获准的产物片段或行号。请对方先说结论、分歧和具体改法，不复述背景。';
+  const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。已共享背景默认不传 context，长文案改用 file 只读切片，只传本轮问题和必要的局部差异、获准的产物片段或行号。请对方先说结论、分歧和具体改法，不复述背景。摘要注明当前版本、关键反例和未核实假设，勿把假设当事实。盲测标明未测 / 部分实测 / 完整实玩。';
   const how={
     background:'带 background=true，发出即交还对话，收到回执再继续。',
     quick:'只调用一次，带 '+(role==='agy'?'notify_codex=true、':'')+'wait_reply_sec=40'+
       (deferBusy?'、if_busy="background"。若返回 DEFERRED 就交还对话，等待后台回信。':'。')+'超时保留原房间，不重发。',
     twice:role==='codex'?
-      '两轮均带 if_busy=wait、wait_reply_sec=40。首轮加 two_pass=true、max_rounds=4。核对回复后在原房间带 expected_round=2 提交改动摘要和第二问。超时保留原房间，不重发。':
+      '两轮均带 if_busy=wait、wait_reply_sec=40。首轮加 two_pass=true、max_rounds=4。本轮需留房追问，首轮请对方用 mode="read_only", next_turn="peer"，不要提前 mode="done"。核对回复后在原房间带 expected_round=2 提交改动摘要和第二问。超时保留原房间，不重发。':
       '两轮均带 wait_reply_sec=40。首轮加 max_rounds=4。核对回复后在原房间带 expected_round=2 仅提交改动字段和第二问。超时保留原房间，不重发。',
     message:role==='agy'&&enabled?
       '带 notify_codex=false 发送普通留言，不主动唤醒，保留房间供对方查收。':

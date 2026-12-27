@@ -127,9 +127,16 @@ export function codexReviewInstruction(source, deniedPort = deniedPanelPort()) {
 export function detectParallelHint(text) {
   return (
     typeof text === 'string' &&
-    /(?:\bswarm\b|\bsubagents?\b|并行(?:拆|策划|评审|审稿|探索|子代理|分身|方案)|子代理|多代理|开分身|圆桌评审)/i.test(text)
+    /(?:\bparallel\b|\bswarm\b|\bsubagents?\b|并行(?:拆|策划|评审|审稿|探索|子代理|分身|方案)|子代理|多代理|开分身|圆桌评审)/i.test(text)
   );
 }
+
+export function needsPreview(text){
+  return detectLoopbackPreviewUrl(text)||
+    /(?:本机|本地|浏览器).{0,24}(?:盲测|实玩|实测)|(?:盲测|实玩).{0,24}(?:本机|本地|浏览器)|(?:local|browser).{0,24}(?:blind[ -]?test|playtest)|blind[ -]?test.{0,24}(?:browser|local)/i.test(text);
+}
+
+export const reviewQuality='摘要注明当前版本、关键反例和未核实假设，勿把假设当事实。盲测标明未测 / 部分实测 / 完整实玩。';
 
 export function detectLoopbackPreviewUrl(text) {
   return (

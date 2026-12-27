@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.5:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.6:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -51,6 +51,10 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 ---
 
 ## Desktop Collaboration
+
+**v0.2.6** · Use quick Q&A for a short verdict and disagreements. For long blind tests or parallel reviews, request Codex background review. Check `envoy_doctor` → `peerAccess.localPreview` first. Routing and access hints never change permissions or resend work.
+
+The queue separates reply arrival, queueing and claim. Click **只读预览** to read the latest peer reply without claiming a task. Expand the first-exchange timings or request `envoy_doctor(usage=true, room_uri=…)`. Unobserved intervals stay empty. For a follow-up, use `two_pass=true` on the first handoff. The first answer keeps the room open with `mode="read_only", next_turn="peer"`. Give the version, a counterexample and unverified assumptions. Mark blind tests untested, partial or fully played.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/desktop-dark.png" />
@@ -164,7 +168,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **412 tests passing** (190 core + offline Feishu, 222 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
+Current offline baseline: **419 tests passing** (190 core + offline Feishu, 229 desktop) plus **20** installer tests (with `ENVOY_TEST_BUNDLE`) and **12/12** continuation replay.
 
 ```bash
 npm install

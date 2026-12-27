@@ -1,5 +1,5 @@
 import {fits} from './limits.mjs';
-import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,codexReviewInstruction} from './access.mjs';
+import {reviewQuality,normalizePeerAccess,hasPeerAccess,peerAccessPayload,codexReviewInstruction} from './access.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {initialBrief,deltaBrief,reconstruct,safe} from './handoff.mjs';
 import {ensure,validId} from './profiles.mjs';
@@ -154,8 +154,10 @@ export class ReverseReviews{
     let sent=false;
     try{
       const peer=p.pair.codex;
-      if(this.peerReady(peer)&&t.expires>Date.now())
+      if(this.peerReady(peer)&&t.expires>Date.now()){
+        if(t.round===1)p.roomStats.mark(t.room,'notifiedAt');
         sent=await this.queue(peer,t.ticket,normalizePeerAccess(p.pair));
+      }
     }catch{/* Never repeat an uncertain desktop send. */}
     if(!sent||Date.now()>=t.expires){
       this.finish('review_manual');
@@ -212,6 +214,7 @@ export class ReverseReviews{
           this.backlog.shift();clearTimeout(next.timer);next.timer=null;next.deferred=false;
           this.pending=next;
           let sent=false;
+          if(next.round===1)p.roomStats.mark(next.room,'notifiedAt');
           try{sent=await this.queue(peer,next.ticket,normalizePeerAccess(p.pair))}catch{}
           if(!p.active||p.revision!==rev||!this.gate||this.pending!==next)return;
           if(!sent||Date.now()>=next.expires){this.finish('review_manual');continue}
@@ -250,12 +253,13 @@ export class ReverseReviews{
     }
     p.latestUri=t.room;
     if(!reply){
+      if(t.round===1)p.roomStats.mark(t.room,'firstReadAt');
       t.lease=randomUUID();t.claimedAt=Date.now();p.record('review_claimed','codex',t.round);
       const attached=p.attachments(t.room),warning=p.warning(room,attached);
       return {status:'REVIEW',round:t.round,maxRounds:room.maxRounds,attachments:attached,...(warning?{attachmentWarning:warning}:{}),handoff:brief,
         ...(hasPeerAccess(p.pair)?{peerAccess:peerAccessPayload(p.pair)}:{}),
         ...(t.round>1?{previousReply:room.messages[t.round-2]?.body}:{}),lease:t.lease,expires:t.expires,
-        instruction:codexReviewInstruction(p.pair)};
+        instruction:reviewQuality+codexReviewInstruction(p.pair)};
     }
     // Consume the ticket even for ambiguous append failures. The room remains
     // available for independent inspection but will never be auto-resubmitted.
@@ -267,6 +271,7 @@ export class ReverseReviews{
         mode:closing?'done':'read_only',nextTurn:closing?'done':'peer',content:a.content.trim()});
       ok=out.status==='SENT'&&out.round===nextRound;
       ensure(ok,'INVALID_REVIEW');
+      p.roomStats.wrote(out,'codex');
       p.latestUri=t.room;
       return {status:'REPLIED',instruction:'Reply only ✓ in chat. Do not repeat the review, forward or continue.'};
     }finally{this.finish(ok?'review_done':'review_invalid')}

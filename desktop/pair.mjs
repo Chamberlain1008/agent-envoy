@@ -1,5 +1,5 @@
 import {available,observeSummary,idleHints} from './catalog.mjs';
-import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,agyManualInstruction,detectLoopbackPreviewUrl,detectParallelHint} from './access.mjs';
+import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,agyManualInstruction,needsPreview,reviewQuality,detectParallelHint} from './access.mjs';
 import {PeerStallTracker} from './stall.mjs';
 import {estimate} from './context-cost.mjs';
 import {TextTurns,joinMs} from './turn.mjs';
@@ -15,7 +15,7 @@ import {openSync,closeSync,readSync,fstatSync,lstatSync,opendirSync,constants} f
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { EnvoyEngine } from '../dist/engine.js';
 import { LocalTransport } from '../dist/transports/local.js';
-import {initialBrief,compactContext,parseHandoffV2} from './handoff.mjs';
+import {keepOpen,followUpIntent,initialBrief,compactContext,parseHandoffV2} from './handoff.mjs';
 import { LateReplies } from './receipts.mjs';
 import { ReverseReviews,receiptBusy } from './reverse.mjs';
 import { Consultations } from './consult.mjs';
@@ -101,6 +101,7 @@ function recoverRoom(dir,key,uri){
 }
 
 export class Pair {
+  followUps=new Set();
   turns=new TextTurns();
   windows=[];
   roomStats=new RoomStats();
@@ -173,7 +174,7 @@ export class Pair {
     check(!this.busy,'BUSY');
     this.pendingWake?.abort();this.pendingWake=null;
     this.latestUri=undefined;this.active=false;this.deferReturns=false;this.revision=randomUUID();
-    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.reset();
+    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.followUps.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.reset();
     this.hosts.clear();this.record('pause');
   }
   schedule(delay=0){
@@ -381,12 +382,16 @@ export class Pair {
     if(this.notified.has(key))return 'already_notified';
     if(!target||target.id!==this.pair.agy||target.busy)return 'manual';
     check(room.test(uri)&&Number.isSafeInteger(round),'INVALID_ROOM');
+    const notify=msg=>{
+      if(round===1)this.roomStats.mark(uri,'notifiedAt');
+      return this.notify(target.id,msg);
+    };
     this.notified.add(key);
     if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
     if(!this.hasPeerAccess()&&!detectParallelHint(parseHandoffV2(a.content)?.request??a.content)&&a.short_turn===true&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
        !this.attachments(uri).length&&a.mode==='read_only'&&a.next_turn==='peer'){
       const ticket=this.turns.issue(this.revision,uri,round,followUp,a);
-      if(ticket)return this.turns.deliver(ticket,msg=>this.notify(target.id,msg));
+      if(ticket)return this.turns.deliver(ticket,notify);
     }
     // Never interpolate user-controlled content, labels, or delegated prompts.
     const msg='agent_envoy_local envoy_read '+uri+' currentRound='+round+
@@ -397,8 +402,19 @@ export class Pair {
         round===1&&!followUp?'Exact PING + 8 hex: reply PONG with same digits. ':'')+
       'Same room envoy_send once expected_round='+round+', '+
       (followUp?'mode=read_only, next_turn=peer':'mode=done, next_turn=done')+
-      '. '+agyWakeBoundary(this.pair)+' After final SENT reply only ✓ in chat; do not repeat your review.';
-    return await this.notify(target.id,msg)?'notified':'manual';
+      '. '+(followUp?keepOpen:'')+reviewQuality+' '+agyWakeBoundary(this.pair)+' After final SENT reply only ✓ in chat; do not repeat your review.';
+    return await notify(msg)?'notified':'manual';
+  }
+  async previewReply(id){
+    const {tasks,revision,engine}=this;
+    check(this.active&&tasks,'PAIR_PAUSED');
+    const row=tasks.previewRow(id);
+    const reply=await tasks.inspect(row,engine,true);
+    check(this.active&&this.revision===revision&&tasks===this.tasks,'SESSION_CHANGED');
+    const now=tasks.previewRow(id);
+    check(reply.body!==undefined&&now.room===row.room&&now.sent===row.sent&&now.arrived===row.arrived,'STALE_JOB');
+    return {...reply,state:now.state,unclaimed:!['claimed','finished'].includes(now.state),
+      timing:this.roomStats.report(row.room)};
   }
   async selfTest(id,rev){
     const request={role:'codex',id};
@@ -435,6 +451,12 @@ export class Pair {
     const view=result.room??result;
     if(meter===this.roomStats&&this.active&&!result.isError&&room.test(view.roomUri)&&
        view.currentRound&&!view.anomalies?.length)this.latestUri=view.roomUri;
+    if(meter===this.roomStats&&this.active&&!result.isError&&
+       ['read','wait'].includes(request.op)&&!view.anomalies?.length&&result.status!=='WAITING_FOR_PEER'){
+      const peerMessage=view.messages?.find(m=>m.accepted&&m.trust==='UNTRUSTED_PEER_DATA');
+      const n=peerMessage?.header.round??(result.status==='RECEIVED'?result.reply?.round:undefined);
+      if(n===1||n===2)meter.mark(view.roomUri,n===1?'firstReadAt':'claimedAt');
+    }
     if(observe()){
       if(result.isError)meter.note(uri,'failedCalls');
       if(result.status==='WAITING_FOR_PEER')meter.note(uri,'timeouts');
@@ -466,7 +488,7 @@ export class Pair {
         taskUsage={throughRound:history.currentRound,messageTokens,timing};
       }
       const peerStalled=status==='READY'&&role==='codex'?this.checkStall():undefined;
-      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role),peerAccess:normalizePeerAccess(this.pair)}),...(peerStalled?{peerStalled}:{}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
+      return {...(taskUsage?{taskUsage}:{}),background:true,twoPass:true,status,role,...(status==='READY'?{...(a.includeContext===false?{}:{...this.doctorContext(role),...this.activeWork(role)}),peerAccess:normalizePeerAccess(this.pair),...(peerStalled?{peerStalled}:{}),images:true,files:true,attachmentBatch:true,...(a.usage===true?{usage:{...this.counts}}:{}),scope:rev,pair_code:rev.slice(-8),
         ...(role==='codex'?{quickBusy:true,idleWait:true,...(a.usage===true?{quickJoinMs:joinMs}:{})}:{}),
         ...(role==='codex'&&a.usage===true&&a.context_usage===true?
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),
@@ -512,7 +534,7 @@ export class Pair {
         check(!warning,'MATERIAL_EXPIRED');
         return {status:'MANUAL_REQUEST',room,attachments,replyWith:{...job,pair_code:a.pair_code},
           ...(this.hasPeerAccess()?{peerAccess:this.peerAccess()}:{}),
-          instruction:agyManualInstruction(this.pair)};
+          instruction:(job.next_turn==='peer'?keepOpen:'')+reviewQuality+agyManualInstruction(this.pair)};
       }
       check(op==='send'&&Object.entries(job).every(([k,v])=>a[k]===v),'STALE_JOB');
     }
@@ -557,6 +579,7 @@ export class Pair {
       const attached=this.attachments(uri);
       if(attached.length)result.attachments=attached;
       const view=result.room??result;
+      if(role==='agy'&&view.currentRound===1&&this.followUps.has(uri))view.replyGuidance=keepOpen;
       const warning=this.warning(view,attached);
       if(view.roomUri===uri&&warning)result.attachmentWarning=warning;
       if(this.hasPeerAccess()&&!result.isError){
@@ -596,6 +619,7 @@ export class Pair {
           (room,sent)=>matches({...room,handoff:compactContext(room).handoff},rev,a.known_context,sent));
         if(['CLAIMED','HELD','FINISHED','CANCELLED','CHECKPOINT_CHANGED','SUPERSEDED','CONTEXT_MISMATCH'].includes(out.status)&&!out.recheck_required)this.record(out.status.toLowerCase(),role);
         if(out.status==='CLAIMED'){
+          if(out.room.currentRound===2)this.roomStats.mark(out.room.roomUri,'claimedAt');
           out.attachments=this.attachments(out.room.roomUri);
           const warning=this.warning(out.room,out.attachments);
           if(warning)out.attachmentWarning=warning;
@@ -651,7 +675,7 @@ export class Pair {
       }
       if(!['SENT','OPENED'].includes(result.status))return {status:result.status,isError:true};
       this.latestUri=result.roomUri;
-      this.roomStats.wrote(result);
+      this.roomStats.wrote(result,role);
       this.files.bind(file,result,role);
       this.images.bind(image,result,role);
       const parsed=parseHandoffV2(a.content);
@@ -660,9 +684,16 @@ export class Pair {
         if(Object.values(hostContext).some(x=>x?.level==='heavy'))
           result.slimHint='Heavy chat: next time omit shared context fields and stage long (>1500 char) specs as read-only file attachments.';
       }
-      if(!this.pair?.localPreview&&mode!=='done'&&nextTurn!=='done'&&
-         detectLoopbackPreviewUrl(parsed?parsed.request:a.content)){
-        result.accessHint='Local preview access is currently off for this group: peer cannot open 127.0.0.1/localhost URLs unless enabled in Group Settings or via "agent-envoy desktop access <group> --preview on".';
+      if(role==='codex'&&op==='open'&&followUpIntent(a,parsed)){
+        a.two_pass=true;
+        this.followUps.add(result.roomUri);
+        if(this.followUps.size>512)this.followUps.delete(this.followUps.values().next().value);
+        result.replyGuidance=keepOpen;
+      }
+      const preview=needsPreview(a.content);
+      if(this.pair.localPreview!==true&&nextTurn!=='done'&&preview){
+        result.accessHint='Local preview access is currently off (localPreview). 请由用户在组合设置中开启本机预览'+
+          (this.pair.id?'，或运行 agent-envoy desktop access '+this.pair.id+' --preview on':'。');
       }
       if(role==='agy'&&mode==='read_only'&&nextTurn==='peer'&&result.round%2===0&&a.content.length>=128&&a.content.trim()===a.content&&!a.content.includes('\r')&&!file&&!image)
         result.reply_ref=reference(rev,result.roomUri,role,result.round,a.content,'retained-reply-v1');
@@ -680,6 +711,8 @@ export class Pair {
         try{peerInfo=this.lookup('agy',this.pair.agy)??null}catch{peerInfo=null;result.wake_reason='wake_lookup_failed'}
         if(a.quick_mode==='background'&&peerInfo?.id===this.pair.agy&&peerInfo.busy)background=true;
       }
+      if(role==='codex'&&!background&&nextTurn!=='done'&&(preview||detectParallelHint(parsed?.request??a.content)))
+        result.routeHint='长盲测或并行评审下次用 background: true，避免同步超时。当前任务已写入原房，不重发、不轮询。';
       if(background){
         try{
           if(recheck)prepareQueue();

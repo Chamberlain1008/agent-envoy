@@ -5,6 +5,15 @@ import {fits} from './limits.mjs';
 import {validWait,waitReply} from './quick.mjs';
 import { scanOutbound } from '../dist/redaction.js';
 
+export const keepOpen='本轮需留房追问，首轮用 mode="read_only", next_turn="peer"，不要提前 mode="done"。';
+export function followUpIntent(a,parsed){
+  if(a.two_pass===true)return true;
+  if(a.two_pass===false||!(a.max_rounds>2)||parsed?.base!==0)return false;
+  const intent=parsed.request+' '+(parsed.fields.deliverable??'');
+  return !/(?:无需|不再|不要|不用)追问|no follow[- ]?up/i.test(intent)&&
+    /追问|留房|保持房间开放|两轮|第二轮|复核一次|\bfollow[- ]?up\b|\btwo[- ]pass\b|keep (?:the )?room open/i.test(intent);
+}
+
 const legacy='[Envoy handoff v1 · read only]\n';
 const prefix='[Envoy handoff v2 · read only]\n';
 export const envelope=s=>typeof s==='string'&&(s.startsWith(prefix)||s.startsWith(legacy));
@@ -155,6 +164,7 @@ export function compactContext(result){
   }));
   const compact={roomUri,transport,selfIdentity,currentRound,maxRounds,latestMode,nextTurn,lastAuthorId,
     ...(room.peerAccess?{peerAccess:room.peerAccess}:{}),
+    ...(room.replyGuidance?{replyGuidance:room.replyGuidance}:{}),
     ...(room.peerStalled?{peerStalled:room.peerStalled}:{}),
     ...(room.attachmentWarning?{attachmentWarning:room.attachmentWarning}:{}),
     ...(room.attachments?.length?{attachments:room.attachments}:{}),

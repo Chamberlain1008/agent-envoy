@@ -150,8 +150,10 @@ function taskRow(item,group){
   const meta={'data-id':item.id};
   return el('div.row.job',{'data-locate':'task-'+item.id},
     el('span.stamp.'+(warn?'warn':open?'progress':item.state==='finished'?'ok':'muted'),icon(iconName)),
-    el('div.details',el('div.rowtitle',held?'回信已到，暂存中':states[item.state]||'状态待确认',code(item.id)),
+    el('div.details',el('div.rowtitle',item.state==='ready'?'R'+(item.sent+1)+(held?' 已到，暂存中':' 已到，待入队'):states[item.state]||'状态待确认',
+      group.active&&item.readable&&el('span.readable','可读'),code(item.id)),
       el('small',sub.join(' · '))),
+    group.active&&item.readable&&btn('preview-reply','只读预览',null,'preview',meta),
     group.active&&(warn||item.state==='ready'&&!held)&&btn('copy-task','复制查收指令','copy','plain',meta),
     open&&minor('cancel-job','取消这项任务','x',meta));
 }

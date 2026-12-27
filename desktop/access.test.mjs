@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  reviewQuality,
   agyManualInstruction,
   agyWakeBoundary,
   codexQueueBoundary,
@@ -235,7 +236,7 @@ test('default group omits peerAccess, preserves zero-tool prompts, and emits acc
   assert.deepEqual(f.posts[0][2], { localPreview: false, localRepo: false });
   const revClaim = await f.exec(codexId, 'review', { ticket: f.posts[0][1] });
   assert.equal('peerAccess' in revClaim, false);
-  assert.equal(revClaim.instruction, codexReviewInstruction(undefined));
+  assert.equal(revClaim.instruction, reviewQuality + codexReviewInstruction(undefined));
   await f.exec(codexId, 'review', { ticket: f.posts[0][1], lease: revClaim.lease, content: 'ok' });
 
   // Enable localPreview -> accessHint disappears on subsequent loopback handoff.
@@ -572,4 +573,50 @@ test('version stays synchronized across package manifests, server export, and De
   assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(PACKAGE_VERSION, pkg.version);
   assert.equal(f.d.status().appVersion, pkg.version);
+});
+
+test('follow-up intent keeps the first answer open across reads, wake and background recovery', async t => {
+  const f=fixture(t),id=f.create(),p=f.d.pairs.get(id);
+  p.schedule=()=>{};
+  const ask=args=>handoff({topic:'brief',content:'review',...args},a=>f.exec(f.c[0],a.op,a),'codex');
+  const read=args=>f.exec(f.g[0],args.op,args);
+  for(const args of [{two_pass:true},{max_rounds:4,content:'之后还有追问'},{max_rounds:3,content:'Keep the room open for a follow-up'}]){
+    const j=await ask(args);
+    assert.match(f.notices.at(-1).msg,/本轮需留房追问.*mode="read_only".*next_turn="peer".*不要提前 mode="done"/);
+    assert.match(f.notices.at(-1).msg,/当前版本.*关键反例.*未核实假设.*未测.*部分实测.*完整实玩/);
+    assert.equal((await readVisible({op:'read',room_uri:j.roomUri},read)).replyGuidance,j.replyGuidance);
+  }
+  for(const args of [{},{max_rounds:4},{max_rounds:4,content:'无需追问'},{max_rounds:2,content:'追问'}]){
+    await ask(args);
+    assert.match(f.notices.at(-1).msg,/mode=done, next_turn=done/);
+  }
+  const j=await ask({background:true,max_rounds:4,content:'首轮留房'});
+  await pump(p,p.revision);
+  assert.match(f.notices.at(-1).msg,/本轮需留房追问/);
+  assert.equal(p.tasks.rows().find(r=>r.id===j.job_id).followup,1);
+});
+
+test('preview permissions and heavy routing are independent, nonblocking and scoped', async t => {
+  const f=fixture(t),id=f.create(),p=f.d.pairs.get(id);
+  p.schedule=()=>{};
+  const ask=(content,extra={})=>handoff({topic:'brief',content,...extra},a=>f.exec(f.c[0],a.op,a),'codex');
+  const access=async()=> (await f.exec(f.c[0],'doctor',{includeContext:false})).peerAccess;
+  assert.equal((await access()).localPreview,false);
+  for(const text of ['请用本机浏览器盲测','browser blind test','http://[::1]:3000','http://localhost:3000','http://127.0.0.1']){
+    const j=await ask(text);
+    assert.equal(j.status,'OPENED');
+    assert.ok(j.accessHint.includes('agent-envoy desktop access '+id+' --preview on'));
+    assert.match(j.routeHint,/background: true/);
+  }
+  for(const text of ['parallel review','/swarm']){
+    const j=await ask(text);
+    assert.equal(j.accessHint,undefined);assert.match(j.routeHint,/background: true/);
+  }
+  const job=await ask('review',{context:{evidence:'http://localhost:3020'},background:true});
+  assert.ok(job.accessHint);assert.equal(job.routeHint,undefined);
+  f.set('peer_access',{id,localPreview:true});
+  assert.equal((await access()).localPreview,true);
+  const allowed=await ask('http://[::1]');
+  assert.equal(allowed.accessHint,undefined);assert.ok(allowed.routeHint);
+  assert.equal((await ask('brief review')).routeHint,undefined);
 });
