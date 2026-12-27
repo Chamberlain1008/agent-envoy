@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.7：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.8：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>

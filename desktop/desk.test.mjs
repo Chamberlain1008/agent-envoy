@@ -327,7 +327,10 @@ test('default-on reverse review reaches one Codex main, respects per-group opt-o
   await assert.rejects(f.reply(),/ALREADY_CLAIMED/);
   await assert.rejects(f.reply({content:'no'}),/BAD_LEASE/);
   await assert.rejects(f.reply({lease,content:'pass'+'word=unshareable'}),/CHECK_CONTENT/);
-  assert.equal((await f.reply({lease,content:'reviewed'})).status,'REPLIED');
+  const replied=await f.reply({lease,content:'reviewed'});
+  assert.equal(replied.status,'REPLIED');
+  assert.match(replied.instruction,/2-3 line summary/i);
+  assert.doesNotMatch(replied.instruction,/Reply only ✓/);
   await assert.rejects(f.reply({lease,content:'again'}),/INVALID_TICKET/);
   await assert.rejects(f.ask(),/REVIEW_DUPLICATE/);
   const room=await f.exec(f.g[0],'read',{room_uri});
@@ -446,6 +449,7 @@ test('Codex review wake is a fixed notification and includes a usable fallback p
     assert.ok(args[4].includes(ticket)&&args[4].includes('envoy_review')&&args[4].includes('node ~/.local/share/envoy-desktop/desktop/codex.mjs'));
     assert.ok(args[4].includes('envoy_read_file')&&args[4].includes('envoy_get_attachment'));
     assert.ok(args[4].includes('禁止读取本机磁盘路径')&&args[4].includes('修改文件')&&args[4].includes('继续委派或转发'));
+    assert.ok(args[4].includes('2～3 行极简中文')&&!args[4].includes('只回 ✓'));
     assert.ok(!args[4].includes(secret));cb(null,'Queued message test for thread '+id+'.');
   });
   assert.throws(()=>enqueueReview(id,'bad'),/INVALID_WAKE/);

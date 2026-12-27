@@ -273,7 +273,7 @@ export class ReverseReviews{
       ensure(ok,'INVALID_REVIEW');
       p.roomStats.wrote(out,'codex');
       p.latestUri=t.room;
-      return {status:'REPLIED',instruction:'Reply only ✓ in chat. Do not repeat the review, forward or continue.'};
+      return {status:'REPLIED',instruction:'Give the user a concise 2-3 line summary in this main chat: what the peer asked, your core conclusion, and whether a user decision is needed. Do not paste the full review, execute actions, forward, or continue.'};
     }finally{this.finish(ok?'review_done':'review_invalid')}
   }
 }
