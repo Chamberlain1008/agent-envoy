@@ -769,3 +769,118 @@ test('explicit keep-open survives a fresh Pair with no background job',async t=>
  assert.match(view.instruction,/expected_round=1, mode=read_only, next_turn=peer.*留房追问/);
  assert.doesNotMatch(view.instruction,/PING/);
 });
+
+async function timedPair(t,{queue=true,race=false}={}){
+ const f=make(t);
+ if(queue)await f.task('list');
+ f.p.engine.wait=async a=>{
+   const room=await f.p.engine.read(a.roomUri,a);
+   if(race)await f.reply(room);
+   return {status:'WAITING_FOR_PEER',room,waitedForRoundAfter:a.afterRound};
+ };
+ f.quick=extra=>f.open({background:undefined,wait_reply_sec:40,...extra});
+ f.read=j=>f.c({op:'read',receipt_id:j.receipt_id,pair_code:f.p.revision.slice(-8)});
+ f.entry=j=>f.p.receipts.entries.get(j.receipt_id);
+ return f;
+}
+test('timeout keeps both handles, posts one native line and retires the late receipt on claim',async t=>{
+ const f=await timedPair(t),checkpoint='caffe12';
+ const j=await f.quick({checkpoint});
+ assert.equal(j.reply_status,'WAITING');assert.ok(j.job_id&&j.receipt_id);assert.match(j.instruction,/后台.*receipt_id.*不要重发/);
+ const [job]=f.p.tasks.rows();
+ assert.equal(job.state,'waiting');assert.equal(job.checkpoint,checkpoint);
+ assert.equal(job.created,f.entry(j).created);assert.equal(f.entry(j).timer,undefined);
+ assert.equal(f.p.receipts.pending(),undefined);
+ const again=await f.c({op:'wait',room_uri:j.roomUri,after_round:1,timeout_sec:1});
+ assert.equal(again.status,'WAITING_FOR_PEER');assert.equal(again.job_id,j.job_id);
+ assert.equal(again.receipt_id,j.receipt_id);assert.equal(f.p.tasks.rows().length,1);
+ f.p.enqueue=(id,key)=>enqueue(id,key,(_,args,opts,done)=>{
+   assert.equal(id,f.codex);assert.equal(key,j.job_id);
+   assert.equal(args[4].split('\n').length,1);assert.ok(args[4].includes(key));f.posts.push(args[4]);
+   done(null,'Queued message ok for thread '+id+'.');
+ });
+ await f.run();assert.equal(f.sent.length,1);assert.equal(f.posts.length,0);
+ await f.reply(j);await Promise.all([f.run(),f.run()]);
+ assert.equal(f.posts.length,1);assert.equal(f.p.tasks.rows()[0].state,'queued');
+ assert.equal((await f.c({op:'doctor'})).activeWork.uncollectedReceipts,undefined);
+ assert.equal((await f.task('claim',j)).status,'CHECKPOINT_REQUIRED');assert.ok(!f.entry(j).collectedAt);
+ const claim=await f.task('claim',j,{checkpoint});
+ assert.equal(claim.status,'CLAIMED');assert.ok(f.entry(j).collectedAt);
+ assert.equal((await f.task('finish',j,{checkpoint,lease:claim.lease})).status,'FINISHED');
+ await f.run();assert.equal(f.posts.length,1);assert.deepEqual(f.p.tasks.rows(),[]);
+});
+for(const queued of [false,true])for(const byRoom of [false,true])
+test('manual collection wins once via '+(byRoom?'room':'receipt')+(queued?' after':' before')+' posting',async t=>{
+ const f=await timedPair(t),j=await f.quick();
+ await f.reply(j);
+ if(queued)await f.run();
+ if(byRoom)assert.equal((await f.c({op:'read',room_uri:j.roomUri})).currentRound,2);
+ else assert.equal((await f.read(j)).status,'RECEIVED');
+ assert.ok(f.entry(j).collectedAt);assert.deepEqual(f.p.tasks.rows(),[]);
+ await f.run();await f.run();assert.equal(f.posts.length,Number(queued));
+ await assert.rejects(f.task('claim',j),/JOB_NOT_FOUND/);
+});
+test('append in timeout gap reconciles immediately and respects deferred returns',async t=>{
+ const f=await timedPair(t,{race:true});f.p.deferReturns=true;
+ const j=await f.quick();
+ assert.equal(f.p.tasks.rows()[0].state,'ready');assert.ok(f.entry(j).arrived);
+ await f.run();assert.equal(f.posts.length,0);
+ f.p.deferReturns=false;await f.run();await f.run();
+ assert.deepEqual(f.posts,[[f.codex,j.job_id]]);assert.equal(f.sent.length,1);
+});
+test('unavailable queue and failed inserts retain manual receipt recovery',async t=>{
+ for(const mode of ['missing','failed','io']){
+   const f=await timedPair(t,{queue:mode!=='missing'});
+   if(mode==='failed')f.p.queueFailure='QUEUE_UNAVAILABLE';
+   if(mode==='io')f.p.tasks.promote=()=>{throw Error('QUEUE_IO')};
+   const j=await f.quick();assert.ok(j.receipt_id);assert.equal(j.job_id,undefined);
+   await f.reply(j);assert.equal((await f.read(j)).status,'RECEIVED');
+   await f.run();assert.deepEqual(f.posts,[]);
+ }
+});
+test('cancel and supersede keep late replies closed even after a subsequent append',async t=>{
+ for(const action of ['cancel','supersede']){
+   const f=await timedPair(t),j=await f.quick();
+   await f.task(action,j);await f.reply(j);await f.run();
+   assert.ok(f.entry(j).closed);assert.equal((await f.read(j)).status,'CLOSED');
+   assert.deepEqual(f.posts,[]);
+ }
+});
+test('pause invalidates the locator, resumed manual room read closes only the promoted job',async t=>{
+ const f=await timedPair(t),j=await f.quick();
+ f.pause();await f.run();assert.deepEqual(f.posts,[]);
+ f.restart();f.start();await assert.rejects(f.read(j),/INVALID_RECEIPT/);
+ await f.reply(j);await f.c({op:'read',room_uri:j.roomUri});await f.run();
+ assert.deepEqual(f.p.tasks.rows(),[]);assert.deepEqual(f.posts,[]);
+ const explicit=await f.open();await f.run();await f.reply(explicit);
+ await f.c({op:'read',room_uri:explicit.roomUri});await f.run();
+ assert.deepEqual(f.posts,[[f.codex,explicit.job_id]]);
+});
+test('fresh read wait promotes once, restart reuses the job and a concurrent manual read wins before posting',async t=>{
+ const f=await timedPair(t),j=await f.open({background:undefined});
+ const wait=()=>f.c({op:'wait',room_uri:j.roomUri,after_round:1,timeout_sec:1});
+ const first=await wait();assert.ok(first.receipt_id&&first.job_id);
+ f.pause();f.restart();f.start();
+ f.p.engine.wait=async a=>({room:await f.p.engine.read(a.roomUri,a),status:'WAITING_FOR_PEER',waitedForRoundAfter:1});
+ const second=await wait();
+ assert.equal(second.job_id,first.job_id);assert.notEqual(second.receipt_id,first.receipt_id);
+ await f.reply(j);
+ const q=f.p.tasks,inspect=q.inspect.bind(q);
+ q.inspect=async(...a)=>{const v=await inspect(...a);await f.read(second);return v};
+ await f.run();assert.deepEqual(f.posts,[]);assert.deepEqual(q.rows(),[]);
+});
+test('normal scheduler delivers one delayed return without a manual pump or second AGY notice',async t=>{
+ const f=await timedPair(t);
+ delete f.p.schedule;
+ const posted=new Promise(resolve=>{
+   f.p.enqueue=async(id,job)=>{f.posts.push([id,job]);resolve();return true};
+ });
+ const j=await f.quick();await f.reply(j);
+ let timer;
+ try{
+   await Promise.race([posted,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('wake missing')),3000)})]);
+ }finally{clearTimeout(timer)}
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(f.posts,[[f.codex,j.job_id]]);assert.equal(f.sent.length,1);
+ assert.equal(f.p.tasks.rows()[0].state,'queued');
+});

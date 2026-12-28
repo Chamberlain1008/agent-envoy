@@ -580,16 +580,31 @@ export class Pair {
           ?'Stop and confirm a single spokesperson before resuming. ':'';
         result.instruction=caution+'Use envoy_read later with the same room_uri and after_round. Do not resend or poll.';
       }
-      if(op==='wait'&&a.quick_receipt===true&&a.scope===rev&&result.status==='WAITING_FOR_PEER'&&
-        a.after_round===result.room?.currentRound&&result.waitedForRoundAfter===a.after_round){
+      if(op==='wait'&&(role==='codex'&&room.test(uri)||a.quick_receipt===true&&a.scope===rev)&&
+        result.status==='WAITING_FOR_PEER'&&result.room?.roomUri===uri&&
+        result.waitedForRoundAfter===result.room.currentRound&&(a.after_round??result.waitedForRoundAfter)===result.waitedForRoundAfter){
         const receipt=this.receipts.remember(role,result.room);
         if(receipt){
           result.receipt_id=receipt;
+          try{
+            const job=this.receipts.promote(receipt,a.checkpoint);
+            if(job){
+              result.job_id=job;
+              result.instruction='已接入后台回执，空闲时等 Envoy 唤醒即可。也可用原 receipt_id 和 pair_code 手动 envoy_read。不要重发或轮询。';
+            }
+          }catch{this.record('queue_error')}
           // Catch an append between wait's final snapshot and registration.
           const latest=await this.engine.read(uri,opts).catch(()=>null);
           this.auth(role,id,rev);
           if(latest)this.receipts.observe(role,latest,false);
-          this.receipts.scheduleCheck(receipt,rev);
+          if(result.job_id){
+            if(latest?.currentRound>result.waitedForRoundAfter){
+              try{await this.tasks.reconcile(this.engine,()=>this.active&&this.revision===rev,uri,result.job_id,undefined,latest)}
+              catch{this.record('queue_error')}
+              this.auth(role,id,rev);
+            }
+            this.schedule();
+          }else this.receipts.scheduleCheck(receipt,rev);
         }
       }else if(a.known_context===undefined||a.detail==='full')this.receipts.observe(role,result?.room??result);
       const attached=this.attachments(uri);
@@ -609,7 +624,7 @@ export class Pair {
         if(result.room&&typeof result.room==='object')result.room.peerAccess=this.peerAccess();
         else if(result.roomUri&&typeof result.roomUri==='string')result.peerAccess=this.peerAccess();
       }
-      if(role==='codex'&&!result.isError&&
+      if(role==='codex'&&!result.isError&&!this.receipts.entries.get(result.receipt_id)?.arrived&&
          (result.status==='WAITING_FOR_PEER'||(view.roomUri===uri&&view.latestMode==='read_only'&&view.nextTurn==='peer'&&view.currentRound%2===1))){
         const round=view.currentRound??1;
         const msgTime=Date.parse(view.messages?.[round-1]?.createdAt);
@@ -642,6 +657,7 @@ export class Pair {
         if(a.action==='list')await this.tasks.reconcile(this.engine,valid,undefined,a.job_id);
         const out=await this.tasks.action(a,this.engine,valid,
           (room,sent)=>matches({...room,handoff:compactContext(room).handoff},rev,a.known_context,sent));
+        if(['CLAIMED','FINISHED','CANCELLED','SUPERSEDED'].includes(out.status))this.receipts.settle(a.job_id,out.status);
         if(['CLAIMED','HELD','FINISHED','CANCELLED','CHECKPOINT_CHANGED','SUPERSEDED','CONTEXT_MISMATCH'].includes(out.status)&&!out.recheck_required)this.record(out.status.toLowerCase(),role);
         if(out.status==='CLAIMED'){
           if(out.room.currentRound===2)this.roomStats.mark(out.room.roomUri,'claimedAt');

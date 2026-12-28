@@ -153,7 +153,7 @@ export function compactContext(result){
   // Return its unchanged cursor only; reads and other cursors still carry context.
   if(result.room&&result.status==='WAITING_FOR_PEER'&&result.waitedForRoundAfter===currentRound&&
     selfIdentity===lastAuthorId&&lastAuthorId===room.messages.at(-1).authorId&&nextTurn==='peer'&&latestMode==='read_only'){
-    return {...result,instruction:'No new reply. Keep the same room and cursor. Do not resend or poll.',
+    return {...result,instruction:result.job_id?result.instruction:'No new reply. Keep the same room and cursor. Do not resend or poll.',
       room:{roomUri,transport,selfIdentity,currentRound,maxRounds,latestMode,nextTurn,lastAuthorId,
         ...(room.peerAccess?{peerAccess:room.peerAccess}:{}),
         anomalies:[],detail:'compact',unchanged:true,messages:[],omittedMessageCount:currentRound}};
@@ -188,7 +188,9 @@ export async function handoff(args,exchange,role){
   };
   if(![content,...Object.values(input),...(initial?[topic]:[])].every(safe))
     return error('BLOCKED_BY_REDACTION_GATE');
-  const bg=args.background!==undefined||args.checkpoint!==undefined;
+  const timedCheckpoint=args.checkpoint!==undefined&&args.background===undefined&&args.wait_reply_sec!==undefined;
+  if(timedCheckpoint&&(typeof args.checkpoint!=='string'||!/^[a-f0-9]{7,64}$/.test(args.checkpoint)))return error('BAD_CHECKPOINT');
+  const bg=args.background!==undefined||args.checkpoint!==undefined&&!timedCheckpoint;
   const twice=args.two_pass!==undefined;
   if(bg&&args.background!==true)return error('BAD_BACKGROUND');
   if(twice&&(!initial||typeof args.two_pass!=='boolean'||(max_rounds??4)<4))return error('BAD_REVIEW_MODE');
@@ -218,6 +220,7 @@ export async function handoff(args,exchange,role){
       return error(info.isError?info.status:info.status==='READY'?'SESSION_CHANGED':info.status);
     doctorRole=info.role;
     const ready=info.status==='READY'&&info.role==='codex';
+    if(timedCheckpoint&&(!ready||onBusy==='background'))return error('BAD_BACKGROUND');
     if(bg&&(!ready||!info.background))return error('BACKGROUND_UNAVAILABLE');
     idle=ready&&info.idleWait===true;
     if(onBusy==='wait'&&!idle)return error('IDLE_WAIT_UNAVAILABLE');
@@ -285,7 +288,7 @@ export async function handoff(args,exchange,role){
     result.handoff={type:initial?'initial':'delta',changed:Object.keys(fields)};
     if(quickMode==='background'&&result.wake==='scheduled'&&result.job_id)
       return {...result,reply_status:'DEFERRED'};
-    if(wait!==undefined)return waitReply(result,exchange,scope,doctorRole,body,wait,reconstruct,prefixOf(prior));
+    if(wait!==undefined)return waitReply(result,exchange,scope,doctorRole,body,wait,reconstruct,prefixOf(prior),args.checkpoint);
   }
   return result;
 }

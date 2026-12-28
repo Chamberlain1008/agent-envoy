@@ -3,11 +3,16 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.14`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.15`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2026-12-28)
+## Current Engineering Baseline (2026-12-29)
+
+### v0.2.15
+- Preserve the foreground wait. On a verified Codex timeout with a receipt and an available task journal, insert the original room and sent turn directly as `waiting`. Recheck the room once to cover the final snapshot gap. Never send a second outbound notification.
+- The job owns dashboard counts and stall tracking. Manual collection races posting and claim via the existing state and lease checks. Claims retire the late receipt. Cancellation and supersession close it. A private, nullable `prefix_digest` identifies promoted turns after pause or restart without persisting receipt IDs or room text.
+- A missing, full or unavailable queue keeps manual recovery. Existing deferral, read-only preview and 30-minute queued hold rules apply. MCP schemas and the short wake format are unchanged.
 
 ### v0.2.14
 - Native notifications carry only a validated locator and tool route on one line. Keep room text, filenames, terminal commands and policy branches out of chat. Read and claim responses carry the applicable rules in `instruction`, including in lean, compact and resumed views.

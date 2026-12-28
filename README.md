@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.14:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.15:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.2.15** · Codex still waits up to 40 seconds for a quick answer. If a timeout returns both `job_id` and `receipt_id`, Envoy will queue a one-line wake when the reply arrives. Reading the reply manually first stops further wakes. With only a receipt, use `envoy_read` with the original `receipt_id` and `pair_code`. Never resend.
 
 **v0.2.14** · Desktop wake messages now fit on one line. They show the tool and a job, ticket or room reference. Review rules, attachment checks and recovery steps arrive in the tool response. Codex summarizes reverse reviews in 2–3 lines. Antigravity and same-app helpers acknowledge completed reviews with ✓.
 

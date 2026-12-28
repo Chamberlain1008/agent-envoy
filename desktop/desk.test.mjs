@@ -1353,3 +1353,19 @@ test('browser progress keeps a waiting job live without changing parent context 
     assert.equal(sample().context.value,10);
   }finally{db.close()}
 });
+
+test('timed wait shows one dashboard item, panel cancellation retires the matching receipt',async t=>{
+  const {countOpen,issues}=await import('./ui.mjs');
+  const f=fixture(t),id=f.create(0),p=f.d.pairs.get(id);
+  p.schedule=()=>{};simulateEndOfWait(p);
+  await f.exec(f.c[0],'tasks',{action:'list'});
+  const j=await handoff({...open,wait_reply_sec:40},a=>f.exec(f.c[0],a.op,a));
+  const group=()=>f.d.status().groups[0];
+  assert.equal(countOpen(group()),1);assert.equal(group().queue[0].id,j.job_id);
+  await f.exec(f.g[0],'send',{room_uri:j.roomUri,expected_round:1,content:'ok',mode:'done',next_turn:'done'});
+  assert.equal(countOpen(group()),1);assert.equal(issues(group()),false);
+  const [row]=group().queue;
+  f.set('cancel',{id,job_id:row.id,state:row.state,changed:row.changed});
+  assert.ok(p.receipts.entries.get(j.receipt_id).closed);
+  assert.equal(countOpen(group()),0);await pump(p,p.revision);assert.equal(f.posts.length,1);
+});

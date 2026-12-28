@@ -6,7 +6,7 @@ import {ensure,validId} from './profiles.mjs';
 
 const ttl=30*60_000;
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const digest=(room,n)=>hash(JSON.stringify(room.messages.slice(0,n).map(m=>[m.id,m.authorId,m.header,m.body])));
+export const digest=(room,n)=>hash(JSON.stringify(room.messages.slice(0,n).map(m=>[m.id,m.authorId,m.header,m.body])));
 const lookupError='INVALID_RECEIPT';
 
 // Small recovery index only for timed-out quick questions. It lives in the
@@ -21,13 +21,13 @@ export class LateReplies{
   }
   pending(){
     this.sweep();
-    return [...this.entries.values()].find(r=>r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt);
+    return [...this.entries.values()].find(r=>r.role==='codex'&&!r.job&&!r.arrived&&!r.closed&&!r.collectedAt);
   }
   receiptIdForStallKey(key){
     if(typeof key!=='string'||!key)return null;
     this.sweep();
     for(const r of this.entries.values()){
-      if(r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt&&
+      if(r.role==='codex'&&!r.job&&!r.arrived&&!r.closed&&!r.collectedAt&&
         (key===r.room+'#'+r.sent||key==='late:'+r.id))return r.id;
     }
     return null;
@@ -55,7 +55,7 @@ export class LateReplies{
   }
   status(){
     this.sweep();
-    const rows=[...this.entries.values()].reverse();
+    const rows=[...this.entries.values()].filter(r=>!r.job).reverse();
     const list=[...rows.filter(x=>!x.collectedAt&&!x.closed),...rows.filter(x=>x.collectedAt||x.closed).slice(0,4)];
     return list.map(({id,role,sent,created,expires,arrived,collectedAt,closed})=>
       ({id,role,sent,created,expires,arrived,collectedAt,closed}));
@@ -85,6 +85,42 @@ export class LateReplies{
     this.pair.onChange?.();
     return id;
   }
+  // Keep the original locator usable, but only the job owns dashboard and stall state.
+  promote(id,checkpoint){
+    const p=this.pair,row=this.entries.get(id);
+    if(!p.active||!p.tasks||p.queueFailure||row?.role!=='codex'||row.closed||row.collectedAt)return;
+    if(!row.job){
+      const existing=p.tasks.forTurn(row.room,row.sent);
+      // Do not create a second dashboard item for an explicit job or revive a closed turn.
+      if(existing){
+        if(existing.prefix_digest&&existing.prefix_digest!==row.digest)return;
+        if(['cancelled','finished','expired','superseded'].includes(existing.state)){
+          row.closed=existing.state;
+          return;
+        }
+        row.job=existing.id;
+      }else row.job=p.tasks.promote(row,checkpoint);
+    }
+    if(row.job){clearTimeout(row.timer);p.onChange?.()}
+    return row.job;
+  }
+  settle(job,status){
+    const row=[...this.entries.values()].find(r=>r.job===job);
+    if(!row)return;
+    if(status==='CLAIMED'||status==='FINISHED')row.collectedAt??=Date.now();
+    else row.closed=status;
+  }
+  collect(row){
+    if(row.job&&!row.collectedAt&&!row.closed){
+      const p=this.pair;
+      const job=p.tasks.rows().find(r=>r.id===row.job);
+      // The same compare-and-set competes with posting and claim. Never revoke a lease.
+      if(job?.prefix_digest===row.digest&&['waiting','ready','posting','queued','manual'].includes(job.state)){
+        if(p.tasks.move(job,'finished'))p.schedule();
+      }
+    }
+    row.collectedAt??=Date.now();
+  }
   closeReview(uri,event,round=1){
     const row=this.find(uri,round);
     if(row&&!row.arrived){row.closed=event;this.pair.onChange?.()}
@@ -92,7 +128,7 @@ export class LateReplies{
   arrived(role,uri,round){
     if(!this.entries.size)return;
     const item=this.find(uri,round-1);
-    if(item&&item.role!==role&&!item.arrived){
+    if(item&&item.role!==role&&!item.arrived&&!(item.job&&item.closed)){
       clearTimeout(item.timer);item.arrived=Date.now();delete item.closed;this.pair.onChange?.();
     }
   }
@@ -109,14 +145,15 @@ export class LateReplies{
     return msg;
   }
   observe(role,room,collect=true){
-    if(!this.entries.size||!room?.roomUri)return;
-    const row=this.find(room.roomUri,room.currentRound-1);
-    if(row?.role!==role||row.collectedAt)return;
+    if(!room?.roomUri)return;
+    const sent=room.currentRound-1;
+    const row=this.find(room.roomUri,sent)??this.pair.tasks?.promoted?.get(room.roomUri+'#'+sent);
+    if(row?.role!==role||row.collectedAt||row.job&&row.closed)return;
     const msg=this.answer(row,room);
     if(!msg)return;
     clearTimeout(row.timer);row.arrived??=Date.parse(msg.createdAt)||Date.now();
     delete row.closed;
-    if(collect)row.collectedAt=Date.now();
+    if(collect)this.collect(row);
     this.pair.onChange?.();
   }
   async read(role,rev,a){
@@ -128,6 +165,7 @@ export class LateReplies{
     const room=await p.engine.read(row.room,{selfHandle:role});
     this.sweep();
     ensure(p.active&&p.revision===rev&&this.entries.get(row.id)===row,lookupError);
+    if(row.job&&row.closed)return {status:'CLOSED',receipt_id:row.id};
     const msg=this.answer(row,room);
     ensure(msg!==undefined,'RECEIPT_MISMATCH');
     if(!msg)return {status:row.closed?'CLOSED':'WAITING',receipt_id:row.id,instruction:'No reply available. Do not resend or poll.'};
@@ -146,7 +184,7 @@ export class LateReplies{
       reduceBrief(result,a,rev,{...room,handoff:original.handoff},sent);
     if(view.isError)return view;
     clearTimeout(row.timer);row.arrived??=Date.parse(msg.createdAt)||Date.now();
-    delete row.closed;row.collectedAt??=Date.now();
+    delete row.closed;this.collect(row);
     p.onChange?.();
     return view;
   }

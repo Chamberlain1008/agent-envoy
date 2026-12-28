@@ -254,6 +254,7 @@ export class Desk{
         const item=p.tasks?.rows().find(r=>r.id===a.job_id);
         ensure(item&&item.state===a.state&&item.changed===a.changed,'STALE_JOB');
         ensure(p.tasks.move(item,'cancelled'),'STALE_JOB');
+        p.receipts.settle(item.id,'CANCELLED');
         this.revision=randomUUID();p.record('cancelled','codex');p.schedule();break;
       }
       default:throw Error('BAD_ACTION');

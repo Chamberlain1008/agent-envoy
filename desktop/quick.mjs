@@ -5,12 +5,12 @@ import {prefixOf} from './incremental.mjs';
 export const validWait=seconds=>Number.isInteger(seconds)&&seconds>=5&&seconds<=40;
 
 const unavailable='The original room was written. Check that room only. Do not repeat the request.';
-export async function waitReply(result,exchange,scope,role,body,seconds,reconstruct,reviewed){
+export async function waitReply(result,exchange,scope,role,body,seconds,reconstruct,reviewed,checkpoint){
   if(!['notified','codex_queued'].includes(result.wake))
     return {...result,reply_status:'MANUAL',instruction:unavailable};
   let response;
   try{
-    response=await exchange({op:'wait',room_uri:result.roomUri,scope,quick_receipt:true,after_round:result.round,timeout_sec:seconds});
+    response=await exchange({op:'wait',room_uri:result.roomUri,scope,quick_receipt:true,after_round:result.round,timeout_sec:seconds,...(checkpoint?{checkpoint}:{})});
   }catch{return {...result,reply_status:'UNCONFIRMED',instruction:unavailable}}
   const fallback=status=>({...result,reply_status:status,instruction:unavailable});
   if(response?.isError)return fallback(['PAIR_PAUSED','SESSION_CHANGED','NOT_MAIN'].includes(response.status)?'SESSION_CHANGED':'UNCONFIRMED');
@@ -24,7 +24,8 @@ export async function waitReply(result,exchange,scope,role,body,seconds,reconstr
     room.messages[result.round-1]?.body!==body||reconstruct(room)?.round!==result.round)return fallback('VERIFY_ROOM');
   if(response.status==='WAITING_FOR_PEER'&&room.currentRound===result.round)
     return {...result,reply_status:'WAITING',...(response.peerStalled?{peerStalled:response.peerStalled}:{}),...(response.receipt_id?{receipt_id:response.receipt_id}:{}),
-      instruction:'Keep roomUri for later. Use envoy_read on it. Never resend or poll.'};
+      ...(response.job_id?{job_id:response.job_id,instruction:response.instruction}:
+        {instruction:'Keep roomUri for later. Use envoy_read on it. Never resend or poll.'})};
   const msg=room.messages[result.round];
   if(!['DONE','PEER_TURN_ARRIVED'].includes(response.status)||room.currentRound!==result.round+1||
     !msg||msg.authorId===role||msg.trust!=='UNTRUSTED_PEER_DATA')return fallback('VERIFY_ROOM');

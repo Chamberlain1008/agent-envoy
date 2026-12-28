@@ -5,7 +5,7 @@ import { EnvoyEngine } from "./engine.js";
 
 import { guideHint, registerGuide } from "./guide.js";
 
-export const PACKAGE_VERSION = "0.2.14";
+export const PACKAGE_VERSION = "0.2.15";
 
 function jsonContent(payload: unknown, isError = false) {
   return {

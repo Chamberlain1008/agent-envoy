@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {lstatSync,writeFileSync,openSync,closeSync,readSync,fstatSync,constants} from 'node:fs';
 import {join} from 'node:path';
+import {digest} from './receipts.mjs';
 import {uuid} from './catalog.mjs';
 import {envelope,withContext,reconstruct} from './handoff.mjs';
 
@@ -37,6 +38,9 @@ export function validateTask(a,role){
 // Reserve before notifying either host. Ambiguous delivery is never replayed.
 export class Tasks{
   version=0;
+  // Private lookup for verified room reads after receipt expiry, pause or restart.
+  // Never persist a receipt locator or reuse it across pair generations.
+  promoted=new Map();
   constructor(dir,key,available=()=>true){
     this.available=available;
     check(uuid.test(key),'INVALID_PAIR');
@@ -62,7 +66,13 @@ export class Tasks{
         CREATE INDEX IF NOT EXISTS by_state ON jobs(state,arrived);
         CREATE UNIQUE INDEX IF NOT EXISTS single_owner ON jobs((1)) WHERE state IN ('posting','queued','claimed');`);
       this.prune(db);
+      for(const row of db.prepare('SELECT * FROM jobs WHERE '+pending).all()){
+        if(row.prefix_digest&&['waiting',...incoming].includes(row.state))this.trackPromotion(row.id,row.room,row.sent,row.prefix_digest);
+      }
     });
+  }
+  trackPromotion(job,room,sent,digest){
+    this.promoted.set(room+'#'+sent,{job,room,sent,digest,role:'codex'});
   }
   use(fn,readOnly=false){
     const s=lstatSync(this.path);
@@ -174,6 +184,34 @@ export class Tasks{
       return db.prepare('SELECT * FROM jobs WHERE '+pending+' ORDER BY arrived IS NULL,arrived,rowid').all();
     });
   }
+  forTurn(room,sent){
+    return this.use(db=>db.prepare('SELECT * FROM jobs WHERE room=? AND sent=?').get(room,sent),true);
+  }
+  // The outbound notice already happened. Never pass through new/notifying.
+  // UNIQUE(room,sent) also prevents a repeated timeout reviving a closed job.
+  promote(row,checkpoint){
+    check(checkpoint===undefined||typeof checkpoint==='string'&&/^[a-f0-9]{7,64}$/.test(checkpoint),'BAD_CHECKPOINT');
+    const id=randomUUID(),now=Date.now();
+    if(this.promoted.size>=64){
+      const active=new Set(this.rows().map(r=>r.id));
+      for(const [key,r] of this.promoted)if(!active.has(r.job))this.promoted.delete(key);
+    }
+    if(!uri.test(row.room)||row.created<=now-maxAge)return;
+    const saved=this.use(db=>{
+      this.prune(db);
+      // Additive and lazy: existing journals and explicit background jobs remain usable.
+      if(!db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name='prefix_digest'").get())
+        db.exec('ALTER TABLE jobs ADD COLUMN prefix_digest TEXT');
+      return db.prepare(`INSERT INTO jobs(id,room,sent,followup,checkpoint,state,created,changed,prefix_digest)
+        SELECT ?,?,?,0,?,'waiting',?,?,? WHERE (SELECT count(*) FROM jobs WHERE ${pending})<64
+        ON CONFLICT(room,sent) DO NOTHING`).run(id,row.room,row.sent,checkpoint??null,row.created,now,row.digest).changes;
+    });
+    if(saved){
+      this.version++;this.cache=null;
+      this.trackPromotion(id,row.room,row.sent,row.digest);
+      return id;
+    }
+  }
   add(result,a){
     this.version++;this.cache=null;
     const id=randomUUID(),t=Date.now();
@@ -185,8 +223,11 @@ export class Tasks{
   move(row,state,lease=null,arrived=null){
     this.version++;this.cache=null;
     // Compare-and-set and single active owner are enforced by the same statement.
-    return this.use(db=>db.prepare('UPDATE OR IGNORE jobs SET state=?,changed=?,lease=?,arrived=coalesce(?,arrived) WHERE id=? AND state=? AND lease IS ?')
+    const changed=this.use(db=>db.prepare('UPDATE OR IGNORE jobs SET state=?,changed=?,lease=?,arrived=coalesce(?,arrived) WHERE id=? AND state=? AND lease IS ?')
       .run(state,Date.now(),lease,arrived,row.id,row.state,row.lease).changes===1);
+    if(changed&&['claimed','finished','cancelled','superseded'].includes(state))
+      this.promoted.delete(row.room+'#'+row.sent);
+    return changed;
   }
   // Only the intended AGY main may recover a missed wake. Never guess
   // from inbox order, and never let an old clipboard act on another job.
@@ -205,15 +246,16 @@ export class Tasks{
       (row.state==='finished'?row.changed>Date.now()-7*maxAge:row.created>Date.now()-maxAge),'STALE_JOB');
     return row;
   }
-  async inspect(row,engine,preview=false){
+  async inspect(row,engine,preview=false,snapshot){
     check(uri.test(row.room)&&uuid.test(row.id),'BAD_JOB');
-    const room=await engine.read(row.room,{selfHandle:'codex'});
+    const room=snapshot??await engine.read(row.room,{selfHandle:'codex'});
     const n=row.sent;
     const ok=room.roomUri===row.room&&!room.anomalies.length&&room.messages.length===room.currentRound&&
       room.messages.every((m,i)=>m.accepted&&m.header.round===i+1)&&room.messages[n-1]?.authorId==='codex';
     if(!ok||room.hints?.length||room.activeSelfConflictIds?.length||room.selfIdentity!=='codex'||
       room.messages.some((m,i)=>m.header.from!==m.authorId||m.authorId!==(i%2?'agy':'codex')||
         i%2&&m.trust!=='UNTRUSTED_PEER_DATA'))return {reason:room.anomalies?.length?'ROOM_ANOMALY':'INVALID_HISTORY'};
+    if(row.prefix_digest&&digest(room,n)!==row.prefix_digest)return {reason:'INVALID_HISTORY'};
     const brief=reconstruct(room);
     if(preview){
       // Verify the job anchor before projecting the latest peer turn.
@@ -238,11 +280,11 @@ export class Tasks{
     return Number.isFinite(arrived)?{arrived,room}: {};
   }
   // Also called on startup, so a crash after the final append loses no reply.
-  async reconcile(engine,valid,only,jobId,rows=this.rows()){
+  async reconcile(engine,valid,only,jobId,rows=this.rows(),snapshot){
     for(const row of rows){
       if(!outgoing.includes(row.state)||(only&&only!==row.room)||(jobId!==undefined&&jobId!==row.id))continue;
       let v;
-      try{v=await this.inspect(row,engine)}catch{continue}
+      try{v=await this.inspect(row,engine,false,snapshot)}catch{continue}
       if(!valid())return;
       if(!v.waiting)this.move(row,v.room?'ready':'held',null,v.arrived);
     }
