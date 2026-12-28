@@ -94,8 +94,15 @@ function watch(){
     try{
       const result=await api('/status',{signal:activeRequest.signal,etag:tag});
       if(epoch!==version)return;
-      const missingSummary=result.data?.groups?.some(g=>g.queue?.some(j=>j.summary==null&&!knownSummaries.has(j.id)));
-      if(result.data&&(result.data.revision!==state.revision||missingSummary))await loadList();
+      const missingIds=[];
+      for(const g of result.data?.groups??[]){
+        for(const j of g.queue??[])if(j.summary==null&&!knownSummaries.has(j.id))missingIds.push(j.id);
+      }
+      if(result.data&&(result.data.revision!==state.revision||missingIds.length)){
+        await loadList();
+        if(epoch!==version)return;
+        for(const id of missingIds)knownSummaries.add(id);
+      }
       if(epoch!==version)return;
       if(!online)notice('');
       connection(true);tag=result.tag;
@@ -118,7 +125,6 @@ async function loadList(){
   catalogRequest??=api('/list').then(({data})=>{
     list=data;
     for(const id of Object.keys(data.taskSummaries??{}))knownSummaries.add(id);
-    for(const g of state.groups)for(const j of g.queue??[])knownSummaries.add(j.id);
   }).finally(()=>{catalogRequest=null});
   return catalogRequest;
 }
@@ -186,6 +192,11 @@ function use(data){
     }
   }
   if(modal.open&&modal.dataset.keep!=='1'&&state.revision!==data.revision){modal.close();toast('组合状态已变更，请重新核对')}
+  if(knownSummaries.size>256){
+    const activeIds=new Set();
+    for(const g of data.groups)for(const j of g.queue??[])activeIds.add(j.id);
+    knownSummaries=new Set([...knownSummaries].filter(id=>activeIds.has(id)));
+  }
   state={version:data.version,appVersion:data.appVersion,revision:data.revision,restorable:data.restorable,groups:data.groups};
   const sig=restoreSignature(state.restorable);
   if(dismissedRestore&&dismissedRestore!==sig)dismissedRestore='';

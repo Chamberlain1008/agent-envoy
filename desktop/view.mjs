@@ -1,4 +1,4 @@
-import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,ENDED_PREVIEW_LIMIT} from './ui.mjs';
+import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,isTaskStalled,ENDED_PREVIEW_LIMIT} from './ui.mjs';
 
 export const $=s=>document.querySelector(s);
 export function ensureNode(selector,create,mount){
@@ -245,7 +245,6 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,now=Date.now()
   if(g.queueError)region.append(el('p.warning','暂时无法读取队列，请不要重复发送。'));
   const jobs=filter?current:g.queue;
   const consults=(filter?unread(g):g.consults.slice()).sort((a,b)=>Number(!!a.collectedAt)-Number(!!b.collectedAt)||b.created-a.created);
-  const stalledJobId=g.active&&g.peerStalled?.role==='agy'?current.find(r=>['new','notifying','waiting'].includes(r.state))?.id:null;
   if(review)region.append(el('div.row.job',{'data-locate':review.receipt&&'late-'+review.receipt},el('span.stamp.progress',icon('clock')),
     el('div.details',el('div.rowtitle',el('span.job-summary',review.claimedAt?'Codex 正在评审':'已排入 Codex 主对话')),
       el('small.job-meta','来自 Antigravity · 只读评审 · 已等待 '+duration(Math.max(0,now-review.created))+' · '+formatTime(review.expires,now)+' 前有效',
@@ -254,7 +253,7 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,now=Date.now()
   const extra=late.filter(item=>item.id!==review?.receipt);
   const timing=item=>item.id===lastReview?.receipt?lastReview:null;
   region.append(...extra.filter(x=>!x.collectedAt&&!x.closed).map(item=>receiptRow(item,timing(item),now)));
-  region.append(...current.map(row=>taskRow(row,g,{now,stalled:row.id===stalledJobId})));
+  region.append(...current.map(row=>taskRow(row,g,{now,stalled:isTaskStalled(row,g)})));
   const renderConsult=item=>{
     const {label,times,tip}=consultation(item);
     const who=brand[item.role]+' · '+(titleFor(item.role,list,item.target)||short(item.target));

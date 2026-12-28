@@ -126,10 +126,22 @@ export function taskTiming(item,{now=Date.now(),stalled=null}={}){
   }
   return [];
 }
+export function isTaskStalled(item,group){
+  return !!(group?.active&&group.peerStalled?.role==='agy'&&
+    typeof group.peerStalled.key==='string'&&group.peerStalled.key==='job:'+item.id&&
+    ['new','notifying','waiting'].includes(item.state));
+}
 export function memberStatus(group,role,now=Date.now()){
   if(!group?.active)return null;
   const queue=group.queue??[],late=lateOpen(group),consults=group.consults??[];
-  const stalled=group.peerStalled?.role==='agy'?group.peerStalled:null;
+  const rawStall=group.peerStalled?.role==='agy'?group.peerStalled:null;
+  const stalled=rawStall&&(
+    typeof rawStall.key==='string'
+      ?(queue.some(r=>rawStall.key==='job:'+r.id&&['new','notifying','waiting'].includes(r.state))||
+        late.some(r=>rawStall.key==='late:'+r.id&&r.role==='codex'&&!r.arrived))
+      :(queue.some(r=>['new','notifying','waiting'].includes(r.state))||
+        late.some(r=>r.role==='codex'&&!r.arrived))
+  )?rawStall:null;
   if(role==='agy'){
     if(stalled)return {text:'疑似停步 · 等待授权 ('+duration(stalled.stalledSec*1000)+')',tone:'warn'};
     if(queue.some(r=>r.state==='manual_agy'))return {text:'有待在 Antigravity 查收的任务',tone:'warn'};

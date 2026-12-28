@@ -47,6 +47,9 @@ export class PeerStallTracker {
   #key = null;
   #steps = null;
   #since = null;
+  #stalled = false;
+  #observedAt = null;
+  #stalledSec = null;
   #alerted = new Set();
   constructor({ thresholdMs = stallThresholdMs(), now = () => Date.now() } = {}) {
     this.thresholdMs = thresholdMs;
@@ -56,16 +59,20 @@ export class PeerStallTracker {
     this.#key = null;
     this.#steps = null;
     this.#since = null;
+    this.#stalled = false;
+    this.#observedAt = null;
+    this.#stalledSec = null;
   }
   clear() {
     this.reset();
     this.#alerted.clear();
   }
   status() {
-    if (this.#since === null || this.#key === null) return null;
-    const elapsed = this.now() - this.#since;
-    if (elapsed < this.thresholdMs) return null;
-    return { role: 'agy', stalledSec: Math.max(1, Math.floor(elapsed / 1000)) };
+    if (!this.#stalled || this.#key === null || this.#observedAt === null || this.#since === null) return null;
+    const ts = this.now();
+    const maxFreshMs = Math.max(this.thresholdMs * 2, 120_000);
+    if (ts < this.#observedAt || ts - this.#observedAt > maxFreshMs) return null;
+    return { role: 'agy', key: this.#key, stalledSec: this.#stalledSec };
   }
   observe({ waiting, busy, steps, updatedAt, startedAt, key = 'default' }) {
     if (!waiting || !busy) {
@@ -79,6 +86,9 @@ export class PeerStallTracker {
       this.#key = key;
       this.#steps = stepVal;
       this.#since = ts;
+      this.#stalled = false;
+      this.#observedAt = null;
+      this.#stalledSec = null;
     }
     if (initial && Number.isSafeInteger(updatedAt) && updatedAt > 0 && updatedAt <= ts) {
       const floor = Number.isSafeInteger(startedAt) && startedAt > 0 ? Math.min(startedAt, ts) : 0;
@@ -90,6 +100,9 @@ export class PeerStallTracker {
     }
     const elapsed = ts - this.#since;
     if (elapsed < this.thresholdMs) {
+      this.#stalled = false;
+      this.#observedAt = null;
+      this.#stalledSec = null;
       return { stalled: false, justStalled: false, elapsedMs: elapsed };
     }
     const justStalled = !this.#alerted.has(key);
@@ -101,6 +114,9 @@ export class PeerStallTracker {
       }
     }
     const stalledSec = Math.max(1, Math.floor(elapsed / 1000));
+    this.#stalled = true;
+    this.#observedAt = ts;
+    this.#stalledSec = stalledSec;
     return {
       stalled: true,
       justStalled,

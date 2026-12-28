@@ -724,3 +724,37 @@ test('task snapshot extracts sanitized short room topic only when requested and 
  const first=withSummaries.find(row=>row.id===jobs[0].job_id);
  assert.ok(first.summary.startsWith('长主题 ')&&first.summary.endsWith('…'));
 });
+
+test('readSummary and cached snapshot enforce private dir chain and reject symlinks',async t=>{
+ const fs=await import('node:fs');
+ const f=make(t);
+ const j=await f.open({topic:'私密目录链主题',content:'body'});
+ const q=f.p.tasks;
+ assert.equal(q.readSummary(j.roomUri),'私密目录链主题');
+ assert.equal(q.snapshot({summaries:true})[0].summary,'私密目录链主题');
+
+ fs.chmodSync(q.pairDir,0o755);
+ try{
+  assert.equal(q.readSummary(j.roomUri),undefined);
+  assert.ok(!('summary' in q.snapshot({summaries:true})[0]));
+ }finally{fs.chmodSync(q.pairDir,0o700)}
+ assert.equal(q.readSummary(j.roomUri),'私密目录链主题');
+
+ fs.chmodSync(q.dir,0o755);
+ try{
+  assert.equal(q.readSummary(j.roomUri),undefined);
+  assert.ok(!('summary' in q.snapshot({summaries:true})[0]));
+ }finally{fs.chmodSync(q.dir,0o700)}
+
+ const realRooms=q.roomsDir+'-real';
+ fs.renameSync(q.roomsDir,realRooms);
+ fs.symlinkSync(realRooms,q.roomsDir);
+ try{
+  assert.equal(q.readSummary(j.roomUri),undefined);
+  assert.ok(!('summary' in q.snapshot({summaries:true})[0]));
+ }finally{
+  fs.unlinkSync(q.roomsDir);
+  fs.renameSync(realRooms,q.roomsDir);
+ }
+ assert.equal(q.readSummary(j.roomUri),'私密目录链主题');
+});

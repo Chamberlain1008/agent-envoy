@@ -14,6 +14,10 @@ const readable=(row,room=row.room)=>Number.isSafeInteger(row.arrived)&&uri.test(
   [...incoming,'held','claimed','finished'].includes(row.state);
 const maxAge=24*3600*1000;
 const queueHoldMs=30*60*1000;
+function isPrivateDir(path,uid){
+  const st=lstatSync(path);
+  return !st.isSymbolicLink()&&st.isDirectory()&&st.uid===uid&&(st.mode&0o077)===0;
+}
 export function sanitizeTaskSummary(raw,maxChars=36){
   if(typeof raw!=='string')return undefined;
   const cleaned=raw.replace(/[\p{Cc}\p{Cf}]/gu,' ').replace(/\s+/g,' ').trim();
@@ -36,6 +40,8 @@ export class Tasks{
   constructor(dir,key,available=()=>true){
     this.available=available;
     check(uuid.test(key),'INVALID_PAIR');
+    this.dir=dir;
+    this.pairDir=join(dir,key);
     this.roomsDir=join(dir,key,'rooms');
     this.summaryCache=new Map();
     this.path=join(dir,'tasks-'+key+'.sqlite');
@@ -76,20 +82,26 @@ export class Tasks{
     const match=typeof roomUri==='string'?uri.exec(roomUri):null;
     if(!match)return undefined;
     const roomId=match[1];
-    if(this.summaryCache.has(roomId))return this.summaryCache.get(roomId);
     try{
       const uid=process.getuid?.();
       if(uid===undefined)return undefined;
-      const roomsStat=lstatSync(this.roomsDir);
-      if(!roomsStat.isDirectory()||roomsStat.uid!==uid||roomsStat.mode&0o077)return undefined;
       const roomDir=join(this.roomsDir,roomId);
-      const dirStat=lstatSync(roomDir);
-      if(!dirStat.isDirectory()||dirStat.uid!==uid||dirStat.mode&0o077)return undefined;
+      if(!isPrivateDir(this.dir,uid)||!isPrivateDir(this.pairDir,uid)||
+         !isPrivateDir(this.roomsDir,uid)||!isPrivateDir(roomDir,uid)){
+        this.summaryCache.delete(roomId);
+        return undefined;
+      }
+      if(this.summaryCache.has(roomId)){
+        const cached=this.summaryCache.get(roomId);
+        this.summaryCache.delete(roomId);
+        this.summaryCache.set(roomId,cached);
+        return cached;
+      }
       const fd=openSync(join(roomDir,'room.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       let raw;
       try{
         const st=fstatSync(fd);
-        if(!st.isFile()||st.uid!==uid||st.mode&0o077||st.size>4096)return undefined;
+        if(st.isSymbolicLink()||!st.isFile()||st.uid!==uid||(st.mode&0o077)!==0||st.size>4096)return undefined;
         const buf=Buffer.alloc(st.size);
         raw=buf.toString('utf8',0,readSync(fd,buf,0,st.size,0));
       }finally{closeSync(fd)}
@@ -100,7 +112,21 @@ export class Tasks{
       if(this.summaryCache.size>=128)this.summaryCache.delete(this.summaryCache.keys().next().value);
       this.summaryCache.set(roomId,summary);
       return summary;
-    }catch{return undefined}
+    }catch{
+      this.summaryCache.delete(roomId);
+      return undefined;
+    }
+  }
+  jobIdForStallKey(key){
+    if(typeof key!=='string'||!key)return null;
+    if(!this.cache||this.cache.until<=Date.now())this.snapshot();
+    const byRoom=this.cache?.stallKeys?.get(key);
+    if(byRoom)return byRoom;
+    if(key.startsWith('job:')){
+      const id=key.slice(4);
+      if(this.cache?.values?.some(r=>r.id===id&&['new','notifying','waiting'].includes(r.state)))return id;
+    }
+    return null;
   }
   // The status snapshot never includes room content, leases or checkpoints. Avoid
   // opening a database for each idle browser refresh (especially across groups).
@@ -108,6 +134,7 @@ export class Tasks{
     let base;
     if(this.cache?.until>Date.now())base=this.cache.values;
     else{
+      const stallKeys=new Map();
       const values=this.use(db=>{
         this.prune(db);
         const select='SELECT id,state,sent,created,changed,arrived,room FROM jobs WHERE ';
@@ -115,6 +142,7 @@ export class Tasks{
           ...db.prepare(select+pending+' ORDER BY arrived IS NULL,arrived,rowid').all(),
           ...db.prepare(select+'NOT ('+pending+') ORDER BY changed DESC LIMIT 20').all()
         ].map(({room,...row})=>{
+          if(['new','notifying','waiting'].includes(row.state))stallKeys.set(room+'#'+row.sent,row.id);
           const summary=this.readSummary(room);
           return {...row,readable:readable(row,room),...(summary?{summary}:{})};
         });
@@ -122,10 +150,22 @@ export class Tasks{
       // This bridge is the sole writer. Long periods with only completed tasks
       // should not open one database per idle group per browser heartbeat.
       const dormant=values.every(v=>['finished','cancelled','expired'].includes(v.state));
-      this.cache={until:Date.now()+(dormant?3600000:15000),values};
+      this.cache={until:Date.now()+(dormant?3600000:15000),values,stallKeys};
       base=values;
     }
-    if(summaries)return base.map(row=>({...row}));
+    if(summaries){
+      const uid=process.getuid?.();
+      let dirOk=false;
+      if(uid!==undefined){
+        try{dirOk=isPrivateDir(this.dir,uid)&&isPrivateDir(this.pairDir,uid)&&isPrivateDir(this.roomsDir,uid)}
+        catch{dirOk=false}
+      }
+      if(!dirOk){
+        this.summaryCache.clear();
+        return base.map(({summary:_,...row})=>row);
+      }
+      return base.map(row=>({...row}));
+    }
     return base.map(({summary:_,...row})=>row);
   }
   rows(){

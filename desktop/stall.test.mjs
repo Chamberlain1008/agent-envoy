@@ -191,7 +191,7 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
   const doc = await cCall({ op: 'doctor' });
   assert.equal(doc.peerStalled?.suspectedApprovalWait, true);
   assert.ok(doc.peerStalled.stalledSec >= 180);
-  assert.deepEqual(desk.status().groups[0].peerStalled, { role: 'agy', stalledSec: doc.peerStalled.stalledSec });
+  assert.deepEqual(desk.status().groups[0].peerStalled, { role: 'agy', key: 'job:' + opened.job_id, stalledSec: doc.peerStalled.stalledSec });
 
   const leanRead = await readVisible({ op: 'read', room_uri: opened.roomUri }, cCall);
   assert.equal(leanRead.peerStalled?.suspectedApprovalWait, true);
@@ -227,5 +227,79 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
   });
   const docAfter = await cCall({ op: 'doctor' });
   assert.equal(docAfter.peerStalled, undefined);
+  assert.equal(desk.status().groups[0].peerStalled, undefined);
+});
+
+test('PeerStallTracker status requires an observed stall and expires if observations stop', () => {
+  let clock = 2_000_000;
+  const tracker = new PeerStallTracker({ thresholdMs: 120_000, now: () => clock });
+  // Single busy observation without subsequent observe() must NOT report stalled at +121s.
+  assert.equal(tracker.observe({ waiting: true, busy: true, steps: 5, updatedAt: clock, key: 'roomA#1' }).stalled, false);
+  assert.equal(tracker.status(), null);
+  clock += 121_000;
+  assert.equal(tracker.status(), null);
+
+  // Confirming stall via observe() populates exact key and stalledSec.
+  assert.equal(tracker.observe({ waiting: true, busy: true, steps: 5, updatedAt: 2_000_000, key: 'roomA#1' }).stalled, true);
+  assert.deepEqual(tracker.status(), { role: 'agy', key: 'roomA#1', stalledSec: 121 });
+
+  // Without further observations past freshness window, status() clears to null.
+  clock += 240_001;
+  assert.equal(tracker.status(), null);
+
+  // Re-observing stall then progressing steps clears status immediately.
+  assert.equal(tracker.observe({ waiting: true, busy: true, steps: 5, updatedAt: 2_000_000, key: 'roomA#1' }).stalled, true);
+  assert.ok(tracker.status());
+  assert.equal(tracker.observe({ waiting: true, busy: true, steps: 6, updatedAt: clock, key: 'roomA#1' }).stalled, false);
+  assert.equal(tracker.status(), null);
+});
+
+test('Desk scopes peerStalled strictly to the matching active job and never bleeds onto another job', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'envoy-stall-scope-'));
+  const codexId = randomUUID();
+  const agyId = randomUUID();
+  let agyBusy = true;
+  let agySteps = 10;
+  let agyUpdatedAt = Date.now();
+  const desk = new Desk(
+    root,
+    () => ({
+      codex: [{ id: codexId, title: 'Codex', busy: false }],
+      agy: [{ id: agyId, title: 'AGY', busy: agyBusy, context: { unit: 'steps', value: agySteps, level: 'light', updatedAt: agyUpdatedAt } }],
+    }),
+    async () => true,
+    async () => true,
+    async () => true
+  );
+  t.after(() => {
+    for (const p of desk.pairs.values()) clearTimeout(p.timer);
+    rmSync(root, { recursive: true, force: true });
+  });
+  const groupId = desk.set({ revision: desk.revision, action: 'create', name: '多任务隔离', codex: codexId, agy: agyId, start: true }).selected;
+  const pair = desk.pairs.get(groupId);
+  pair.schedule = () => {};
+  let clock = Date.now();
+  pair.stall.now = () => clock;
+  const cCall = (args) => desk.handle({ ...args, id: codexId, role: 'codex' });
+  const pair_code = pair.revision.slice(-8);
+
+  const jobA = await handoff({ topic: 'Task A', content: 'Check A', background: true, pair_code }, cCall, 'codex');
+  const jobB = await handoff({ topic: 'Task B', content: 'Check B', background: true, pair_code }, cCall, 'codex');
+  pair.tasks.use((db) => {
+    db.prepare("UPDATE jobs SET state='waiting', created=?, changed=? WHERE id=?").run(clock, clock, jobA.job_id);
+    db.prepare("UPDATE jobs SET state='waiting', created=?, changed=? WHERE id=?").run(clock, clock, jobB.job_id);
+  });
+  pair.tasks.cache = null;
+
+  agyUpdatedAt = clock;
+  clock += 130_000;
+  // Observe stall explicitly on jobA.
+  pair.checkStall({ waiting: true, key: jobA.roomUri + '#1', startedAt: clock - 130_000 });
+  const stA = desk.status().groups[0].peerStalled;
+  assert.equal(stA?.key, 'job:' + jobA.job_id);
+
+  // Cancel jobA: even though jobB is still waiting, peerStalled must NOT attach to jobB.
+  const rowA = desk.status().groups[0].queue.find((r) => r.id === jobA.job_id);
+  desk.set({ revision: desk.revision, action: 'cancel', id: groupId, job_id: jobA.job_id, state: rowA.state, changed: rowA.changed });
   assert.equal(desk.status().groups[0].peerStalled, undefined);
 });

@@ -392,4 +392,11 @@ test('taskTiming splits reply vs wait-to-claim >= 60s and exposes live waiting/s
 
   const manualGroup={...base,queue:[{id:uid(),state:'manual_agy',created:t0}]};
   assert.deepEqual(memberStatus(manualGroup,'agy',t0+30_000),{text:'有待在 Antigravity 查收的任务',tone:'warn'});
+
+  const {isTaskStalled}=await import('./ui.mjs');
+  const jobA={id:uid(),state:'waiting',created:t0},jobB={id:uid(),state:'waiting',created:t0+1000};
+  const scoped={...base,queue:[jobA,jobB],peerStalled:{role:'agy',key:'job:'+jobA.id,stalledSec:140}};
+  assert.equal(isTaskStalled(jobA,scoped),true);
+  assert.equal(isTaskStalled(jobB,scoped),false);
+  assert.equal(memberStatus({...base,queue:[jobB],peerStalled:{role:'agy',key:'job:'+jobA.id,stalledSec:140}},'agy',t0+140_000).tone,'progress');
 });

@@ -52,9 +52,14 @@ export class Desk{
       let queue=[],queueError=!!p.queueFailure;
       try{queue=p.tasks?.snapshot({summaries:labels})??[]}catch{queueError=true}
       const late=p.receipts.status();
-      const waitingAgy=p.active&&(queue.some(r=>['new','notifying','waiting'].includes(r.state))||
-        late.some(r=>r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt));
-      const peerStalled=waitingAgy?p.stall.status():null;
+      const rawStall=p.active?p.stall.status():null;
+      let peerStalled=null;
+      if(rawStall){
+        const jobId=p.tasks?.jobIdForStallKey(rawStall.key)??null;
+        const lateId=jobId?null:p.receipts.receiptIdForStallKey(rawStall.key);
+        const publicKey=jobId?'job:'+jobId:lateId?'late:'+lateId:null;
+        if(publicKey)peerStalled={role:rawStall.role,key:publicKey,stalledSec:rawStall.stalledSec};
+      }
       return {id:g.id,...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
         events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late,reverse:p.reverse.status(),verified:!!p.probe?.verified,
         ...(peerStalled?{peerStalled}:{})};

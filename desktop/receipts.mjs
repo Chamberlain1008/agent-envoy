@@ -23,6 +23,15 @@ export class LateReplies{
     this.sweep();
     return [...this.entries.values()].find(r=>r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt);
   }
+  receiptIdForStallKey(key){
+    if(typeof key!=='string'||!key)return null;
+    this.sweep();
+    for(const r of this.entries.values()){
+      if(r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt&&
+        (key===r.room+'#'+r.sent||key==='late:'+r.id))return r.id;
+    }
+    return null;
+  }
   scheduleCheck(id,rev){
     const p=this.pair,row=this.entries.get(id);
     if(row?.role!=='codex'||row.timer||row.arrived||row.closed)return;

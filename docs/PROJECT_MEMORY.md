@@ -15,7 +15,7 @@
   - Sidebar ranks `issues` → `active` → `paused` stably and defaults selection to rank 0; collapses paused groups into `已暂停 N` when active groups exist (auto-expanded on `⌘K` search/selection); restore banner supports client-side dismiss (`×`) scoped to the current `restorable` signature without altering server state.
   - Timing splits reply vs claim wait when wait ≥ 60 s (`回信 X · 等认领 Y`), otherwise concise `回信耗时 X`; live waiting/stall indicators render softly on active member cards and in-progress job rows using non-sensitive `PeerStallTracker.status()`.
   - `复制协作指令` downgraded to secondary styling; ended history defaults to the latest 5 rows (`LIMIT 20` in SQLite snapshot) with expand/collapse; safe dynamic node helpers preserve custom legacy `index.html` shells.
-- Verified offline baseline: **438 tests passing** (190 core + offline Feishu, 248 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, **12/12** continuation replay, and unchanged stdio MCP tool schemas (9 Codex / 2,042 tokens, 7 Antigravity / 1,700 tokens).
+- Verified offline baseline: **441 tests passing** (190 core + offline Feishu, 251 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, **12/12** continuation replay, and unchanged stdio MCP tool schemas (9 Codex / 2,042 tokens, 7 Antigravity / 1,700 tokens).
 
 ### v0.2.10
 - Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` to upgrade from the current GitHub package. The installer lock protects file replacement and timestamped backups. Keep the managed generation and journal hashes in sync, preserve manual HTML and local overrides, and leave pairing data alone. Confirm a different worker PID and the target version before reporting reload success. Use `--no-reload` to defer, `--force` for same-version replacement and `--json` for structured results.
@@ -53,7 +53,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **438 tests passing** (190 core + offline Feishu, 248 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
+- **Verified offline baseline**: **441 tests passing** (190 core + offline Feishu, 251 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.
