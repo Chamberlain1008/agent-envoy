@@ -50,10 +50,27 @@ export class Desk{
     return {version:2,appVersion:PACKAGE_VERSION,update:this.update??null,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
       const p=this.pairs.get(g.id);
       let queue=[],queueError=!!p.queueFailure;
-      try{queue=p.tasks?.snapshot()??[]}catch{queueError=true}
+      try{queue=p.tasks?.snapshot({summaries:labels})??[]}catch{queueError=true}
+      const late=p.receipts.status();
+      const waitingAgy=p.active&&(queue.some(r=>['new','notifying','waiting'].includes(r.state))||
+        late.some(r=>r.role==='codex'&&!r.arrived&&!r.closed&&!r.collectedAt));
+      const peerStalled=waitingAgy?p.stall.status():null;
       return {id:g.id,...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
-        events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late:p.receipts.status(),reverse:p.reverse.status(),verified:!!p.probe?.verified};
+        events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late,reverse:p.reverse.status(),verified:!!p.probe?.verified,
+        ...(peerStalled?{peerStalled}:{})};
     })};
+  }
+  taskSummaries(){
+    const out={};
+    for(const g of this.registry.groups){
+      const p=this.pairs.get(g.id);
+      try{
+        for(const row of p?.tasks?.snapshot({summaries:true})??[]){
+          if(row.summary)out[row.id]=row.summary;
+        }
+      }catch{}
+    }
+    return out;
   }
   previewReply(data){
     ensure(data&&validId(data.groupId)&&validId(data.jobId)&&Object.keys(data).length===2,'BAD_JOB');

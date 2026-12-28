@@ -350,6 +350,10 @@ test('reply preview requires a same-origin panel POST and the exact group job, n
   const snapshot=await (await get()).text();
   assert.doesNotMatch(snapshot,/private-|example 0|123abcd|envoy:\/\/|lease|checkpoint/);
   assert.equal(JSON.parse(snapshot).groups[0].queue[0].readable,true);
+  const listRes=await (await fetch(origin+'/list',{headers})).json();
+  assert.equal(listRes.taskSummaries[j.job_id],'private-topic');
+  assert.ok(!JSON.stringify(listRes.taskSummaries).includes('private-brief'));
+  assert.ok(!JSON.stringify(listRes.taskSummaries).includes('private-answer'));
   const before=pair.tasks.rows(),count=posts.length;
   assert.equal((await fetch(url,{headers})).status,403);
   const wrongHost=httpRequest(url,{method:'POST',headers:{...headers,'Sec-Fetch-Site':'same-origin',Host:'localhost'}});

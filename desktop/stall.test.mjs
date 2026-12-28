@@ -191,6 +191,7 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
   const doc = await cCall({ op: 'doctor' });
   assert.equal(doc.peerStalled?.suspectedApprovalWait, true);
   assert.ok(doc.peerStalled.stalledSec >= 180);
+  assert.deepEqual(desk.status().groups[0].peerStalled, { role: 'agy', stalledSec: doc.peerStalled.stalledSec });
 
   const leanRead = await readVisible({ op: 'read', room_uri: opened.roomUri }, cCall);
   assert.equal(leanRead.peerStalled?.suspectedApprovalWait, true);
@@ -226,4 +227,5 @@ test('Pair + Desk emit one-shot alert and expose peerStalled on doctor and read 
   });
   const docAfter = await cCall({ op: 'doctor' });
   assert.equal(docAfter.peerStalled, undefined);
+  assert.equal(desk.status().groups[0].peerStalled, undefined);
 });

@@ -222,7 +222,8 @@ export function servers(pair,port=48773,options={}){
       if(req.method==='GET'&&req.url==='/status')return panelStatus(req,res,pair);
       if(req.method==='GET'&&req.url==='/list')return json(res,{...pair.list(),
         // User labels may be derived from chat titles. Keep them off /status.
-        groupNames:Object.fromEntries((pair.registry?.groups??[]).map(g=>[g.id,g.name]))});
+        groupNames:Object.fromEntries((pair.registry?.groups??[]).map(g=>[g.id,g.name])),
+        taskSummaries:pair.taskSummaries?.()??{}});
       if(req.method==='POST'&&req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json'){
         if(req.url==='/pair'){
           const body=await input(req);

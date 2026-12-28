@@ -162,6 +162,8 @@ test('workspace controls, single help and inline composer use safe rendering',()
   assert.match(html,/>\?<\/button>/);
   assert.equal(js.match(/复制协作指令/g).length,1);
   assert.equal(js.match(/自定义任务','edit/g).length,1);
+  assert.doesNotMatch(js,/class\.readable|span\.readable|'可读'/);
+  assert.match(js,/btn\('write-copy','复制协作指令','copy','secondary'\)/);
   assert.doesNotMatch(html+js,/查看示例|使用指南|拟协作指令|innerHTML|insertAdjacentHTML| style=|<script(?![^>]* src=)/);
   assert.match(html,/data-workspace="local" aria-pressed="true">本机协作/);
   assert.match(html,/data-workspace="cross" aria-pressed="false">跨端通道/);

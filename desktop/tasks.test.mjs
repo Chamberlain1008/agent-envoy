@@ -692,3 +692,35 @@ test('finished job preview identifies a newer peer reply in the same verified ro
  assert.equal(result.round,4);assert.equal(result.jobRound,2);
  assert.equal(result.body,'latest answer');assert.equal(result.state,'finished');
 });
+
+test('task snapshot extracts sanitized short room topic only when requested and retains more than 6 finished items',async t=>{
+ const {sanitizeTaskSummary}=await import('./tasks.mjs');
+ assert.equal(sanitizeTaskSummary('  A\n\tB\u202eC  '),'A B C');
+ assert.equal(sanitizeTaskSummary('   '),undefined);
+ const longTopic='主题'.repeat(25);
+ const clipped=sanitizeTaskSummary(longTopic,36);
+ assert.equal(Array.from(clipped).length,36);
+ assert.ok(clipped.endsWith('…'));
+
+ const f=make(t);
+ const jobs=[];
+ for(let i=0;i<7;i++){
+  const topic=i===0?'长主题\n'+ '评'.repeat(40):'任务摘要 '+i;
+  const j=await f.open({topic,content:'SECRET_BODY_'+i});
+  await f.reply(j,{content:'SECRET_REPLY_'+i});
+  const {lease}=await f.task('claim',j);
+  await f.task('finish',j,{lease});
+  jobs.push(j);
+ }
+ const withoutSummaries=f.p.tasks.snapshot();
+ assert.equal(withoutSummaries.length,7);
+ assert.ok(withoutSummaries.every(row=>!('summary' in row)));
+
+ const withSummaries=f.p.tasks.snapshot({summaries:true});
+ assert.equal(withSummaries.length,7);
+ assert.ok(withSummaries.every(row=>typeof row.summary==='string'&&Array.from(row.summary).length<=36));
+ assert.ok(!JSON.stringify(withSummaries).includes('SECRET_BODY_'));
+ assert.ok(!JSON.stringify(withSummaries).includes('SECRET_REPLY_'));
+ const first=withSummaries.find(row=>row.id===jobs[0].job_id);
+ assert.ok(first.summary.startsWith('长主题 ')&&first.summary.endsWith('…'));
+});

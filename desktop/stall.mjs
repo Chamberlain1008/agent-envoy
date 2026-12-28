@@ -61,6 +61,12 @@ export class PeerStallTracker {
     this.reset();
     this.#alerted.clear();
   }
+  status() {
+    if (this.#since === null || this.#key === null) return null;
+    const elapsed = this.now() - this.#since;
+    if (elapsed < this.thresholdMs) return null;
+    return { role: 'agy', stalledSec: Math.max(1, Math.floor(elapsed / 1000)) };
+  }
   observe({ waiting, busy, steps, updatedAt, startedAt, key = 'default' }) {
     if (!waiting || !busy) {
       this.reset();

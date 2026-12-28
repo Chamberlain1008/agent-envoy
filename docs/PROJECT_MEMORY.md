@@ -3,11 +3,19 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.10`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.11`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2026-12-27)
+## Current Engineering Baseline (2026-12-28)
+
+### v0.2.11
+- Web dashboard visual and interaction polish while keeping CoDate frost/dark crisp-card style (`22px` radius, low-saturation palette, `tabular-nums`) and zero security boundary regressions:
+  - Read-only task summaries read strictly from `room.json` `topic` (never message bodies), control-char stripped and truncated to 36 code points; kept off `GET /status` (`labels: false`) and served via CSRF/Origin-protected `GET /list` (`taskSummaries`) alongside `groupNames`, while `Desk.status()` includes `summary` when `labels: true`. Finished rows omit redundant「已完成」headlines; removed duplicate green「可读」pills; `#hash` moved to the footer; cross-day timestamps format as `HH:MM 发出` / `昨天 HH:MM` / `MM-DD HH:MM`.
+  - Sidebar ranks `issues` → `active` → `paused` stably and defaults selection to rank 0; collapses paused groups into `已暂停 N` when active groups exist (auto-expanded on `⌘K` search/selection); restore banner supports client-side dismiss (`×`) scoped to the current `restorable` signature without altering server state.
+  - Timing splits reply vs claim wait when wait ≥ 60 s (`回信 X · 等认领 Y`), otherwise concise `回信耗时 X`; live waiting/stall indicators render softly on active member cards and in-progress job rows using non-sensitive `PeerStallTracker.status()`.
+  - `复制协作指令` downgraded to secondary styling; ended history defaults to the latest 5 rows (`LIMIT 20` in SQLite snapshot) with expand/collapse; safe dynamic node helpers preserve custom legacy `index.html` shells.
+- Verified offline baseline: **438 tests passing** (190 core + offline Feishu, 248 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, **12/12** continuation replay, and unchanged stdio MCP tool schemas (9 Codex / 2,042 tokens, 7 Antigravity / 1,700 tokens).
 
 ### v0.2.10
 - Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` to upgrade from the current GitHub package. The installer lock protects file replacement and timestamped backups. Keep the managed generation and journal hashes in sync, preserve manual HTML and local overrides, and leave pairing data alone. Confirm a different worker PID and the target version before reporting reload success. Use `--no-reload` to defer, `--force` for same-version replacement and `--json` for structured results.
@@ -45,7 +53,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **434 tests passing** (190 core + offline Feishu, 244 desktop) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
+- **Verified offline baseline**: **438 tests passing** (190 core + offline Feishu, 248 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

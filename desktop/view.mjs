@@ -1,6 +1,13 @@
-import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,ranked,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen} from './ui.mjs';
+import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,ENDED_PREVIEW_LIMIT} from './ui.mjs';
 
 export const $=s=>document.querySelector(s);
+export function ensureNode(selector,create,mount){
+  const existing=$(selector);
+  if(existing)return existing;
+  const node=create();
+  if(mount)mount(node);
+  return node;
+}
 export function el(selector,...children){
   const [tag,...classes]=selector.split('.');
   const node=document.createElement(tag);
@@ -26,7 +33,8 @@ const paths={
   alert:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v6M12 17h.01',
   consult:'M16 20v-1a6 5 0 0 0-12 0v1M14 8a4 4 0 1 0-8 0 4 4 0 0 0 8 0ZM19 10v6m-3-3h6',
   link:'M9 15l6-6M8 9l-3 3a5 5 0 0 0 7 7l3-3M16 15l3-3a5 5 0 0 0-7-7l-3 3',
-  back:'m15 5-7 7 7 7',sliders:'M4 7h5m4 0h7M4 17h9m4 0h3M9 5h4v4H9zM13 15h4v4h-4z'
+  back:'m15 5-7 7 7 7',sliders:'M4 7h5m4 0h7M4 17h9m4 0h3M9 5h4v4H9zM13 15h4v4h-4z',
+  chevron:'m9 6 6 6-6 6'
 };
 export function icon(name){
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
@@ -62,12 +70,12 @@ export function btn(action,label,graphic,style='',meta={}){
 export const minor=(action,label,graphic,meta={})=>btn(action,'',graphic,'icon',{'aria-label':label,title:label,...meta});
 export const dot=on=>el('span.dot'+(on?'.on':''),{'aria-hidden':'true'});
 export const code=id=>el('code','#'+short(id));
-const time=v=>new Date(v).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
-const when=v=>el('time',{title:new Date(v).toLocaleString('zh-CN'),datetime:new Date(v).toISOString()},time(v));
+const when=(v,now=Date.now())=>el('time',{title:new Date(v).toLocaleString('zh-CN'),datetime:new Date(v).toISOString()},formatTime(v,now));
 const titleFor=(role,list,id)=>list[role].find(t=>t.id===id)?.title;
 function badge(role){
-  const node=$('#'+role+'-icon').content.cloneNode(true);
-  return el('span.badge.'+role,{'data-logo':role},node.querySelector('img')?node:el('b',role==='codex'?'C':'A'));
+  const tpl=$('#'+role+'-icon');
+  const node=tpl?.content?.cloneNode(true);
+  return el('span.badge.'+role,{'data-logo':role},node?.querySelector?.('img')?node:el('b',role==='codex'?'C':'A'));
 }
 export function navItem(g,selected){
   const n=countOpen(g);
@@ -75,13 +83,32 @@ export function navItem(g,selected){
     'aria-current':selected?'page':false,title:g.name+' · '+(g.active?'协作中':'已暂停')},
     issues(g)?icon('alert'):dot(g.active),el('span.truncate',g.name),n?el('span.counter',String(n)):null);
 }
-export function sidebar(groups,selected,restore){
-  $('#count').textContent=groups.length||'';
-  $('#groups').replaceChildren(...ranked(groups).map(g=>navItem(g,g.id===selected)));
-  const bar=$('#restore');
-  bar.hidden=!restore.length;
-  if(restore.length)bar.replaceChildren(icon('clock'),el('span','上次开启的 '+restore.length+' 个组合已暂停'),
-    btn('restore','恢复可用组合',null,'plain'));
+export function sidebar(groups,selected,restore,{pausedOpen=false,restoreDismissed=false}={}){
+  const countNode=$('#count');
+  if(countNode)countNode.textContent=groups.length||'';
+  const nav=$('#groups');
+  if(nav){
+    const {primary,paused,collapsible}=partitionSidebarGroups(groups);
+    const nodes=primary.map(g=>navItem(g,g.id===selected));
+    if(collapsible){
+      const toggle=el('button.paused-toggle',{type:'button','data-do':'toggle-paused','aria-expanded':String(pausedOpen)},
+        icon('chevron'),el('span','已暂停'),el('span.paused-count',String(paused.length)));
+      const list=el('div.paused-list',{hidden:!pausedOpen},...paused.map(g=>navItem(g,g.id===selected)));
+      nodes.push(el('div.paused-section'+(pausedOpen?'.open':''),toggle,list));
+    }
+    nav.replaceChildren(...nodes);
+  }
+  const bar=ensureNode('#restore',()=>el('div',{id:'restore',hidden:true}),node=>{
+    const header=$('#header');
+    if(header?.parentNode)header.after(node);
+    else ($('#local')||$('#canvas')||document.body).prepend(node);
+  });
+  const show=restore.length>0&&!restoreDismissed;
+  bar.hidden=!show;
+  if(show)bar.replaceChildren(icon('clock'),el('span.restore-text',{title:'上次开启的 '+restore.length+' 个组合已暂停'},'上次开启的 '+restore.length+' 个组合已暂停'),
+    el('div.restore-actions',btn('restore','恢复可用组合',null,'plain'),
+      minor('dismiss-restore','忽略本次恢复提示','x',{'class':'icon restore-dismiss'})));
+  else bar.replaceChildren();
 }
 export function accessLabel(peerAccess){
   const preview=!!peerAccess?.localPreview,repo=!!peerAccess?.localRepo;
@@ -91,7 +118,9 @@ export function accessLabel(peerAccess){
   return '';
 }
 export function top(g,draft){
-  const head=$('#header');
+  const head=ensureNode('#header',()=>el('div',{id:'header'}),node=>{
+    ($('#local')||$('#canvas')||document.body).prepend(node);
+  });
   if(draft){head.hidden=true;head.replaceChildren();return}
   const title=g.name;
   const access=accessLabel(g.peerAccess);
@@ -118,11 +147,13 @@ export function waterline(context){
     value.toLocaleString('zh-CN')+' '+unit:undefined;
   return el('span.waterline'+(cold||level==='heavy'?'.warm':''),{title},levels[level]+(cold?' · 已冷':''));
 }
-function member(row,role,list,editing){
+function member(row,role,list,editing,now){
   const id=row[role],meta={'data-role':role};
   const label=titleFor(role,list,id);
+  const live=!editing&&row.active?memberStatus(row,role,now):null;
   const details=el('div.identity',el('div.truncate.thread',{title:label||''},id?label||'对话不可用':'选择主对话'),
-    id?el('div.idline',code(id),waterline(list[role].find(t=>t.id===id)?.context),!label&&el('span.warning','需重新选择')):el('div.idline','从本机已有对话中选择'));
+    id?el('div.idline',code(id),waterline(list[role].find(t=>t.id===id)?.context),!label&&el('span.warning','需重新选择')):el('div.idline','从本机已有对话中选择'),
+    live&&el('div.member-live.is-'+live.tone,live.tone==='warn'?icon('alert'):el('span.live-dot',{'aria-hidden':'true'}),el('span.truncate',{title:live.text},live.text)));
   const content=editing?el('button.pick',{'data-do':'pick',...meta,'aria-label':'选择 '+brand[role]+' 主对话'},
     details,icon(id?'edit':'arrow')):details;
   const helpers=row.helpers[role];
@@ -135,49 +166,59 @@ function member(row,role,list,editing){
       disabled:!id||helpers.length>=32}))
   );
 }
-export function members(row,list,editing){
-  return el('div.members'+(editing?'.editing':''),member(row,'codex',list,editing),
+export function members(row,list,editing,now=Date.now()){
+  return el('div.members'+(editing?'.editing':''),member(row,'codex',list,editing,now),
     el('div.connector'+(row.active?'.on':''),{'aria-hidden':'true'},el('span',icon('arrows'))),
-    member(row,'agy',list,editing));
+    member(row,'agy',list,editing,now));
 }
-function taskRow(item,group){
+function taskRow(item,group,{now=Date.now(),stalled=false}={}){
   const open=pending(item),warn=attention(item);
-  const iconName=warn?'alert':item.state==='finished'?'check':open?'clock':'x';
-  const sub=['第 '+item.sent+' 轮',time(item.created)+' 发出'];
-  if(item.arrived)sub.push('回信耗时 '+duration(item.arrived-item.created));
-  if(!open)sub.push('共 '+duration(item.changed-item.created));
   const held=group.deferReturns&&item.state==='ready';
+  const summary=sanitizeSummary(item.summary);
+  const phaseLabel=stalled?'疑似停步，等待授权':item.state==='ready'?'R'+(item.sent+1)+(held?' 已到，暂存中':' 回信已到，待认领'):states[item.state]||'状态待确认';
+  const tone=warn||stalled?'warn':open?'progress':item.state==='finished'?'ok':'muted';
+  const iconName=warn||stalled?'alert':item.state==='finished'?'check':open?'clock':'x';
+  const sub=['第 '+item.sent+' 轮',formatSentTime(item.created,now),...taskTiming(item,{now,stalled:stalled?group.peerStalled:null})];
   const meta={'data-id':item.id};
+  const titleNodes=item.state==='finished'
+    ?[el('span.job-summary',{title:summary||states.finished},summary||states.finished)]
+    :summary
+      ?[el('span.job-summary',{title:summary},summary),el('span.job-phase.'+tone,phaseLabel)]
+      :[el('span.job-summary',phaseLabel)];
   return el('div.row.job',{'data-locate':'task-'+item.id},
-    el('span.stamp.'+(warn?'warn':open?'progress':item.state==='finished'?'ok':'muted'),icon(iconName)),
-    el('div.details',el('div.rowtitle',item.state==='ready'?'R'+(item.sent+1)+(held?' 已到，暂存中':' 已到，待入队'):states[item.state]||'状态待确认',
-      group.active&&item.readable&&el('span.readable','可读'),code(item.id)),
-      el('small',sub.join(' · '))),
+    el('span.stamp.'+tone,{title:item.state==='finished'?'已完成':phaseLabel},icon(iconName)),
+    el('div.details',
+      el('div.rowtitle',...titleNodes),
+      el('small.job-meta',sub.join(' · '),' · ',el('code.job-id',{title:'任务编号 #'+short(item.id)},'#'+short(item.id)))),
     group.active&&item.readable&&btn('preview-reply','只读预览',null,'preview',meta),
     group.active&&(warn||item.state==='ready'&&!held)&&btn('copy-task','复制查收指令','copy','plain',meta),
     open&&minor('cancel-job','取消这项任务','x',meta));
 }
-function eventRow(e){
+function eventRow(e,now=Date.now()){
   const label=eventNames[e.kind]||'状态变更';
   return el('div.row.activity',el('span.bullet'),e.role&&el('span.actor',brand[e.role]),
-    el('span',label),e.round&&el('span.round','第 '+e.round+' 轮'),when(e.time));
+    el('span',label),e.round&&el('span.round','第 '+e.round+' 轮'),when(e.time,now));
 }
-function receiptRow(item,review){
+function receiptRow(item,review,now=Date.now()){
   const done=item.collectedAt,waiting=!item.arrived;
   const locator={'data-locate':'late-'+item.id};
   if(item.closed)return el('div.row.job',locator,el('span.stamp.muted',icon('x')),
-    el('div.details',el('div.rowtitle',eventNames[item.closed]||'评审结束',code(item.id)),
-    el('small',brand[item.role]+' 发起 · '+time(item.created)),review&&el('small',reviewTiming(review))));
+    el('div.details',el('div.rowtitle',el('span.job-summary',eventNames[item.closed]||'评审结束')),
+      el('small.job-meta',brand[item.role]+' 发起 · '+formatTime(item.created,now),' · ',el('code.job-id',{title:'编号 #'+short(item.id)},'#'+short(item.id))),
+      review&&el('small.job-meta',reviewTiming(review))));
   const title=done?'已查收快速问答':waiting?'快速问答仍在等待':'回信已到，待查收';
-  const label=brand[item.role]+' 发起 · 第 '+item.sent+' 轮 · '+time(item.created);
+  const label=brand[item.role]+' 发起 · 第 '+item.sent+' 轮 · '+formatTime(item.created,now);
   const prompt='复制 '+brand[item.role]+' 查收指令';
-  const sub=review?reviewTiming(review):waiting?'无需重发，查收入口保留至 '+time(item.expires):
-    '回信耗时 '+duration(item.arrived-item.created)+(done?'':' · 查收入口保留至 '+time(item.expires));
+  const waitMs=item.arrived?Math.max(0,item.arrived-item.created):Math.max(0,now-item.created);
+  const sub=review?reviewTiming(review):waiting?'已等待 '+duration(waitMs)+' · 无需重发，保留至 '+formatTime(item.expires,now):
+    '回信耗时 '+duration(item.arrived-item.created)+(done?'':' · 保留至 '+formatTime(item.expires,now));
   return el('div.row.job',locator,el('span.stamp.'+(done?'ok':waiting?'progress':'warn'),icon(done?'check':waiting?'clock':'inbox')),
-    el('div.details',el('div.rowtitle',title,code(item.id)),el('small',label),el('small',sub)),
+    el('div.details',el('div.rowtitle',el('span.job-summary',title)),
+      el('small.job-meta',label,' · ',el('code.job-id',{title:'编号 #'+short(item.id)},'#'+short(item.id))),
+      el('small.job-meta',sub)),
     !waiting&&!done&&btn('copy-receipt','复制查收指令','copy','plain',{'data-id':item.id,title:'复制后粘贴到 '+brand[item.role]+' 原主对话','aria-label':prompt}));
 }
-export function timeline(g,list,tab,filter){
+export function timeline(g,list,tab,filter,{historyExpanded=false,now=Date.now()}={}){
   const current=outstanding(g);
   const review=g.reverse?.pending,lastReview=g.reverse?.last;
   const open=countOpen(g),late=filter?lateOpen(g):g.late??[];
@@ -197,40 +238,59 @@ export function timeline(g,list,tab,filter){
   }
   if(!task){
     const events=g.events;
-    region.append(...events.map(eventRow));
+    region.append(...events.map(e=>eventRow(e,now)));
     if(!events.length)region.append(el('p.quiet','本次启动还没有活动。'));
     return region;
   }
   if(g.queueError)region.append(el('p.warning','暂时无法读取队列，请不要重复发送。'));
   const jobs=filter?current:g.queue;
   const consults=(filter?unread(g):g.consults.slice()).sort((a,b)=>Number(!!a.collectedAt)-Number(!!b.collectedAt)||b.created-a.created);
+  const stalledJobId=g.active&&g.peerStalled?.role==='agy'?current.find(r=>['new','notifying','waiting'].includes(r.state))?.id:null;
   if(review)region.append(el('div.row.job',{'data-locate':review.receipt&&'late-'+review.receipt},el('span.stamp.progress',icon('clock')),
-    el('div.details',el('div.rowtitle',review.claimedAt?'Codex 正在评审':'已排入 Codex 主对话',review.receipt&&code(review.receipt)),
-      el('small','来自 Antigravity · 只读评审 · '+time(review.expires)+' 前有效')),when(review.created)));
+    el('div.details',el('div.rowtitle',el('span.job-summary',review.claimedAt?'Codex 正在评审':'已排入 Codex 主对话')),
+      el('small.job-meta','来自 Antigravity · 只读评审 · 已等待 '+duration(Math.max(0,now-review.created))+' · '+formatTime(review.expires,now)+' 前有效',
+        review.receipt&&' · ',review.receipt&&el('code.job-id',{title:'编号 #'+short(review.receipt)},'#'+short(review.receipt)))),when(review.created,now)));
   const linked=item=>item?.receipt&&late.some(x=>x.id===item.receipt);
   const extra=late.filter(item=>item.id!==review?.receipt);
   const timing=item=>item.id===lastReview?.receipt?lastReview:null;
-  region.append(...extra.filter(x=>!x.collectedAt&&!x.closed).map(item=>receiptRow(item,timing(item))));
-  region.append(...current.map(row=>taskRow(row,g)));
-  for(const item of consults){
+  region.append(...extra.filter(x=>!x.collectedAt&&!x.closed).map(item=>receiptRow(item,timing(item),now)));
+  region.append(...current.map(row=>taskRow(row,g,{now,stalled:row.id===stalledJobId})));
+  const renderConsult=item=>{
     const {label,times,tip}=consultation(item);
     const who=brand[item.role]+' · '+(titleFor(item.role,list,item.target)||short(item.target));
-    region.append(el('div.row.job',{'data-locate':item.receipt&&'note-'+item.receipt},el('span.stamp.'+(item.collectedAt?'ok':needsCollection(item)?'warn':'progress'),icon(item.collectedAt?'check':'consult')),
-      el('div.details',el('div.rowtitle',label,item.receipt&&code(item.receipt)),el('small.truncate',{title:who},who),
-        (times||tip)&&el('small',times||tip)),
+    return el('div.row.job',{'data-locate':item.receipt&&'note-'+item.receipt},el('span.stamp.'+(item.collectedAt?'ok':needsCollection(item)?'warn':'progress'),icon(item.collectedAt?'check':'consult')),
+      el('div.details',el('div.rowtitle',el('span.job-summary',label)),
+        el('small.job-meta.truncate',{title:who},who,item.receipt&&' · ',item.receipt&&el('code.job-id',{title:'编号 #'+short(item.receipt)},'#'+short(item.receipt))),
+        (times||tip)&&el('small.job-meta',times||tip)),
       needsCollection(item)&&btn('copy-note','复制查收指令','copy','plain',
         {'data-id':item.receipt,'aria-label':'复制 '+brand[item.role]+' 助手查收指令',title:'复制后粘贴到 '+brand[item.role]+' 原主对话'}),
-      when(item.created)));
-  }
-  region.append(...jobs.filter(j=>!pending(j)).map(row=>taskRow(row,g)));
-  region.append(...extra.filter(x=>x.collectedAt||x.closed).map(item=>receiptRow(item,timing(item))));
-  if(lastReview&&!filter&&!linked(lastReview)){
-    const warn=reviewAttention(g);
-    region.append(el('div.row.job',el('span.stamp.'+(warn?'warn':lastReview.event==='review_done'?'ok':'muted'),
-      icon(warn?'alert':lastReview.event==='review_done'?'check':'x')),
-      el('div.details',el('div.rowtitle',eventNames[lastReview.event]||'评审结束'),
-        el('small','来自 Antigravity · 只读评审'),el('small',reviewTiming(lastReview))),
-      when(lastReview.ended)));
+      when(item.created,now));
+  };
+  region.append(...consults.filter(item=>!item.collectedAt).map(renderConsult));
+  if(!filter){
+    const ended=[];
+    for(const row of jobs.filter(j=>!pending(j)))
+      ended.push({ts:row.changed||row.arrived||row.created||0,render:()=>taskRow(row,g,{now})});
+    for(const item of consults.filter(c=>c.collectedAt))
+      ended.push({ts:item.collectedAt||item.answeredAt||item.created||0,render:()=>renderConsult(item)});
+    for(const item of extra.filter(x=>x.collectedAt||x.closed))
+      ended.push({ts:item.collectedAt||item.arrived||item.created||0,render:()=>receiptRow(item,timing(item),now)});
+    if(lastReview&&!linked(lastReview)){
+      const warn=reviewAttention(g);
+      ended.push({ts:lastReview.ended||lastReview.created||0,render:()=>el('div.row.job',el('span.stamp.'+(warn?'warn':lastReview.event==='review_done'?'ok':'muted'),
+        icon(warn?'alert':lastReview.event==='review_done'?'check':'x')),
+        el('div.details',el('div.rowtitle',el('span.job-summary',eventNames[lastReview.event]||'评审结束')),
+          el('small.job-meta','来自 Antigravity · 只读评审'),el('small.job-meta',reviewTiming(lastReview))),
+        when(lastReview.ended,now))});
+    }
+    ended.sort((a,b)=>b.ts-a.ts);
+    const {visible,hiddenCount,expandable}=splitEndedItems(ended,historyExpanded,ENDED_PREVIEW_LIMIT);
+    region.append(...visible.map(entry=>entry.render()));
+    if(expandable){
+      region.append(el('div.history-foot',
+        btn('toggle-history',historyExpanded?'收起':'展开更早的 '+hiddenCount+' 条记录',null,'plain.history-toggle',
+          {'aria-expanded':String(historyExpanded)})));
+    }
   }
   if(!jobs.length&&!consults.length&&!late.length&&!g.queueError&&!review&&(!lastReview||filter)){
     const empty=el('div.empty',icon(filter?'check':'inbox'),el('strong',filter?'任务已处理完':'暂无后台任务'));

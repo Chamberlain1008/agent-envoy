@@ -310,3 +310,86 @@ test('peerAccess augments main and manual_agy prompts only when enabled and neve
   assert.equal(eventNames.repo_enabled,'已允许对端只读查本地代码');
   assert.equal(eventNames.repo_disabled,'已关闭对端查看本地代码');
 });
+
+test('ranked orders issues then active then paused stably; sidebar collapses paused only when active groups exist',async()=>{
+  const {partitionSidebarGroups,restoreSignature}=await import('./ui.mjs');
+  const mk=(name,active,queue=[])=>({id:uid(),name,active,queue,consults:[],late:[],helpers:{codex:[],agy:[]}});
+  const p1=mk('老组1',false),p2=mk('老组2',false),a1=mk('活跃1',true),a2=mk('活跃2',true);
+  const issuePaused=mk('异常暂停',false,[{id:uid(),state:'held'}]);
+  assert.deepEqual(ranked([p1,a1,p2,issuePaused,a2]).map(g=>g.name),['异常暂停','活跃1','活跃2','老组1','老组2']);
+
+  const mixed=partitionSidebarGroups([p1,a1,p2,issuePaused,a2]);
+  assert.equal(mixed.collapsible,true);
+  assert.deepEqual(mixed.primary.map(g=>g.name),['异常暂停','活跃1','活跃2']);
+  assert.deepEqual(mixed.paused.map(g=>g.name),['老组1','老组2']);
+
+  const onlyPaused=partitionSidebarGroups([p1,p2]);
+  assert.equal(onlyPaused.collapsible,false);
+  assert.deepEqual(onlyPaused.paused,[]);
+  assert.deepEqual(onlyPaused.primary.map(g=>g.name),['老组1','老组2']);
+
+  assert.equal(restoreSignature([]),'');
+  assert.equal(restoreSignature(['b','a']),restoreSignature(['a','b']));
+  assert.notEqual(restoreSignature(['a']),restoreSignature(['a','b']));
+});
+
+test('cross-day timestamps, sanitized summaries and ended history cap behave cleanly',async()=>{
+  const {formatTime,formatSentTime,sanitizeSummary,splitEndedItems,ENDED_PREVIEW_LIMIT}=await import('./ui.mjs');
+  const now=new Date(2026,11,28,15,30,0).getTime();
+  const today=new Date(2026,11,28,9,5,0).getTime();
+  const yesterday=new Date(2026,11,27,23,58,0).getTime();
+  const earlier=new Date(2026,11,24,8,7,0).getTime();
+  assert.equal(formatTime(today,now),'09:05');
+  assert.equal(formatSentTime(today,now),'09:05 发出');
+  assert.equal(formatSentTime(yesterday,now),'昨天 23:58');
+  assert.equal(formatSentTime(earlier,now),'12-24 08:07');
+  assert.equal(formatTime(earlier,now),'12-24 08:07');
+
+  assert.equal(sanitizeSummary('  第一行\n\t第二行\u202e控制符  '),'第一行 第二行 控制符');
+  assert.equal(sanitizeSummary(' \n\t '),'');
+  assert.equal(sanitizeSummary(null),'');
+  const emoji='🚀'.repeat(40);
+  const clipped=sanitizeSummary(emoji,36);
+  assert.ok(clipped.endsWith('…'));
+  assert.equal(Array.from(clipped).length,36);
+  assert.ok(clipped.isWellFormed());
+
+  assert.equal(ENDED_PREVIEW_LIMIT,5);
+  const items=[1,2,3,4,5,6,7];
+  assert.deepEqual(splitEndedItems(items,false),{visible:[1,2,3,4,5],hiddenCount:2,expandable:true});
+  assert.deepEqual(splitEndedItems(items,true),{visible:items,hiddenCount:0,expandable:true});
+  assert.deepEqual(splitEndedItems([1,2,3,4,5],false),{visible:[1,2,3,4,5],hiddenCount:0,expandable:false});
+});
+
+test('taskTiming splits reply vs wait-to-claim >= 60s and exposes live waiting/stall stages',async()=>{
+  const {taskTiming,memberStatus}=await import('./ui.mjs');
+  const t0=1_000_000;
+  assert.deepEqual(taskTiming({state:'finished',created:t0,arrived:t0+20_000,changed:t0+79_000}),['回信耗时 20 秒']);
+  assert.deepEqual(taskTiming({state:'finished',created:t0,arrived:t0+20_000,changed:t0+80_000}),['回信 20 秒','等认领 1 分 0 秒']);
+  assert.deepEqual(taskTiming({state:'finished',created:t0,arrived:t0+20_000,changed:t0+200_000}),['回信 20 秒','等认领 3 分 0 秒']);
+  assert.deepEqual(taskTiming({state:'cancelled',created:t0,changed:t0+45_000}),['历时 45 秒']);
+  assert.deepEqual(taskTiming({state:'waiting',created:t0},{now:t0+95_000}),['已等待 1 分 35 秒']);
+  assert.deepEqual(taskTiming({state:'waiting',created:t0},{now:t0+180_000,stalled:{role:'agy',stalledSec:150}}),['已等待 3 分 0 秒','停步 2 分 30 秒']);
+  assert.deepEqual(taskTiming({state:'ready',created:t0,arrived:t0+15_000},{now:t0+90_000}),['回信 15 秒','等认领 1 分 15 秒']);
+  assert.deepEqual(taskTiming({state:'claimed',created:t0,arrived:t0+15_000,changed:t0+80_000},{now:t0+110_000}),['回信 15 秒','等认领 1 分 5 秒','处理中 30 秒']);
+
+  const base={active:true,queue:[],late:[],consults:[],reverse:{enabled:true}};
+  assert.equal(memberStatus({...base,active:false},'agy',t0),null);
+  assert.equal(memberStatus(base,'agy',t0),null);
+  assert.equal(memberStatus(base,'codex',t0),null);
+
+  const waitingGroup={...base,queue:[{id:uid(),state:'waiting',created:t0}]};
+  assert.deepEqual(memberStatus(waitingGroup,'agy',t0+75_000),{text:'处理评审中 · 已 1 分 15 秒',tone:'progress'});
+  assert.deepEqual(memberStatus(waitingGroup,'codex',t0+75_000),{text:'等待 Antigravity 回复',tone:'progress'});
+
+  const stalledGroup={...waitingGroup,peerStalled:{role:'agy',stalledSec:135}};
+  assert.deepEqual(memberStatus(stalledGroup,'agy',t0+135_000),{text:'疑似停步 · 等待授权 (2 分 15 秒)',tone:'warn'});
+  assert.deepEqual(memberStatus(stalledGroup,'codex',t0+135_000),{text:'等待 Antigravity（疑似停步）',tone:'warn'});
+
+  const readyGroup={...base,queue:[{id:uid(),state:'ready',created:t0,arrived:t0+10_000}]};
+  assert.deepEqual(memberStatus(readyGroup,'codex',t0+30_000),{text:'回信已到 · 待主窗认领',tone:'progress'});
+  assert.deepEqual(memberStatus({...readyGroup,deferReturns:true},'codex',t0+30_000),{text:'已暂存 1 条回信',tone:'muted'});
+
+  const manualGroup={...base,queue:[{id:uid(),state:'manual_agy',created:t0}]};
+  assert.deepEqual(memberStatus(manualGroup,'agy',t0+30_000),{text:'有待在 Antigravity 查收的任务',tone:'warn'});
+});

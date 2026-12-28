@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.10：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.11：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.2.11** · 看板打磨：任务队列优先显示安全清洗后的单行房间主题摘要（移除重复「可读」胶囊，`#hash` 移至副行末尾），支持跨天时间（`HH:MM 发出` / `昨天 HH:MM` / `MM-DD HH:MM`），回信后等认领 ≥ 60 秒时直白拆成「回信 X · 等认领 Y」；进行中任务与活跃成员卡显示克制的单行实时阶段/停步状态；侧边栏按「异常 → 协作中 → 已暂停」排序并默认收起「已暂停 N」老组，恢复横幅支持关闭，「复制协作指令」降为次级按钮，已结束记录默认收口最近 5 条（可展开/收起），并兼容旧版自定义 `index.html`。
 
 **v0.2.6** · 短审稿选快速问答，直说结论和分歧。长盲测、并行评审选 Codex 后台评审，派发前用 `envoy_doctor` 查看本组 `peerAccess.localPreview`。权限和路由提示不会自动改设置或重发任务。
 
