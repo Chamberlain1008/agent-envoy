@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.11`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.12`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-28)
+
+### v0.2.12
+- Antigravity stall tracking uses parent plus non-killed direct children for steps, latest modification and busy state. Context weight and coldness remain parent-only. Without parent/depth columns, use the original parent metrics.
+- A live job or late receipt must match the observed wait key before the dashboard exposes peerActivity. Only fixed values (agy, subagent, browser) cross this boundary. A stall takes precedence even when a child still reports running.
 
 ### v0.2.11
 - Web dashboard visual and interaction polish while keeping CoDate frost/dark crisp-card style (`22px` radius, low-saturation palette, `tabular-nums`) and zero security boundary regressions:

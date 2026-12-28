@@ -166,7 +166,7 @@ export class Pair {
   activate({tasks,engine}){
     this.latestUri=undefined;this.counts=new ReadCounts();
     this.tasks=tasks;this.engine=engine;this.nextRecovery=0;this.deferred=false;this.retryHead=null;
-    this.revision=randomUUID();this.active=true;this.hosts.clear();this.stall.clear();
+    this.revision=randomUUID();this.active=true;this.hosts.clear();this.stall.clear();this.childActivity=null;
     this.reverse.arm();
     this.record('start');this.schedule();
   }
@@ -174,7 +174,7 @@ export class Pair {
     check(!this.busy,'BUSY');
     this.pendingWake?.abort();this.pendingWake=null;
     this.latestUri=undefined;this.active=false;this.deferReturns=false;this.revision=randomUUID();
-    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.followUps.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.clear();
+    clearTimeout(this.timer);this.probe=null;this.turns.clear();this.followUps.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.clear();this.childActivity=null;
     this.hosts.clear();this.record('pause');
   }
   schedule(delay=0){
@@ -255,11 +255,13 @@ export class Pair {
     const res=this.stall.observe({
       waiting:Boolean(isWaiting),
       busy:Boolean(agyPeer?.busy),
-      steps:agyPeer?.context?.value,
-      updatedAt:agyPeer?.context?.updatedAt,
+      steps:agyPeer?.activity?.steps??agyPeer?.context?.value,
+      updatedAt:agyPeer?.activity?.updatedAt??agyPeer?.context?.updatedAt,
       startedAt:effectiveStart,
       key:effectiveKey??'agy',
     });
+    this.childActivity=isWaiting&&effectiveKey&&agyPeer?.busy&&agyPeer.activity?.activeChild===true&&!res.stalled
+      ?{key:effectiveKey,agent:agyPeer.activity.childAgent==='browser'?'browser':'subagent'}:null;
     if(res.justStalled){
       this.record('peer_stalled','agy');
       if(typeof this.alert==='function'){
@@ -757,7 +759,7 @@ export class Pair {
         if(result.wake==='manual')result.instruction='Written. Verify the original room. Never resend.';
         this.record(result.wake_reason??result.wake,other,result.round);
       }else if(other==='codex'){
-        this.stall.clear();
+        this.stall.clear();this.childActivity=null;
         result.wake='codex_read_or_wait';
         if(this.tasks){
           try{

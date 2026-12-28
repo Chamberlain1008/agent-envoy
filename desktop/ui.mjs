@@ -131,6 +131,12 @@ export function isTaskStalled(item,group){
     typeof group.peerStalled.key==='string'&&group.peerStalled.key==='job:'+item.id&&
     ['new','notifying','waiting'].includes(item.state));
 }
+export function subagentLabel(group,item){
+  if(!group?.active||group.peerStalled||group.peerActivity?.kind!=='subagent'||group.peerActivity.role!=='agy')return;
+  const job=group.queue?.find(r=>['new','notifying','waiting'].includes(r.state));
+  if(item?job?.id!==item.id:!job&&!lateOpen(group).some(r=>r.role==='codex'&&!r.arrived))return;
+  return group.peerActivity.agent==='browser'?'浏览器子代理运行中':'子代理运行中';
+}
 export function memberStatus(group,role,now=Date.now()){
   if(!group?.active)return null;
   const queue=group.queue??[],late=lateOpen(group),consults=group.consults??[];
@@ -144,6 +150,8 @@ export function memberStatus(group,role,now=Date.now()){
   )?rawStall:null;
   if(role==='agy'){
     if(stalled)return {text:'疑似停步 · 等待授权 ('+duration(stalled.stalledSec*1000)+')',tone:'warn'};
+    const child=subagentLabel(group);
+    if(child)return {text:child,tone:'progress'};
     if(queue.some(r=>r.state==='manual_agy'))return {text:'有待在 Antigravity 查收的任务',tone:'warn'};
     if(late.some(r=>r.role==='agy'&&r.arrived))return {text:'有待查收的回信',tone:'warn'};
     if(consults.some(c=>c.role==='agy'&&needsCollection(c)))return {text:'助手已回复 · 待查收',tone:'warn'};

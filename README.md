@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.11:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.12:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.2.12** · During browser tests the dashboard shows when an Antigravity subagent is running. Progress by a direct subagent resets the two-minute stall timer without adding to the parent chat’s context rating. Older databases without parent links use the parent chat alone.
 
 **v0.2.11** · Dashboard polish: queue rows lead with a sanitized single-line room topic summary (no duplicate `可读` pill; `#hash` moved to the footer), cross-day timestamps (`HH:MM 发出` / `昨天 HH:MM` / `MM-DD HH:MM`), explicit `回信 X · 等认领 Y` split when claim wait ≥ 60 s, live waiting/stall indicators on member cards, issues-first sidebar ranking with a collapsible `已暂停 N` group, dismissible restore banner, secondary copy CTA, and default 5-item cap on ended history with expand/collapse. Safe dynamic DOM fallbacks preserve custom legacy `index.html` shells.
 

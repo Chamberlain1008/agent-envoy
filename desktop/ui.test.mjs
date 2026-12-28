@@ -400,3 +400,16 @@ test('taskTiming splits reply vs wait-to-claim >= 60s and exposes live waiting/s
   assert.equal(isTaskStalled(jobB,scoped),false);
   assert.equal(memberStatus({...base,queue:[jobB],peerStalled:{role:'agy',key:'job:'+jobA.id,stalledSec:140}},'agy',t0+140_000).tone,'progress');
 });
+
+test('subagent labels follow the active wait and yield to a stall',async()=>{
+  const {memberStatus,subagentLabel}=await import('./ui.mjs');
+  const job={id:'a',state:'waiting',created:Date.now()},queued={...job,id:'b',state:'new'};
+  const group={active:true,queue:[job,queued],peerActivity:{role:'agy',kind:'subagent',agent:'browser'}};
+  assert.equal(subagentLabel(group,job),'浏览器子代理运行中');
+  assert.equal(subagentLabel(group,queued),undefined);
+  assert.equal(memberStatus({...group,active:false},'agy'),null);
+  assert.equal(memberStatus({...group,queue:[{...job,state:'finished'}]},'agy'),null);
+  group.peerStalled={role:'agy',key:'job:a',stalledSec:121};
+  assert.equal(subagentLabel(group,job),undefined);
+  assert.equal(memberStatus(group,'agy').tone,'warn');
+});

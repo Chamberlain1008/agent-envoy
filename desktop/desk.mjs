@@ -53,6 +53,9 @@ export class Desk{
       try{queue=p.tasks?.snapshot({summaries:labels})??[]}catch{queueError=true}
       const late=p.receipts.status();
       const rawStall=p.active?p.stall.status():null;
+      const child=p.active&&!rawStall&&!queueError?p.childActivity:null;
+      const peerActivity=child&&(p.tasks?.jobIdForStallKey(child.key)||p.receipts.receiptIdForStallKey(child.key))
+        ?{role:'agy',kind:'subagent',agent:child.agent==='browser'?'browser':'subagent'}:null;
       let peerStalled=null;
       if(rawStall){
         const jobId=p.tasks?.jobIdForStallKey(rawStall.key)??null;
@@ -62,7 +65,7 @@ export class Desk{
       }
       return {id:g.id,...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
         events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late,reverse:p.reverse.status(),verified:!!p.probe?.verified,
-        ...(peerStalled?{peerStalled}:{})};
+        ...(peerActivity?{peerActivity}:{}),...(peerStalled?{peerStalled}:{})};
     })};
   }
   taskSummaries(){

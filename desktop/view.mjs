@@ -1,4 +1,4 @@
-import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,isTaskStalled,ENDED_PREVIEW_LIMIT} from './ui.mjs';
+import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,subagentLabel,isTaskStalled,ENDED_PREVIEW_LIMIT} from './ui.mjs';
 
 export const $=s=>document.querySelector(s);
 export function ensureNode(selector,create,mount){
@@ -175,7 +175,7 @@ function taskRow(item,group,{now=Date.now(),stalled=false}={}){
   const open=pending(item),warn=attention(item);
   const held=group.deferReturns&&item.state==='ready';
   const summary=sanitizeSummary(item.summary);
-  const phaseLabel=stalled?'疑似停步，等待授权':item.state==='ready'?'R'+(item.sent+1)+(held?' 已到，暂存中':' 回信已到，待认领'):states[item.state]||'状态待确认';
+  const phaseLabel=stalled?'疑似停步，等待授权':subagentLabel(group,item)??(item.state==='ready'?'R'+(item.sent+1)+(held?' 已到，暂存中':' 回信已到，待认领'):states[item.state]||'状态待确认');
   const tone=warn||stalled?'warn':open?'progress':item.state==='finished'?'ok':'muted';
   const iconName=warn||stalled?'alert':item.state==='finished'?'check':open?'clock':'x';
   const sub=['第 '+item.sent+' 轮',formatSentTime(item.created,now),...taskTiming(item,{now,stalled:stalled?group.peerStalled:null})];

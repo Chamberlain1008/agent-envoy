@@ -43,21 +43,48 @@ function query(role,home,id){
     const table=codex?'threads':'conversation_summaries';
     const columns=new Set(db.prepare('PRAGMA table_info('+table+')').all().map(c=>c.name));
     const count=codex?'tokens_used':'step_count',stamp=codex?'updated_at':'last_modified_time';
-    const metrics=columns.has(count)?', '+count+' AS '+(codex?'tokens':'steps')+
-      (columns.has(stamp)?', '+stamp+' AS updatedAt':''):'';
+    const metrics=(columns.has(count)?', '+count+' AS '+(codex?'tokens':'steps'):'')+
+      (columns.has(stamp)?', '+stamp+' AS updatedAt':'');
     const order=columns.has(stamp)?' ORDER BY '+stamp+' DESC':'';
+    const children=!codex&&columns.has('parent_conversation_id')&&columns.has('nesting_depth');
     function entry(row){
       const context=classifyContext(role,row);
-      return {id:row.id,busy:row.busy!==0,...(context?{context}:{})};
+      const result={id:row.id,busy:row.busy!==0,...(context?{context}:{})};
+      if(children){
+        const activeChild=!!row.activeChild;
+        const updatedAt=Math.max(parseTimestamp(row.updatedAt)??0,row.childTime??0)||undefined;
+        result.busy||=activeChild;
+        result.activity={steps:(row.steps??0)+(row.childSteps??0),updatedAt,activeChild,
+          ...(activeChild&&columns.has('agent_name')?{childAgent:row.browser?'browser':'subagent'}:{})};
+      }
+      return result;
     }
-    const sql=codex?
+    let sql=codex?
       'SELECT id, 0 busy'+title+metrics+" FROM threads WHERE archived=0 AND source IN ('vscode','cli') AND attached_thread_parent_id IS NULL"+
         (single?' AND id=? LIMIT 1':order+' LIMIT 500'):
       "SELECT conversation_id id, (not_fully_idle OR status!='CASCADE_RUN_STATUS_IDLE') busy"+title+metrics+
-        ' FROM conversation_summaries s WHERE nesting_depth=0 AND NOT killed'+
+        ' FROM conversation_summaries s WHERE NOT killed'+
+        (columns.has('nesting_depth')?' AND nesting_depth=0':columns.has('parent_conversation_id')?" AND COALESCE(parent_conversation_id,'')=''":'')+
         (single?' AND s.conversation_id=?':'')+
         ' AND NOT EXISTS (SELECT 1 FROM conversations_fts f WHERE f.conversation_id=s.conversation_id AND f.archived=1)'+
         (single?' LIMIT 1':order+' LIMIT 500');
+    if(children){
+      // Aggregate direct children once per picker query. Normalize timestamp units
+      // and offsets before MAX, and never select raw agent names or child titles.
+      db.function('epoch_ms',value=>parseTimestamp(value)??null);
+      const running="(not_fully_idle!=0 OR status!='CASCADE_RUN_STATUS_IDLE')";
+      sql=`WITH parents AS (${sql})
+        SELECT p.*, c.* FROM parents p LEFT JOIN (
+          SELECT parent_conversation_id,
+            SUM(${columns.has(count)?'COALESCE(step_count,0)':'0'}) childSteps,
+            MAX(${columns.has(stamp)?'epoch_ms(last_modified_time)':'NULL'}) childTime,
+            MAX(${running}) activeChild,
+            MAX(${columns.has('agent_name')?running+" AND agent_name='browser'":'0'}) browser
+          FROM conversation_summaries WHERE nesting_depth>0 AND NOT killed
+            AND parent_conversation_id IN (SELECT id FROM parents)
+          GROUP BY parent_conversation_id
+        ) c ON c.parent_conversation_id=p.id`+(!single&&columns.has(stamp)?' ORDER BY p.updatedAt DESC':'');
+    }
     if(single){
       const row=db.prepare(sql).get(id);
       return row?.id===id?entry(row):undefined;

@@ -1286,3 +1286,67 @@ test('an old reverse read cannot swallow the restarted session pump',async t=>{
   assert.equal(r.pending.ticket,ticket);
   assert.equal(r.backlog.length,0);
 });
+
+test('browser progress keeps a waiting job live without changing parent context or exposing text',async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {mkdirSync}=await import('node:fs');
+  const {available}=await import('./catalog.mjs');
+  const {memberStatus,subagentLabel}=await import('./ui.mjs');
+  const f=fixture(t),id=f.create(0),p=f.d.pairs.get(id);
+  p.schedule=()=>{};
+  const job=await handoff({...open,background:true,context:{goal:'g',progress:'p',constraints:'c',deliverable:'d'}},
+    a=>f.exec(f.c[0],a.op,a));
+  const dir=join(f.root,'.gemini/antigravity');
+  mkdirSync(dir,{recursive:true});
+  const db=new DatabaseSync(join(dir,'conversation_summaries.db'));
+  let now=Date.now();
+  p.stall.now=()=>now;
+  const parent=f.g[0],child=randomUUID(),old=now-3600000;
+  db.exec(`CREATE TABLE conversation_summaries(conversation_id,title,not_fully_idle,status,killed,step_count,last_modified_time,nesting_depth,parent_conversation_id,agent_name);
+    CREATE TABLE conversations_fts(conversation_id,archived)`);
+  const add=db.prepare('INSERT INTO conversation_summaries VALUES(?,?,0,?,?,?,?,?,?,?)');
+  add.run(parent,secret,'CASCADE_RUN_STATUS_IDLE',0,10,old,0,null,null);
+  add.run(child,secret,'RUNNING',0,200,now,1,parent,'browser');
+  add.run(randomUUID(),secret,'RUNNING',1,999,now+1000,1,parent,secret);
+  add.run(randomUUID(),secret,'RUNNING',0,999,now+1000,1,randomUUID(),secret);
+  const group=()=>f.d.status({labels:false}).groups[0];
+  const sample=()=>available('agy',parent,f.root);
+  try{
+    for(let i=0;i<4;i++){
+      db.prepare('UPDATE conversation_summaries SET step_count=?,last_modified_time=? WHERE conversation_id=?').run(200+i,now,child);
+      const peer=sample();
+      assert.deepEqual(peer.context,{unit:'steps',value:10,level:'light',cold:true,updatedAt:old});
+      assert.deepEqual(peer.activity,{steps:210+i,updatedAt:now,activeChild:true,childAgent:'browser'});
+      assert.equal(peer.busy,true);
+      assert.equal(p.checkStall({peer}),undefined);
+      const g=group();
+      assert.deepEqual(g.peerActivity,{role:'agy',kind:'subagent',agent:'browser'});
+      assert.equal(memberStatus(g,'agy').text,'浏览器子代理运行中');
+      assert.equal(subagentLabel(g,g.queue[0]),'浏览器子代理运行中');
+      assert.ok(!JSON.stringify(g).includes(secret));
+      now+=60001;
+    }
+    now+=60000;
+    assert.ok(p.checkStall({peer:sample()}).suspectedApprovalWait);
+    assert.equal(group().peerActivity,undefined);
+    assert.match(memberStatus(group(),'agy').text,/疑似停步 · 等待授权/);
+    db.prepare('UPDATE conversation_summaries SET step_count=204,agent_name=?,last_modified_time=? WHERE conversation_id=?').run(secret,now,child);
+    assert.equal(sample().activity.childAgent,'subagent');
+    p.checkStall({peer:sample()});
+    assert.equal(memberStatus(group(),'agy').text,'子代理运行中');
+    p.checkStall({waiting:false});
+    assert.equal(group().peerActivity,undefined);
+    db.exec('ALTER TABLE conversation_summaries DROP COLUMN agent_name');
+    assert.equal(sample().activity.childAgent,undefined);
+    p.checkStall({peer:sample()});
+    assert.equal(group().peerActivity.agent,'subagent');
+    await f.exec(f.g[0],'send',{room_uri:job.roomUri,expected_round:1,content:'answer',mode:'done',next_turn:'done'});
+    assert.equal(group().peerActivity,undefined);
+    assert.equal(p.childActivity,null);
+    db.exec('ALTER TABLE conversation_summaries DROP COLUMN parent_conversation_id');
+    assert.equal(sample().activity,undefined);
+    assert.equal(sample().busy,false);
+    db.exec('ALTER TABLE conversation_summaries DROP COLUMN nesting_depth');
+    assert.equal(sample().context.value,10);
+  }finally{db.close()}
+});
