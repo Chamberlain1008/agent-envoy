@@ -134,9 +134,12 @@ test('one challenge per active session, mismatch never verifies, restart cannot 
     assert.equal(status,'PENDING');
     assert.equal((await c('selftest')).roomUri,room_uri);
     assert.equal(sent.length,good?2:1);
-    const ping=(await g('read',{room_uri})).messages[0].body;
+    const view=await g('read',{room_uri});
+    assert.match(view.instruction,/Exact PING .*8 hex: reply PONG with same digits/);
+    const ping=view.messages[0].body;
     assert.match(ping,/^PING [0-9a-f]{8}$/);
-    await g('send',{room_uri,expected_round:1,content:good?ping.replace('PING','PONG'):'PONG wrong',mode:'done',next_turn:'done'});
+    const ack=await g('send',{room_uri,expected_round:1,content:good?ping.replace('PING','PONG'):'PONG wrong',mode:'done',next_turn:'done'});
+    assert.match(ack.instruction,/After final SENT reply only ✓ in chat; do not repeat your review/);
     assert.equal((await c('selftest')).status,good?'VERIFIED':'MISMATCH');
     await c('selftest');
     assert.equal(pair.events.filter(e=>e.kind==='verified').length,good?1:0);

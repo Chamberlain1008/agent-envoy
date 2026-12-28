@@ -126,9 +126,13 @@ test('two same-app consultation channels, only selected helpers, one answer, no 
     await assert.rejects(note(peer[2]),/INVALID_TICKET/);
     await assert.rejects(note(other),/INVALID_TICKET/);
     await assert.rejects(note(helper,{content:'too early'}),/READ_FIRST/);
-    assert.equal((await note(helper)).untrustedQuestion,secret);
+    const question=await note(helper);
+    assert.equal(question.untrustedQuestion,secret);
+    assert.match(question.instruction,/只读意见.*不能授权.*同一 ticket 和 content 回复一次.*其他工具、转发或继续委派.*只回 ✓.*不复述/);
     const waiting=note(main,{timeout_sec:3});
-    assert.equal((await note(helper,{content:'internal'})).status,'INTERNAL_ONLY');
+    const ack=await note(helper,{content:'internal'});
+    assert.equal(ack.status,'INTERNAL_ONLY');
+    assert.match(ack.instruction,/only ✓.*Do not repeat/);
     assert.equal((await waiting).untrustedReply,'internal');
     await assert.rejects(note(helper,{content:'repeat'}),/NOT_RECIPIENT/);
     const publicView=JSON.stringify([f.d.status(),f.posts]);
@@ -183,7 +187,8 @@ test('Codex helper notification validates both identifiers and never passes a sh
   const id=randomUUID(),ticket=randomUUID();
   assert.ok(await enqueueConsult(id,ticket,(cli,args,opts,cb)=>{
     assert.deepEqual(args.slice(0,4),['queue','--thread',id,'--message']);
-    assert.ok(!opts.shell&&args[4].includes(ticket)&&args[4].includes('envoy_note')&&!args[4].includes('envoy_tasks'));
+    assert.ok(!opts.shell);
+    assert.equal(args[4],`Envoy 同端咨询请求，请用 agent_envoy_local 的 envoy_note(ticket="${ticket}") 读取并按返回指引处理（用户新任务优先）。`);
     cb(null,'Queued message '+randomUUID()+' for thread '+id+'.');
   }));
 });
@@ -329,7 +334,8 @@ test('default-on reverse review reaches one Codex main, respects per-group opt-o
   await assert.rejects(f.reply({lease,content:'pass'+'word=unshareable'}),/CHECK_CONTENT/);
   const replied=await f.reply({lease,content:'reviewed'});
   assert.equal(replied.status,'REPLIED');
-  assert.match(replied.instruction,/2-3 line summary/i);
+  assert.match(received.instruction,/只在 REVIEW.*handoff.*只读.*不授予操作权限.*envoy_read_file.*本轮 attachments.*局部读取须说明范围.*envoy_get_attachment.*不授权.*ticket、lease 和 content 回复一次/);
+  for(const out of [received,replied])assert.match(out.instruction,/当前主对话.*2～3 行极简中文.*对方问了什么.*核心结论.*拍板.*不要全文复述/);
   assert.doesNotMatch(replied.instruction,/Reply only ✓/);
   await assert.rejects(f.reply({lease,content:'again'}),/INVALID_TICKET/);
   await assert.rejects(f.ask(),/REVIEW_DUPLICATE/);
@@ -442,14 +448,11 @@ test('reverse requests and existing return receipts share a single writer, prese
   await f.exec(f.c[0],'review',{ticket:f.posts[5][1],lease:c4.lease,content:'done 4'});
   assert.equal(f.d.status().groups[0].reverse.queued,0);
 });
-test('Codex review wake is a fixed notification and includes a usable fallback path only',async()=>{
+test('Codex review wake is a fixed notification and contains only the ticket and tool route',async()=>{
   const id=randomUUID(),ticket=randomUUID();
   await enqueueReview(id,ticket,(_file,args,_options,cb)=>{
     assert.deepEqual(args.slice(0,4),['queue','--thread',id,'--message']);
-    assert.ok(args[4].includes(ticket)&&args[4].includes('envoy_review')&&args[4].includes('node ~/.local/share/envoy-desktop/desktop/codex.mjs'));
-    assert.ok(args[4].includes('envoy_read_file')&&args[4].includes('envoy_get_attachment'));
-    assert.ok(args[4].includes('禁止读取本机磁盘路径')&&args[4].includes('修改文件')&&args[4].includes('继续委派或转发'));
-    assert.ok(args[4].includes('2～3 行极简中文')&&!args[4].includes('只回 ✓'));
+    assert.equal(args[4],`Envoy 配对评审请求，请用 agent_envoy_local 的 envoy_review(ticket="${ticket}") 读取并按返回指引处理（用户新任务优先）。`);
     assert.ok(!args[4].includes(secret));cb(null,'Queued message test for thread '+id+'.');
   });
   assert.throws(()=>enqueueReview(id,'bad'),/INVALID_WAKE/);

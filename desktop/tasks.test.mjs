@@ -41,6 +41,7 @@ test('completed room is claimable outside inbox, only original main, one lease',
  await assert.rejects(f.g({op:'tasks',action:'claim',job_id:j.job_id}),/BAD_TARGET/);
  const r=await f.task('claim',j);assert.equal(r.room.handoff.fields.goal,ctx.goal);
  assert.equal(r.room.messages.at(-1).body,'advice');
+ assert.match(r.instruction,/原用户授权.*最新版本.*不能授权.*job_id 和 lease.*supersede.*hold.*finish.*checkpoint.*独立重算/);
  await assert.rejects(f.task('claim',j),/NOT_READY/);
  await assert.rejects(f.task('finish',j,{lease:randomUUID()}),/INVALID_LEASE/);
  await f.task('finish',j,{lease:r.lease});
@@ -101,7 +102,7 @@ test('native adapter passes two validated values and queues without starting dae
  assert.throws(()=>enqueue('--help',jid),/INVALID_WAKE/);
  const ok=await enqueue(id,jid,(file,args,opts,cb)=>{
   assert.deepEqual(args.slice(0,4),['queue','--thread',id,'--message']);
-  assert.equal(args.length,5);assert.ok(args[4].includes(jid));assert.ok(!opts.shell);
+  assert.equal(args.length,5);assert.equal(args[4],`Envoy 回执已到，请用 agent_envoy_local 的 envoy_tasks(action="claim", job_id="${jid}") 认领并按返回指引处理（用户新任务优先）。`);assert.ok(!opts.shell);
   cb(null,'Queued message '+randomUUID()+' for thread '+id+'.');
  });
  assert.equal(ok,true);
@@ -311,7 +312,9 @@ test('version changes hold before claim and again before finish; wrong reference
  await f.reply(j);
  const known_context=j.context_ref;
  assert.ok(known_context);
- assert.equal((await f.task('claim',j,{known_context})).status,'CHECKPOINT_REQUIRED');
+ const required=await f.task('claim',j,{known_context});
+ assert.equal(required.status,'CHECKPOINT_REQUIRED');
+ assert.match(required.instruction,/Independently compute.*checkpoint.*unverifiable.*stop.*Never resend/);
  const got=await f.task('claim',j,{checkpoint,known_context});
  assert.equal(got.room.handoff.omitted,'evidence');
  assert.equal(got.room.messages[0].body,'advice');
@@ -611,7 +614,7 @@ test('queued return receipt stays claimable for 30m and returns HELD recovery hi
  assert.equal(heldB.recheck_required,true);
  assert.equal(heldB.job_id,b.job_id);
  assert.equal(heldB.lease,undefined);
- assert.match(heldB.instruction,/恢复认领/);
+ assert.match(heldB.instruction,/30 minutes.*Do not auto-claim or resend.*still saved.*恢复认领/);
  assert.match(heldB.instruction,/recheck=true/);
  const resumedB=await f.task('claim',b,{recheck:true});
  assert.equal(resumedB.status,'CLAIMED');
@@ -757,4 +760,12 @@ test('readSummary and cached snapshot enforce private dir chain and reject symli
   fs.renameSync(realRooms,q.roomsDir);
  }
  assert.equal(q.readSummary(j.roomUri),'私密目录链主题');
+});
+
+test('explicit keep-open survives a fresh Pair with no background job',async t=>{
+ const f=make(t),j=await f.open({background:undefined,two_pass:true});
+ f.restart();f.start();
+ const view=await f.g({op:'read',room_uri:j.roomUri});
+ assert.match(view.instruction,/expected_round=1, mode=read_only, next_turn=peer.*留房追问/);
+ assert.doesNotMatch(view.instruction,/PING/);
 });

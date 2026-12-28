@@ -101,12 +101,12 @@ test('two-pass is explicit and only holds the first reply open',async t=>{
   assert.equal((await c({...req,max_rounds:2})).status,'BAD_REVIEW_MODE');
   assert.equal((await g(req)).status,'TWO_PASS_UNAVAILABLE');
   const {roomUri:room_uri}=await c(req);
-  assert.match(notes[0],/mode=read_only, next_turn=peer/);
+  assert.match((await g({op:'read',room_uri})).instruction,/mode=read_only, next_turn=peer/);
   assert.ok(!notes[0].includes(context.goal));
   await g({op:'send',room_uri,expected_round:1,content:'one'});
   await c({op:'handoff',room_uri,expected_round:2,content:'check again'});
   assert.doesNotMatch(notes[1],/mode=read_only, next_turn=peer/);
-  assert.match(notes[1],/mode=done, next_turn=done/);
+  assert.match((await g({op:'read',room_uri})).instruction,/expected_round=3, mode=done, next_turn=done/);
 });
 
 test('long CJK with escaping survives actual socket, digest, reply and delta without resending',async t=>{

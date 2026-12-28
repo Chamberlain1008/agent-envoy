@@ -44,6 +44,14 @@ export function panelHealth(path=socketPath){
   return rpc('diagnostic',undefined,{op:'health'},path);
 }
 export async function call(role,id,args,path=socketPath){
+  const wake=args.op==='review'||args.op==='note'||args.op==='tasks'&&args.action==='claim';
+  if(!wake)return invoke(role,id,args,path);
+  // Include bridge refusals (expired tickets, stale claims, busy pairs).
+  const out=await invoke(role,id,args,path).catch(()=>({status:'PANEL_OFFLINE',isError:true}));
+  if(!out.isError)return out;
+  return {...out,instruction:'Stop. Do not resend.'+(out.instruction?' '+out.instruction:'')};
+}
+async function invoke(role,id,args,path){
   if(typeof id!=='string'||!uuid.test(id))return {status:'NO_THREAD_ID',role,isError:true};
   // Internal callers historically receive the complete room when they omit
   // detail. Only the CLI and MCP choose lean as their presentation default.

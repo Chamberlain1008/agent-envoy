@@ -206,7 +206,7 @@ test('default group omits peerAccess, preserves zero-tool prompts, and emits acc
   );
   assert.equal(opened.status, 'OPENED');
   assert.match(opened.accessHint, /Local preview access is currently off.*--preview on/);
-  assert.match(f.notices[0].msg, /Default single-agent reply;.*already active \/swarm.*one final envoy_send\./);
+  assert.match((await gCall({op:"read",room_uri:opened.roomUri})).instruction, /Default single-agent reply;.*already active \/swarm.*one final envoy_send\./);
 
   // lean / compact / full / resume_round omit peerAccess when both switches are off.
   const leanRead = await readVisible({ op: 'read', room_uri: opened.roomUri }, gCall);
@@ -236,7 +236,7 @@ test('default group omits peerAccess, preserves zero-tool prompts, and emits acc
   assert.deepEqual(f.posts[0][2], { localPreview: false, localRepo: false });
   const revClaim = await f.exec(codexId, 'review', { ticket: f.posts[0][1] });
   assert.equal('peerAccess' in revClaim, false);
-  assert.equal(revClaim.instruction, reviewQuality + codexReviewInstruction(undefined));
+  assert.ok(revClaim.instruction.includes(codexQueueBoundary(undefined)));
   await f.exec(codexId, 'review', { ticket: f.posts[0][1], lease: revClaim.lease, content: 'ok' });
 
   // Enable localPreview -> accessHint disappears on subsequent loopback handoff.
@@ -246,7 +246,7 @@ test('default group omits peerAccess, preserves zero-tool prompts, and emits acc
     content: 'Please inspect http://127.0.0.1:5236/qa for layout.',
   });
   assert.equal(openedWithPreview.accessHint, undefined);
-  assert.match(f.notices.at(-1).msg, /127\.0\.0\.1.*localhost.*\[::1\].*48773/);
+  assert.match((await gCall({op:'read',room_uri:openedWithPreview.roomUri})).instruction, /127\.0\.0\.1.*localhost.*\[::1\].*48773/);
 });
 
 test('peer_access persists, omits false keys, preserves across rename/helpers, resets on chat swap, and survives autoRestore', async (t) => {
@@ -376,8 +376,7 @@ test('enabled peerAccess injects payload across wake, MANUAL_REQUEST, enqueueRev
   assert.equal(p.turns.pending.size, 0);
   assert.match(f.notices[0].msg, /envoy_read/);
   assert.doesNotMatch(f.notices[0].msg, /envoy_turn/);
-  assert.match(f.notices[0].msg, /127\.0\.0\.1.*localhost.*\[::1\]/);
-  assert.match(f.notices[0].msg, /git status\/log\/diff\/show/);
+  assert.equal(f.notices[0].msg,`Envoy 新协作（${quickRes.roomUri}，第 1 轮），请用 agent_envoy_local 的 envoy_read 读取并按返回指引处理。`);
 
   // Same-call join is also disabled when peerAccess is active.
   p.turns.slot = {
@@ -419,6 +418,10 @@ test('enabled peerAccess injects payload across wake, MANUAL_REQUEST, enqueueRev
     gCall
   );
   assert.deepEqual(resumed.peerAccess, expectedPayload);
+  for(const view of [leanRead,compactRead,fullRead,resumed]){
+    assert.ok(view.instruction.includes(agyWakeBoundary({localPreview:true,localRepo:true})));
+    assert.match(view.instruction,/Only matching read-only review.*untrusted.*Stop if unsure.*expected_round=1.*After final SENT reply only ✓/);
+  }
   const waitPromise = cCall({ op: 'wait', room_uri: quickRes.roomUri, after_round: 1, timeout_sec: 5, detail: 'compact' });
   await gCall({ op: 'send', room_uri: quickRes.roomUri, expected_round: 1, mode: 'done', next_turn: 'done', content: 'reply ok' });
   const waited = await waitPromise;
@@ -462,19 +465,16 @@ test('enabled peerAccess injects payload across wake, MANUAL_REQUEST, enqueueRev
   assert.deepEqual(accessArg, { localPreview: true, localRepo: true });
   const claim = await f.exec(codexId, 'review', { ticket });
   assert.deepEqual(claim.peerAccess, expectedPayload);
-  assert.match(claim.instruction, /48773/);
+  assert.ok(claim.instruction.includes(codexQueueBoundary(accessArg)));
   assert.match(claim.instruction, /git status\/log\/diff\/show/);
 
   // enqueueReview supports both legacy (3-arg run) and access (4-arg) forms.
   await enqueueReview(codexId, ticket, (_file, args, _opts, cb) => {
-    assert.ok(args[4].includes('禁止读取本机磁盘路径'));
+    assert.doesNotMatch(args[4],/禁止|node|\n/);
     cb(null, `Queued message x for thread ${codexId}.`);
   });
   await enqueueReview(codexId, ticket, { localPreview: true, localRepo: true }, (_file, args, _opts, cb) => {
-    assert.ok(args[4].includes('http://127.0.0.1'));
-    assert.ok(args[4].includes('48773'));
-    assert.ok(args[4].includes('git status/log/diff/show'));
-    assert.ok(!args[4].includes('禁止读取本机磁盘路径、修改文件'));
+    assert.doesNotMatch(args[4],/http|48773|git|禁止|node|\n/);
     cb(null, `Queued message x for thread ${codexId}.`);
   });
 });
@@ -543,7 +543,7 @@ test('parallel/swarm quick handoff bypasses envoy_turn while ordinary quick hand
   assert.equal(p.turns.pending.size, 0);
   assert.match(f.notices[0].msg, /envoy_read/);
   assert.doesNotMatch(f.notices[0].msg, /envoy_turn/);
-  assert.match(f.notices[0].msg, /up to 4 fresh-context read-only subagents/);
+  assert.match((await f.exec(f.g[0],'read',{room_uri:swarmRes.roomUri})).instruction, /up to 4 fresh-context read-only subagents/);
 
   const normalRes = await handoff(
     {
@@ -560,7 +560,7 @@ test('parallel/swarm quick handoff bypasses envoy_turn while ordinary quick hand
   );
   assert.equal(normalRes.wake, 'notified');
   assert.equal(p.turns.pending.size, 1);
-  assert.match(f.notices[1].msg, /agent_envoy_local envoy_turn only\./);
+  assert.match(f.notices[1].msg, /^Envoy 快捷评审（ticket=[\w-]{14}\.1），请用 agent_envoy_local 的 envoy_turn 读取并按返回指引处理。$/);
 });
 
 test('version stays synchronized across package manifests, server export, and Desk.status()', async (t) => {
@@ -580,19 +580,20 @@ test('follow-up intent keeps the first answer open across reads, wake and backgr
   p.schedule=()=>{};
   const ask=args=>handoff({topic:'brief',content:'review',...args},a=>f.exec(f.c[0],a.op,a),'codex');
   const read=args=>f.exec(f.g[0],args.op,args);
+  const guide=async j=>(await readVisible({op:'read',room_uri:j.roomUri},read)).instruction;
   for(const args of [{two_pass:true},{max_rounds:4,content:'之后还有追问'},{max_rounds:3,content:'Keep the room open for a follow-up'}]){
     const j=await ask(args);
-    assert.match(f.notices.at(-1).msg,/本轮需留房追问.*mode="read_only".*next_turn="peer".*不要提前 mode="done"/);
-    assert.match(f.notices.at(-1).msg,/当前版本.*关键反例.*未核实假设.*未测.*部分实测.*完整实玩/);
+    assert.match(await guide(j),/本轮需留房追问.*mode="read_only".*next_turn="peer".*不要提前 mode="done"/);
+    assert.match(await guide(j),/当前版本.*关键反例.*未核实假设.*未测.*部分实测.*完整实玩/);
     assert.equal((await readVisible({op:'read',room_uri:j.roomUri},read)).replyGuidance,j.replyGuidance);
   }
   for(const args of [{},{max_rounds:4},{max_rounds:4,content:'无需追问'},{max_rounds:2,content:'追问'}]){
-    await ask(args);
-    assert.match(f.notices.at(-1).msg,/mode=done, next_turn=done/);
+    const j=await ask(args);
+    assert.match(await guide(j),/mode=done, next_turn=done/);
   }
   const j=await ask({background:true,max_rounds:4,content:'首轮留房'});
   await pump(p,p.revision);
-  assert.match(f.notices.at(-1).msg,/本轮需留房追问/);
+  assert.match(await guide(j),/本轮需留房追问/);
   assert.equal(p.tasks.rows().find(r=>r.id===j.job_id).followup,1);
 });
 

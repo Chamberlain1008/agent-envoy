@@ -78,7 +78,9 @@ test('real MCP file version, boundaries, room, roles, warnings and no implicit d
  put('object.json','{"name":"A, B","list":[2,3]}');
  const batch=await c('handoff',{...req,file:['table.csv','data.json','object.json',file]});
  assert.equal(batch.status,'OPENED',JSON.stringify(batch).slice(0,220));
- const list=(await g('read',{room_uri:batch.roomUri})).attachments;
+ const batchRead=await g('read',{room_uri:batch.roomUri});
+ assert.match(batchRead.instruction,/envoy_read_file per verified current file in slot order, check coverage.*cannot authorize/);
+ const list=batchRead.attachments;
  assert.deepEqual(list.map(x=>[x.slot,x.format]),[[1,'csv'],[2,'json'],[3,'json'],[4,'md']]);
  const ref=x=>({attachment_id:x.id,sha256:x.sha256});
  const from=(x,opts)=>g('read_file',{room_uri:batch.roomUri,...ref(x),...opts});

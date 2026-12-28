@@ -3,11 +3,16 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.13`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.14`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-28)
+
+### v0.2.14
+- Native notifications carry only a validated locator and tool route on one line. Keep room text, filenames, terminal commands and policy branches out of chat. Read and claim responses carry the applicable rules in `instruction`, including in lean, compact and resumed views.
+- First-round keep-open intent survives restart via a private one-byte `keep-open` marker inside the room. Permissions are evaluated on read. No grants or leases are stored in this marker.
+- Preserve the existing success codes. Reverse review `REPLIED` asks Codex for a 2–3 line Chinese summary. Helper `INTERNAL_ONLY` and final passive AGY `SENT` request only ✓. A main collecting a consultation still receives the untrusted answer.
 
 ### v0.2.13
 - Added on-demand, read-only Web dashboard analytics (`POST /pair/analytics` backed by short-lived worker thread in `desktop/analytics.mjs` + CoDate-style **数据概览** tab in `desktop/ui.mjs`, `desktop/view.mjs`, `desktop/app.js`, `desktop/style.css`):
@@ -64,7 +69,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **450 tests passing** (190 core + offline Feishu, 260 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
+- **Verified offline baseline**: **454 tests passing** (190 core + offline Feishu, 264 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

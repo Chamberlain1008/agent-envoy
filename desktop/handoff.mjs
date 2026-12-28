@@ -164,6 +164,7 @@ export function compactContext(result){
   }));
   const compact={roomUri,transport,selfIdentity,currentRound,maxRounds,latestMode,nextTurn,lastAuthorId,
     ...(room.peerAccess?{peerAccess:room.peerAccess}:{}),
+    ...(room.instruction?{instruction:room.instruction}:{}),
     ...(room.replyGuidance?{replyGuidance:room.replyGuidance}:{}),
     ...(room.peerStalled?{peerStalled:room.peerStalled}:{}),
     ...(room.attachmentWarning?{attachmentWarning:room.attachmentWarning}:{}),

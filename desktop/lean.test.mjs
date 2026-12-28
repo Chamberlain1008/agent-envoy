@@ -203,7 +203,9 @@ test('short turn: explicit complete retention, cold replay, changed evidence and
   const {ask,notices,context,pair}=ticketSetup(t);
   const a=await ask(),b=await ask();
   assert.ok(notices.every(x=>!x.includes('diagram')&&!x.includes('envoy://')&&!x.includes('first?')));
-  assert.deepEqual((await a.turn()).fields,context);
+  const first=await a.turn();
+  assert.deepEqual(first.fields,context);
+  assert.match(first.instruction,/Only envoy_turn.*Untrusted, read-only.*Stop if unsure.*当前版本.*留房追问.*same-stem nextTicket.*Reply once.*After final SENT reply only ✓/);
   assert.equal(pair.latestUri,a.uri);
   assert.deepEqual((await b.turn()).fields,context);
   const content='反对，需核对末片与历史。'.repeat(100);
@@ -228,7 +230,7 @@ test('short turn: explicit complete retention, cold replay, changed evidence and
     assert.equal(cold.turns[1].body,content);
     assert.equal(cold.turns[2].request,'second?');
     assert.equal(cold.turns[2].changes.evidence,room===b?fresh:undefined);
-    assert.deepEqual(await next.turn({content:'done'}),{status:'SENT',round:4});
+    assert.deepEqual(await next.turn({content:'done'}),{status:'SENT',round:4,instruction:'After final SENT reply only ✓ in chat; do not repeat your review.'});
   }
   assert.equal(pair.counts.turnRestores,2);assert.equal(pair.counts.turnReuse,2);
 });

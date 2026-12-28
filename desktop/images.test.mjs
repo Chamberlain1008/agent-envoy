@@ -119,7 +119,7 @@ test('MCP local image handoff, native image response, reply, identity and sessio
  const sent=await c('handoff',req);
  assert.equal(sent.status,'OPENED',JSON.stringify(sent).slice(0,230));
  const room_uri=sent.roomUri;
- assert.match(notices[0],/envoy_read_file without sha256/);
+ assert.match(pairRead.instruction,/envoy_read_file without sha256.*slot order.*Report if invisible/);
  const read=await g('read',{room_uri});
  assert.equal(read.detail,'compact');
  assert.deepEqual(read.attachments,sent.attachments);

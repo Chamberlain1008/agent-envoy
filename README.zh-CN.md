@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.13：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.14：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.2.14** · 桌面唤醒消息缩为一行，只显示工具入口和任务、票据或房间定位信息。读取后，工具回包会给出权限边界、附件核验和异常恢复步骤。反向评审提交后，Codex 用两三行中文同步结论，Antigravity 和同端助手完成被动评审后只回 ✓。
 
 **v0.2.13** · 已保存组合新增按需只读的「**数据概览**」页签：仅在点击切入时调用 `POST /pair/analytics`（不在首屏、`/status` 心跳或切组时扫描日志），汇总累计传话量（`o200k_base`）、占 Codex 有效新增比例与缓存命中率（缺日志或分母为 0 时降级提示）、跨窗闭环率、中位回信与等认领耗时，以及默认收口最近 5 条的房间明细。底部注脚明确说明 Antigravity 本地仅记录步数、不含底层总账本。
 
@@ -178,7 +180,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**450 项测试全部通过**（190 项核心与离线飞书测试、260 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**454 项测试全部通过**（190 项核心与离线飞书测试、264 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

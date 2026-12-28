@@ -146,7 +146,9 @@ test('isolated panel, origin validation, MCP identity, live waits and pause',asy
  assert.equal((await c('review',{ticket,lease:received.lease,content:'Synthetic feedback'})).status,'REPLIED');
  const answer=await g('read',{room_uri:request.roomUri,after_round:1,timeout_sec:2});
  assert.equal(answer.status,'DONE');assert.equal(answer.room.messages[0].body,'Synthetic feedback');
- assert.equal((await c('review',{ticket})).status,'INVALID_TICKET');
+ const staleReview=await c('review',{ticket});
+ assert.equal(staleReview.status,'INVALID_TICKET');
+ assert.match(staleReview.instruction,/Stop. Do not resend/);
  // A single MCP call sends and waits while leaving the pair free for Codex.
  let signal;
  const posted=new Promise(r=>signal=r);
@@ -257,6 +259,10 @@ test('MCP background returns immediately and a completed review wakes just the s
  await until(posts);assert.deepEqual(posts,[[codex,job.job_id]]);
  const result=await invoke('tasks',{action:'claim',job_id:job.job_id});
  assert.equal(result.status,'CLAIMED');
+ assert.match(result.instruction,/原用户授权.*job_id 和 lease.*supersede.*hold.*finish.*checkpoint/);
+ const duplicate=await invoke('tasks',{action:'claim',job_id:job.job_id});
+ assert.equal(duplicate.status,'NOT_READY');
+ assert.match(duplicate.instruction,/Stop. Do not resend/);
  assert.equal((await invoke('tasks',{action:'finish',job_id:job.job_id,lease:result.lease})).status,'FINISHED');
 });
 
