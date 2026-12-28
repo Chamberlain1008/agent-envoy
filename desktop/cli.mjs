@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const RUNTIME_DESKTOP_FILES = [
   'access.mjs',
+  'analytics.mjs',
   'app.js',
   'catalog.mjs',
   'cli.mjs',

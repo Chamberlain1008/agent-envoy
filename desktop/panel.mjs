@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { enqueue,enqueueConsult,enqueueReview } from './codex-queue.mjs';
 import { desktopNotify } from './stall.mjs';
 import {checkForUpdate,updateNotice} from './update-check.mjs';
+import {createAnalytics} from './analytics.mjs';
 import {Desk} from './desk.mjs';
 
 // Hold one conditional request while the visible tab is idle. Events wake it
@@ -177,6 +178,7 @@ async function crossDevice(route,data,{runner,dist=new URL('../dist/',import.met
 }
 
 export function servers(pair,port=48773,options={}){
+  const analytics=createAnalytics(pair,options.analyticsHome);
   let reloading=false;
   const supervised=process.env.ENVOY_SUPERVISED==='1'||typeof options.onReload==='function';
   const shutdown=async()=>{
@@ -212,11 +214,12 @@ export function servers(pair,port=48773,options={}){
         return res.end(body);
       }
       if(req.headers['x-envoy-panel']!==csrf)return json(res,{},403);
-      if(req.url==='/pair/preview-reply'){
+      if(req.url==='/pair/preview-reply'||req.url==='/pair/analytics'){
         if(req.method!=='POST'||req.headers.origin!=='http://'+host||
            req.headers['sec-fetch-site']!=='same-origin'||req.headers['content-type']!=='application/json')
           return json(res,{},403);
-        const reply=await pair.previewReply(await input(req,512));
+        const data=await input(req,512);
+        const reply=req.url==='/pair/analytics'?await analytics(data):await pair.previewReply(data);
         return committed()?json(res,reply):json(res,{},503);
       }
       if(req.method==='GET'&&req.url==='/status')return panelStatus(req,res,pair);

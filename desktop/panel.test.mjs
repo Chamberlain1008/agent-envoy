@@ -454,3 +454,32 @@ test('status wakes on newer release only and remains available offline',async t=
   assert.deepEqual(data.update,{latestVersion:'9.0.0',releaseUrl,
     upgradeCommand:'npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes'});
 });
+
+test('analytics uses preview security gates, strict input and read-only group scope',async t=>{
+  const {d,post,get,make,origin,headers,c,g,posts}=await setup(t,{analyticsHome:join(tmpdir(),uuid())});
+  const groupId=(await (await post(make(0))).json()).selected;
+  const other=(await (await post(make(1))).json()).selected;
+  const url=origin+'/pair/analytics',data={groupId};
+  const request=(body=data,extra={})=>fetch(url,{method:'POST',headers:{...headers,'Sec-Fetch-Site':'same-origin',...extra},body:JSON.stringify(body)});
+  for(const extra of [{Origin:'null'},{Origin:'https://invalid.example'},{'x-envoy-panel':'bad'},
+    {'Sec-Fetch-Site':'none'},{'Content-Type':'text/plain'}])assert.equal((await request(data,extra)).status,403);
+  assert.equal((await fetch(url,{headers})).status,403);
+  assert.equal((await fetch(url,{method:'POST',headers,body:'{}'})).status,403);
+  for(const bad of [null,{},[],{groupId:'../'},{groupId:uuid()},{...data,refresh:1},{...data,path:'x'}])
+    assert.equal((await request(bad)).status,409);
+  const p=d.pairs.get(groupId);
+  p.schedule=()=>{};
+  const j=await c(0,{op:'handoff',topic:'analytics-topic',content:'private-brief',background:true});
+  await g(0,{op:'send',room_uri:j.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'private-answer'});
+  const before=p.tasks.rows(),count=posts.length;
+  const res=await request({...data,refresh:true});
+  assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');
+  const raw=await res.text();
+  assert.doesNotMatch(raw,/private-|envoy:\/\/|lease|checkpoint/);
+  const report=JSON.parse(raw);
+  assert.equal(report.roomsClosed,1);assert.equal(report.rooms[0].summary,'analytics-topic');
+  assert.equal((await (await request({groupId:other})).json()).roomsTotal,0);
+  assert.deepEqual(p.tasks.rows(),before);assert.equal(posts.length,count);
+  assert.doesNotMatch(await (await get()).text(),/analytics-topic|envoyTotalTokens/);
+  assert.doesNotMatch(await (await fetch(origin+'/list',{headers})).text(),/envoyTotalTokens/);
+});

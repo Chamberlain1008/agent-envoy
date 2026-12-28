@@ -94,6 +94,7 @@ test('compiled payload is independent, startup gated and app icons local', {skip
   assert.equal(run().stdout.trim(),'true');
   assert.equal(read(join(m.dest,'SKILL.md')),read('SKILL.md'));
   assert.ok(read(join(m.dest,'dist/guide.js')));
+  assert.equal(read(join(m.dest,'desktop/analytics.mjs')),read('desktop/analytics.mjs'));
   const page=read(join(m.dest,'desktop/index.html'));
   assert.match(page,/data:image\/svg/);
   assert.ok(!read(join(base,'payload/desktop/index.html')).includes('image/png;base64'));

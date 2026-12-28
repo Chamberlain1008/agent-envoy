@@ -62,6 +62,9 @@ export class RoomStats{
     else if(r.since!==undefined){r.replyMs.push(Math.round(now-r.since));delete r.since}
     r.lastRound=round;
   }
+  claims(){
+    return new Map([...this.#items].filter(([,r])=>r.claimedAt!=null).map(([uri,r])=>[uri,r.claimedAt]));
+  }
   report(uri){
     const row=this.#items.get(uri);
     if(!row)return unavailable;
