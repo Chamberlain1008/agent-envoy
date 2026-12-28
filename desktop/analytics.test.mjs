@@ -66,20 +66,27 @@ test('aggregate all bodies, first peer reply and valid pickup times, only latest
   assert.equal(empty.roomsTotal,0);assert.equal(empty.closureRate,null);assert.equal(empty.medianReplyMs,null);
 });
 
-test('stream cumulative Codex usage, respect TTL, force refresh and reject unsafe logs',async t=>{
-  const f=fixture(t),root=join(f.dir,'.codex'),folder=join(root,'sessions','2026');
+const line=i=>JSON.stringify({type:'event_msg',payload:{type:'token_count',info:{total_token_usage:{
+  input_tokens:i,cached_input_tokens:100,output_tokens:11,reasoning_output_tokens:5}}}})+'\n';
+const meta=id=>JSON.stringify({type:'session_meta',payload:{id}})+'\n';
+function codexLog(f){
+  const root=join(f.dir,'.codex'),folder=join(root,'sessions','2026');
   mkdir(folder);
   const log=join(folder,'rollout-'+f.codex+'.jsonl');
   const db=new DatabaseSync(join(root,'state_5.sqlite'));
   db.exec('CREATE TABLE threads(id,rollout_path)');
   db.prepare('INSERT INTO threads VALUES(?,?)').run(f.codex,log);db.close();
+  return log;
+}
+
+test('read 0644 Codex logs, respect TTL, force refresh and reject unsafe logs',async t=>{
+  const f=fixture(t),log=codexLog(f);
   const agy=join(f.dir,'.gemini/antigravity');mkdir(agy);
   const catalog=new DatabaseSync(join(agy,'conversation_summaries.db'));
   catalog.exec('CREATE TABLE conversation_summaries(conversation_id,not_fully_idle,status,killed,step_count); CREATE TABLE conversations_fts(conversation_id,archived)');
   catalog.prepare("INSERT INTO conversation_summaries VALUES(?,0,'CASCADE_RUN_STATUS_IDLE',0,13)").run(f.agy);catalog.close();
-  const line=i=>JSON.stringify({type:'event_msg',payload:{type:'token_count',info:{total_token_usage:{
-    input_tokens:i,cached_input_tokens:100,output_tokens:11,reasoning_output_tokens:5}}}})+'\n';
-  fs.writeFileSync(log,line(120)+'x'.repeat(2200000)+'\n'+line(300)+'{partial',{mode:0o600});
+  fs.writeFileSync(log,meta(f.codex)+line(120)+'x'.repeat(2200000)+'\n'+line(300)+'{partial',{mode:0o600});
+  fs.chmodSync(log,0o644);
   f.add(1);
   const a=await f.run();
   assert.deepEqual(a.codex,{available:true,totalInputTokens:300,cachedInputTokens:100,outputTokens:11,
@@ -92,12 +99,36 @@ test('stream cumulative Codex usage, respect TTL, force refresh and reject unsaf
   assert.equal((await f.run()).codex.totalInputTokens,500);
   fs.writeFileSync(log,line(600));
   assert.equal((await f.run(true)).codex.totalInputTokens,600);
-  fs.chmodSync(log,0o644);
+  fs.chmodSync(log,0o666);
   assert.deepEqual((await f.run(true)).codex,{available:false});
   fs.chmodSync(log,0o600);fs.renameSync(log,log+'.real');fs.symlinkSync(log+'.real',log);
   assert.deepEqual((await f.run(true)).codex,{available:false});
   fs.unlinkSync(log);
   assert.deepEqual((await f.run(true)).codex,{available:false});
+});
+
+test('reject a mismatched multi-block session header before reading the tail',async t=>{
+  const f=fixture(t),log=codexLog(f);
+  fs.writeFileSync(log,' '.repeat(300000)+meta(randomUUID())+line(500),{mode:0o600});
+  assert.deepEqual((await f.run()).codex,{available:false});
+});
+
+test('read the newest valid cumulative count across blocks in a sparse 2 GiB log',async t=>{
+  const f=fixture(t),log=codexLog(f);
+  fs.writeFileSync(log,meta(f.codex)+line(120),{mode:0o600});
+  fs.truncateSync(log,2**31);
+  fs.appendFileSync(log,'\n'+line(300)+' '.repeat(300000)+line(500)+
+    'x'.repeat(2200000)+'\n'+line(-1)+'{partial');
+  const start=performance.now();
+  assert.equal((await f.run()).codex.totalInputTokens,500);
+  t.diagnostic('Sparse log including worker startup: '+Math.round(performance.now()-start)+' ms');
+});
+
+test('ignore a partial line at the 64 MiB scan boundary and counts before it',async t=>{
+  const f=fixture(t),log=codexLog(f);
+  fs.writeFileSync(log,meta(f.codex)+line(120)+'invalid'+line(300),{mode:0o600});
+  fs.truncateSync(log,fs.statSync(log).size-line(300).length+64*1024*1024);
+  assert.deepEqual((await f.run()).codex,{available:false});
 });
 
 test('reject unsafe directory chain, linked room, metadata and message',async t=>{
@@ -107,8 +138,9 @@ test('reject unsafe directory chain, linked room, metadata and message',async t=
   }
   fs.chmodSync(f.add(5).path,0o755);
   f.add(6);
+  fs.chmodSync(join(f.add(7).path,'room.json'),0o644);
   const result=await f.run();
-  assert.equal(result.roomsTotal,1);assert.equal(result.skippedRooms,5);
+  assert.equal(result.roomsTotal,1);assert.equal(result.skippedRooms,6);
   fs.chmodSync(f.root,0o755);
   await assert.rejects(f.run(true),/UNAVAILABLE/);
   fs.chmodSync(f.root,0o700);

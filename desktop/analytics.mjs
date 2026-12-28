@@ -25,11 +25,11 @@ function directory(path,mask=0o077){
 function regular(s,limit,mask=0o077){
   ensure(s.isFile()&&s.nlink===1&&s.uid===process.getuid()&&!(s.mode&mask)&&s.size<=limit,'UNSAFE_FILE');
 }
-function read(path,limit,fn){
+function read(path,limit,fn,mask=0o077){
   const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try{
     const s=fstatSync(fd);
-    regular(s,limit);
+    regular(s,limit,mask);
     return fn(fd,s);
   }finally{closeSync(fd)}
 }
@@ -125,42 +125,56 @@ async function aggregate({dir,key,claims}){
     medianReplyMs:median(replies),medianPickupWaitMs:median(waits),rooms,skippedRooms};
 }
 
-// Bound both the snapshot and individual lines. Skip huge tool/image events.
+function parseLine(bytes){
+  try{return JSON.parse(bytes.toString())}catch{return}
+}
+function tokenUsage(event){
+  const p=event?.payload;
+  if(event?.type!=='event_msg'||p?.type!=='token_count')return;
+  const u=p.info?.total_token_usage;
+  if(!u)return;
+  const {input_tokens:i,cached_input_tokens:c,output_tokens:o,reasoning_output_tokens:r}=u;
+  if(![i,c,o].every(valid)||r!=null&&!valid(r))return;
+  return {available:true,totalInputTokens:i,cachedInputTokens:c,outputTokens:o,reasoningOutputTokens:r??null,
+    effectiveNewTokens:Math.max(0,i-c)+o,cacheHitRate:percent(c,i)};
+}
 function usage(fd,size,id){
-  const buf=Buffer.alloc(65536),limit=2*1024*1024;
-  const pending=Buffer.alloc(limit);
-  let used=0,skip=false,last;
-  function line(b){
-    let event;
-    try{event=JSON.parse(b.toString())}catch{return}
-    const p=event?.payload;
-    if(event?.type==='session_meta')ensure(p?.id===id,'WRONG_THREAD');
-    if(event?.type!=='event_msg'||p?.type!=='token_count')return;
-    const u=p.info?.total_token_usage;
-    if(!u)return;
-    const {input_tokens:i,cached_input_tokens:c,output_tokens:o,reasoning_output_tokens:r}=u;
-    if(![i,c,o].every(valid)||r!=null&&!valid(r))return;
-    last={available:true,totalInputTokens:i,cachedInputTokens:c,outputTokens:o,reasoningOutputTokens:r??null,
-      effectiveNewTokens:Math.max(0,i-c)+o,cacheHitRate:percent(c,i)};
+  const block=Buffer.alloc(256*1024),limit=2*1024*1024;
+  const pending=Buffer.alloc(limit+1);
+  // Check the thread before trusting any cumulative count, even on huge logs.
+  for(let pos=0;pos<size&&pos<=limit;){
+    const n=readSync(fd,pending,pos,Math.min(block.length,size-pos,pending.length-pos),pos);
+    ensure(n>0,'SHORT_READ');
+    const nl=pending.subarray(pos,pos+n).indexOf(10);
+    if(nl>=0||pos+n===size){
+      const end=pos+(nl<0?n:nl);
+      const first=end<=limit&&parseLine(pending.subarray(0,end));
+      if(first?.type==='session_meta')ensure(first.payload?.id===id,'WRONG_THREAD');
+      break;
+    }
+    pos+=n;
   }
-  for(let pos=0;pos<size;){
-    const n=readSync(fd,buf,0,Math.min(size-pos,buf.length),pos);
-    ensure(n>0,'SHORT_READ');pos+=n;
-    const chunk=buf.subarray(0,n);
-    let start=0;
-    while(start<n){
-      const nl=chunk.indexOf(10,start),end=nl<0?n:nl;
-      if(used+end-start>limit)skip=true;
-      if(!skip){
-        used+=chunk.copy(pending,used,start,end);
-        if(nl>=0)line(pending.subarray(0,used));
+
+  // Prepend fragments as bytes so split UTF-8 and oversized lines stay bounded.
+  const floor=Math.max(0,size-64*1024*1024);
+  let used=0;
+  for(let pos=size;pos>floor;){
+    const n=Math.min(block.length,pos-floor);
+    pos-=n;
+    ensure(readSync(fd,block,0,n,pos)===n,'SHORT_READ');
+    for(let end=n;end>0;){
+      const nl=block.lastIndexOf(10,end-1),start=nl+1;
+      used+=end-start;
+      if(used<=limit)block.copy(pending,limit-used,start,end);
+      if(nl<0&&pos>0)break; // Never parse a partial line at the window boundary.
+      if(used&&used<=limit){
+        const result=tokenUsage(parseLine(pending.subarray(limit-used,limit)));
+        if(result)return result;
       }
-      if(nl<0)break;
-      used=0;skip=false;start=nl+1;
+      used=0;
+      end=nl;
     }
   }
-  if(!skip&&used)line(pending.subarray(0,used));
-  return last;
 }
 function ledger({home,codex,previous}){
   try{
@@ -177,12 +191,12 @@ function ledger({home,codex,previous}){
     let folder=sessions;
     directory(folder,0o022);
     for(const part of parts.slice(0,-1)){folder=join(folder,part);directory(folder,0o022)}
-    return read(path,256*1024*1024,(fd,s)=>{
+    return read(path,Infinity,(fd,s)=>{
       const stamp=[s.dev,s.ino,s.mtimeMs,s.size].join(':');
       if(previous?.stamp===stamp)return previous;
       const result=usage(fd,s.size,codex);
       return result?{stamp,result}:null;
-    });
+    },0o022);
   }catch{return null}
 }
 function steps({home,agy}){
