@@ -413,3 +413,111 @@ test('subagent labels follow the active wait and yield to a stall',async()=>{
   assert.equal(subagentLabel(group,job),undefined);
   assert.equal(memberStatus(group,'agy').tone,'warn');
 });
+
+test('analyticsMetrics formats populated metrics, fallbacks, skipped rooms and boundaries',async()=>{
+  const {analyticsMetrics}=await import('./ui.mjs');
+  const cards=analyticsMetrics({
+    roomsTotal:10,roomsClosed:10,closureRate:100,envoyTotalTokens:18420,envoyAvgTokensPerRoom:1842,
+    medianReplyMs:730000,medianPickupWaitMs:68000,skippedRooms:0,
+    codex:{available:true,totalInputTokens:120000000,cachedInputTokens:118800000,outputTokens:19868,effectiveNewTokens:1219868,cacheHitRate:99,envoySharePct:1.51}
+  });
+  assert.deepEqual(cards.map(({id,label,value,sub,muted})=>({id,label,value,sub,muted})),[
+    {id:'tokens',label:'累计传话',value:'18,420 tokens',sub:'均 1,842 / 房',muted:false},
+    {id:'share',label:'占 Codex 有效新增',value:'1.51%',sub:'缓存命中 99.0%',muted:false},
+    {id:'closure',label:'跨窗闭环',value:'10 / 10',sub:'闭环率 100%',muted:false},
+    {id:'latency',label:'中位耗时',value:'回信 12 分 10 秒',sub:'等认领 1 分 8 秒',muted:false}
+  ]);
+
+  const missing=analyticsMetrics({
+    roomsTotal:0,roomsClosed:0,closureRate:null,envoyTotalTokens:0,envoyAvgTokensPerRoom:null,
+    medianReplyMs:null,medianPickupWaitMs:null,skippedRooms:2,codex:{available:false}
+  });
+  assert.deepEqual(missing.map(c=>[c.value,c.sub,c.muted]),[
+    ['0 tokens','暂无传话记录',true],
+    ['—','未读取到 Codex 日志',true],
+    ['0 / 0','暂无房间记录 · 跳过 2 条异常',true],
+    ['—','暂无等待样本',true]
+  ]);
+
+  const zeroDenom=analyticsMetrics({
+    roomsTotal:8,roomsClosed:7,closureRate:87.5,envoyTotalTokens:500,envoyAvgTokensPerRoom:63,
+    medianReplyMs:42000,medianPickupWaitMs:null,skippedRooms:1,
+    codex:{available:true,effectiveNewTokens:0,cacheHitRate:null,envoySharePct:null}
+  });
+  assert.equal(zeroDenom[1].value,'—');
+  assert.equal(zeroDenom[1].sub,'暂无有效分母');
+  assert.equal(zeroDenom[1].muted,true);
+  assert.equal(zeroDenom[2].sub,'闭环率 87.5% · 跳过 1 条异常');
+  assert.equal(zeroDenom[3].value,'回信 42 秒');
+  assert.equal(zeroDenom[3].sub,'暂无等待样本');
+
+  const tinyShare=analyticsMetrics({
+    roomsTotal:1,roomsClosed:1,closureRate:100,envoyTotalTokens:12,envoyAvgTokensPerRoom:12,
+    medianReplyMs:5000,medianPickupWaitMs:3000,skippedRooms:0,
+    codex:{available:true,effectiveNewTokens:500000,cacheHitRate:null,envoySharePct:0}
+  });
+  assert.equal(tinyShare[1].value,'<0.01%');
+  assert.equal(tinyShare[1].sub,'有效新增 500,000');
+  assert.equal(tinyShare[1].muted,false);
+});
+
+test('formatAnalyticsRoom, direction, timing, footnote and 5-row collapse work cleanly',async()=>{
+  const {formatAnalyticsRoom,roomDirection,roomTiming,analyticsFootnote,splitEndedItems,ENDED_PREVIEW_LIMIT}=await import('./ui.mjs');
+  const now=new Date(2026,11,28,18,0,0).getTime();
+  const today=new Date(2026,11,28,15,20,0).getTime();
+  const yesterday=new Date(2026,11,27,22,10,0).getTime();
+  assert.equal(roomDirection('codex'),'Codex → AGY');
+  assert.equal(roomDirection('agy'),'AGY → Codex');
+  assert.equal(roomDirection('other'),'');
+  assert.deepEqual(roomTiming({replyMs:12000,pickupWaitMs:59000}),['回信耗时 12 秒']);
+  assert.deepEqual(roomTiming({replyMs:12000,pickupWaitMs:75000}),['回信 12 秒','等认领 1 分 15 秒']);
+  assert.deepEqual(roomTiming({replyMs:null,pickupWaitMs:75000}),[]);
+
+  const full=formatAnalyticsRoom({
+    id:'rm_0123456789abcdef12345678',summary:'评审缓存策略与失效边界',state:'done',direction:'codex',
+    rounds:2,envoyTokens:1842,replyMs:45000,pickupWaitMs:125000,createdAt:today
+  },now);
+  assert.equal(full.done,true);
+  assert.equal(full.hasSummary,true);
+  assert.equal(full.title,'评审缓存策略与失效边界');
+  assert.equal(full.statusLabel,'已完成');
+  assert.equal(full.metaText,'Codex → AGY · 2 轮 · 15:20 发出 · 回信 45 秒 · 等认领 2 分 5 秒');
+  assert.equal(full.tokensLabel,'1,842 tok');
+
+  const fallback=formatAnalyticsRoom({
+    id:'rm_abcdef012345678989abcdef',summary:null,state:'open',direction:'agy',
+    rounds:1,envoyTokens:0,replyMs:null,pickupWaitMs:null,createdAt:yesterday
+  },now);
+  assert.equal(fallback.done,false);
+  assert.equal(fallback.hasSummary,false);
+  assert.equal(fallback.title,'#89abcdef');
+  assert.equal(fallback.statusLabel,'进行中');
+  assert.equal(fallback.metaText,'AGY → Codex · 1 轮 · 昨天 22:10');
+  assert.equal(fallback.tokensLabel,'0 tok');
+
+  assert.equal(
+    analyticsFootnote({agy:{ledgerAvailable:false,steps:148}}),
+    '口径：传话量按 o200k_base 统计本组房间记录；占比分母为 Codex 有效新增 token，Antigravity 本地仅记录步数（当前 148 步），不含其底层总账本。'
+  );
+  assert.equal(
+    analyticsFootnote({agy:{ledgerAvailable:false,steps:0}}),
+    '口径：传话量按 o200k_base 统计本组房间记录；占比分母为 Codex 有效新增 token，Antigravity 本地仅记录步数（当前 0 步），不含其底层总账本。'
+  );
+  assert.equal(
+    analyticsFootnote({agy:{ledgerAvailable:false,steps:null}}),
+    '口径：传话量按 o200k_base 统计本组房间记录；占比分母为 Codex 有效新增 token，Antigravity 本地仅记录步数，不含其底层总账本。'
+  );
+
+  const seven=Array.from({length:7},(_,i)=>i);
+  assert.deepEqual(splitEndedItems(seven,false,ENDED_PREVIEW_LIMIT),{visible:[0,1,2,3,4],hiddenCount:2,expandable:true});
+  assert.deepEqual(splitEndedItems(seven,true,ENDED_PREVIEW_LIMIT),{visible:seven,hiddenCount:0,expandable:true});
+});
+
+test('app.js only fetches /pair/analytics on explicit tab or refresh actions',()=>{
+  const app=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8');
+  assert.equal(app.match(/\/pair\/analytics/g)?.length,1);
+  assert.equal(app.match(/loadAnalytics\(/g)?.length,3);
+  assert.match(app,/case 'analytics':tab='analytics';return g\?loadAnalytics\(g,\{refresh:false\}\):render\(\);/);
+  assert.match(app,/case 'analytics-refresh':return g\?loadAnalytics\(g,\{refresh:true\}\):undefined;/);
+  assert.doesNotMatch(app,/innerHTML|insertAdjacentHTML/);
+});

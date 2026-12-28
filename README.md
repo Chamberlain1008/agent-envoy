@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.12:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.13:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.2.13** · Added an on-demand, read-only **数据概览** tab to saved groups in the desktop Web panel. It summarizes total Envoy relay tokens (`o200k_base`), share of Codex effective new tokens (with cache hit rate and graceful fallbacks when Codex logs are missing or the denominator is zero), closure rate, median reply and claim-wait durations, and a collapsible room breakdown (latest 5 by default). Antigravity locally tracks steps only without a full token ledger, stated honestly in the footer. Nothing is scanned on initial load, `/status` polling, or group switching.
 
 **v0.2.12** · During browser tests the dashboard shows when an Antigravity subagent is running. Progress by a direct subagent resets the two-minute stall timer without adding to the parent chat’s context rating. Older databases without parent links use the parent chat alone.
 
@@ -176,7 +178,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **434 tests passing** (190 core + offline Feishu, 244 desktop) and **12/12** continuation replay.
+Current offline baseline: **450 tests passing** (190 core + offline Feishu, 260 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
 
 ```bash
 npm install

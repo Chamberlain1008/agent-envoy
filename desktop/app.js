@@ -26,7 +26,8 @@ const contentNode=()=>ensureNode('#content',()=>el('div',{id:'content','aria-liv
 const tiny=matchMedia('(max-width: 760px)');
 let state={groups:[],restorable:[]},list={codex:[],agy:[]},selected=sessionStorage.getItem('envoy.selected'),
   draft,promptScope,refreshPrompt,tab='tasks',filter=false,busy=false,noticeTimer,watcher,reconnect,tag,epoch=0,online=false,
-  pausedOpen=false,lastAutoExpanded=null,dismissedRestore='',historyExpanded=false,knownSummaries=new Set();
+  pausedOpen=false,lastAutoExpanded=null,dismissedRestore='',historyExpanded=false,analyticsExpanded=false,
+  analyticsCache=new Map(),analyticsSeq=0,analyticsAbort=null,knownSummaries=new Set();
 const current=()=>state.groups.find(g=>g.id===selected);
 const run=fn=>Promise.resolve().then(fn).catch(problem);
 const item=r=>list[r].find(t=>t.id===(draft||current())[r]);
@@ -180,6 +181,57 @@ function renderVersion(ver,update){
   card.append(title,detail,command,el('div',release,button));
   document.body.append(card);
 }
+function analyticsKey(g){
+  return g?g.id+':'+g.codex+':'+g.agy:'';
+}
+function analyticsStateFor(g){
+  if(!g)return null;
+  const entry=analyticsCache.get(g.id);
+  return entry?.key===analyticsKey(g)?entry:null;
+}
+function cancelAnalytics(){
+  analyticsSeq++;
+  analyticsAbort?.abort();analyticsAbort=null;
+  for(const [id,entry] of analyticsCache){
+    if(entry.status==='loading'){
+      if(entry.data)entry.status='ready';
+      else analyticsCache.delete(id);
+    }
+  }
+}
+async function loadAnalytics(g,{refresh=false}={}){
+  if(!g||draft)return;
+  const key=analyticsKey(g),cached=analyticsStateFor(g);
+  if(!refresh&&(cached?.status==='ready'||cached?.status==='loading')){render();return}
+  analyticsAbort?.abort();
+  const reqId=++analyticsSeq;
+  const ctrl=new AbortController();
+  analyticsAbort=ctrl;
+  let timedOut=false;
+  const timer=setTimeout(()=>{timedOut=true;ctrl.abort()},45000);
+  analyticsCache.set(g.id,{key,status:'loading',data:refresh&&cached?.data?cached.data:null});
+  render();
+  try{
+    const payload=refresh?{groupId:g.id,refresh:true}:{groupId:g.id};
+    const {data}=await api('/pair/analytics',{payload,signal:ctrl.signal});
+    if(reqId!==analyticsSeq||draft)return;
+    const live=current();
+    if(!live||live.id!==g.id||analyticsKey(live)!==key)return;
+    analyticsCache.set(g.id,{key,status:'ready',data});
+    if(tab==='analytics')render();
+  }catch(err){
+    if(err?.name==='AbortError'&&!timedOut)return;
+    if(reqId!==analyticsSeq||draft)return;
+    if(err?.message==='RELOAD_REQUIRED'){problem(err);return}
+    const live=current();
+    if(!live||live.id!==g.id||analyticsKey(live)!==key)return;
+    analyticsCache.set(g.id,{key,status:'error',code:timedOut?'TIMEOUT':err?.message,data:null});
+    if(tab==='analytics')render();
+  }finally{
+    clearTimeout(timer);
+    if(analyticsAbort===ctrl)analyticsAbort=null;
+  }
+}
 function use(data){
   if(data.version!==2)throw Error('RELOAD_REQUIRED');
   renderVersion(data.appVersion,data.update);
@@ -197,10 +249,17 @@ function use(data){
     for(const g of data.groups)for(const j of g.queue??[])activeIds.add(j.id);
     knownSummaries=new Set([...knownSummaries].filter(id=>activeIds.has(id)));
   }
+  const prevKey=analyticsKey(current());
   state={version:data.version,appVersion:data.appVersion,revision:data.revision,restorable:data.restorable,groups:data.groups};
   const sig=restoreSignature(state.restorable);
   if(dismissedRestore&&dismissedRestore!==sig)dismissedRestore='';
+  const liveIds=new Set(data.groups.map(g=>g.id));
+  for(const id of analyticsCache.keys())if(!liveIds.has(id))analyticsCache.delete(id);
+  const prevSelected=selected;
   if(!current())selected=ranked(state.groups)[0]?.id;
+  if(selected!==prevSelected||(tab==='analytics'&&prevKey&&analyticsKey(current())!==prevKey)){
+    tab='tasks';filter=false;historyExpanded=false;analyticsExpanded=false;cancelAnalytics();
+  }
   if(selected&&selected!==lastAutoExpanded&&partitionSidebarGroups(state.groups).paused.some(g=>g.id===selected)){
     pausedOpen=true;lastAutoExpanded=selected;
   }
@@ -212,7 +271,7 @@ async function change(action,args={},message='',revision=state.revision){
   busy=true;stopWatch();document.body.classList.add('saving');
   try{
     const {data}=await api('/pair',{payload:{action,revision,...args}});
-    if(data.selected){selected=data.selected;draft=null;tab='tasks';filter=false}
+    if(data.selected){selected=data.selected;draft=null;tab='tasks';filter=false;historyExpanded=false;analyticsExpanded=false;cancelAnalytics()}
     modal.close();notice('');use(data);
     if(action==='restore_available')showRestored(data);
     else if(message)toast(message);
@@ -240,6 +299,7 @@ function showRestored(data){
     el('p.explain','可以打开下列组合检查主对话，或在组合设置中取消下次恢复。'),list);
 }
 function compose(g){
+  cancelAnalytics();
   draft=g?{id:g.id,codex:g.codex,agy:g.agy,name:g.name,helpers:structuredClone(g.helpers)}:
     {name:'',helpers:{codex:[],agy:[]}};
   draft.revision=state.revision;
@@ -251,8 +311,8 @@ function go(id,anchor){
   if(draft&&(draft.name||draft.codex||draft.agy||draft.id)&&state.groups.length){
     return confirmDialog('放弃本次编辑？','这次修改还没有保存。','放弃修改',()=>{draft=null;go(id,anchor)});
   }
-  modal.close();draft=null;
-  if(id&&id!==selected)historyExpanded=false;
+  modal.close();draft=null;cancelAnalytics();
+  if(id&&id!==selected){historyExpanded=false;analyticsExpanded=false}
   if(id)selected=id;
   if(id&&partitionSidebarGroups(state.groups).paused.some(g=>g.id===id)){
     pausedOpen=true;lastAutoExpanded=id;
@@ -291,7 +351,7 @@ function render(){
   else if(promptScope&&(promptScope.deferReturns!==g.deferReturns||
     !!promptScope.peerAccess?.localPreview!==!!g.peerAccess?.localPreview||
     !!promptScope.peerAccess?.localRepo!==!!g.peerAccess?.localRepo)){refreshPrompt(g);promptScope=g}
-  historyNode().replaceChildren(...(draft?[]:[timeline(g,list,tab,filter,{historyExpanded,now})]));
+  historyNode().replaceChildren(...(draft?[]:[timeline(g,list,tab,filter,{historyExpanded,analyticsExpanded,analytics:g?analyticsStateFor(g):null,now})]));
   if(draft){
     const stale=draft.id&&draft.revision!==state.revision;
     const input=el('input',{id:'groupName',autocomplete:'off',maxlength:48,placeholder:generatedName(draft,list,state.groups)});
@@ -600,7 +660,10 @@ function perform(button){
     case 'toggle-paused':pausedOpen=!pausedOpen;return render();
     case 'toggle-history':historyExpanded=!historyExpanded;return render();
     case 'skip-restore':return change('skip_restore',{id:g.id},'组合将保持暂停');
-    case 'tasks':case 'events':tab=action;return render();
+    case 'tasks':case 'events':cancelAnalytics();tab=action;return render();
+    case 'analytics':tab='analytics';return g?loadAnalytics(g,{refresh:false}):render();
+    case 'analytics-refresh':return g?loadAnalytics(g,{refresh:true}):undefined;
+    case 'toggle-analytics-rooms':analyticsExpanded=!analyticsExpanded;return render();
     case 'copy-helper':return copy(promptFor(role,null,id,g.pairCode,g.reverse?.enabled),'已复制，粘贴到 '+brand[role]+' 主对话即可');
     case 'copy-receipt':{
       const item=g.late?.find(x=>x.id===id);

@@ -386,3 +386,104 @@ export function searchTargets(groups,list,query){
   }
   return [...exact,...names,...members];
 }
+
+export function formatInteger(n){
+  return Number.isFinite(n)?Math.round(n).toLocaleString('en-US'):'0';
+}
+export function formatRoomTokens(n){
+  return formatInteger(Math.max(0,Number.isFinite(n)?n:0))+' tok';
+}
+export function roomDirection(direction){
+  if(direction==='codex')return 'Codex → AGY';
+  if(direction==='agy')return 'AGY → Codex';
+  return '';
+}
+export function roomTiming(room){
+  const hasReply=Number.isFinite(room?.replyMs)&&room.replyMs>=0;
+  const hasPickup=Number.isFinite(room?.pickupWaitMs)&&room.pickupWaitMs>=0;
+  if(hasReply&&hasPickup&&room.pickupWaitMs>=60000)
+    return ['回信 '+duration(room.replyMs),'等认领 '+duration(room.pickupWaitMs)];
+  if(hasReply)return ['回信耗时 '+duration(room.replyMs)];
+  return [];
+}
+export function analyticsMetrics(report){
+  const roomsTotal=Number.isSafeInteger(report?.roomsTotal)&&report.roomsTotal>0?report.roomsTotal:0;
+  const roomsClosed=Number.isSafeInteger(report?.roomsClosed)&&report.roomsClosed>=0?report.roomsClosed:0;
+  const skipped=Number.isSafeInteger(report?.skippedRooms)&&report.skippedRooms>0?report.skippedRooms:0;
+  const totalTokens=Number.isSafeInteger(report?.envoyTotalTokens)&&report.envoyTotalTokens>=0?report.envoyTotalTokens:0;
+  const avgTokens=Number.isSafeInteger(report?.envoyAvgTokensPerRoom)&&report.envoyAvgTokensPerRoom>=0?report.envoyAvgTokensPerRoom:null;
+  const codex=report?.codex;
+  let shareCard;
+  if(!codex?.available){
+    shareCard={id:'share',label:'占 Codex 有效新增',value:'—',sub:'未读取到 Codex 日志',muted:true};
+  }else if(!Number.isFinite(codex.effectiveNewTokens)||codex.effectiveNewTokens<=0||!Number.isFinite(codex.envoySharePct)){
+    shareCard={id:'share',label:'占 Codex 有效新增',value:'—',sub:'暂无有效分母',muted:true};
+  }else{
+    shareCard={
+      id:'share',
+      label:'占 Codex 有效新增',
+      value:totalTokens>0&&codex.envoySharePct===0?'<0.01%':codex.envoySharePct.toFixed(2)+'%',
+      sub:Number.isFinite(codex.cacheHitRate)?'缓存命中 '+codex.cacheHitRate.toFixed(1)+'%':'有效新增 '+formatInteger(codex.effectiveNewTokens),
+      muted:false
+    };
+  }
+  const baseClosure=roomsTotal>0&&Number.isFinite(report?.closureRate)
+    ?'闭环率 '+(Number.isInteger(report.closureRate)?report.closureRate:report.closureRate.toFixed(1))+'%'
+    :'暂无房间记录';
+  const replyMs=Number.isFinite(report?.medianReplyMs)&&report.medianReplyMs>=0?report.medianReplyMs:null;
+  const pickupMs=Number.isFinite(report?.medianPickupWaitMs)&&report.medianPickupWaitMs>=0?report.medianPickupWaitMs:null;
+  return [
+    {
+      id:'tokens',
+      label:'累计传话',
+      value:formatInteger(totalTokens)+' tokens',
+      sub:roomsTotal>0&&avgTokens!=null?'均 '+formatInteger(avgTokens)+' / 房':'暂无传话记录',
+      muted:roomsTotal===0
+    },
+    shareCard,
+    {
+      id:'closure',
+      label:'跨窗闭环',
+      value:formatInteger(roomsClosed)+' / '+formatInteger(roomsTotal),
+      sub:skipped>0?baseClosure+' · 跳过 '+formatInteger(skipped)+' 条异常':baseClosure,
+      muted:roomsTotal===0
+    },
+    {
+      id:'latency',
+      label:'中位耗时',
+      value:replyMs!=null?'回信 '+duration(replyMs):'—',
+      sub:pickupMs!=null?'等认领 '+duration(pickupMs):'暂无等待样本',
+      muted:replyMs==null
+    }
+  ];
+}
+export function formatAnalyticsRoom(room,now=Date.now()){
+  const done=room?.state==='done';
+  const summary=sanitizeSummary(room?.summary);
+  const shortId=short(room?.id)||'';
+  const hasSummary=!!summary;
+  const title=hasSummary?summary:(shortId?'#'+shortId:'未命名房间');
+  const statusLabel=done?'已完成':'进行中';
+  const metaText=[
+    roomDirection(room?.direction),
+    Number.isSafeInteger(room?.rounds)&&room.rounds>0?room.rounds+' 轮':'',
+    formatSentTime(room?.createdAt,now),
+    ...roomTiming(room)
+  ].filter(Boolean).join(' · ');
+  const tokens=Number.isFinite(room?.envoyTokens)&&room.envoyTokens>=0?room.envoyTokens:0;
+  return {
+    done,
+    hasSummary,
+    shortId,
+    title,
+    statusLabel,
+    metaText,
+    tokensLabel:formatRoomTokens(tokens),
+    tokensTitle:formatInteger(tokens)+' tokens'
+  };
+}
+export function analyticsFootnote(report){
+  const steps=Number.isSafeInteger(report?.agy?.steps)&&report.agy.steps>=0?report.agy.steps:null;
+  const stepNote=steps!=null?'（当前 '+formatInteger(steps)+' 步）':'';
+  return '口径：传话量按 o200k_base 统计本组房间记录；占比分母为 Codex 有效新增 token，Antigravity 本地仅记录步数'+stepNote+'，不含其底层总账本。';
+}

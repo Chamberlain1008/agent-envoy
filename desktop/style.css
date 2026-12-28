@@ -759,6 +759,66 @@ nav { flex: 1; overflow-y: auto; min-height: 0; }
 }
 .history-toggle { font-size: 12.5px; color: var(--sub); padding: 6px 14px; }
 .history-toggle:hover:not(:disabled) { color: var(--fg); background: var(--hover); }
+.analytics-refresh { font-size: 12.5px; color: var(--sub); gap: 5px; }
+.analytics-refresh .ico { width: 14px; height: 14px; }
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 0 12px;
+}
+.metric-card {
+  min-width: 0;
+  padding: 14px 15px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.metric-label { font-size: 12px; font-weight: 500; color: var(--sub); line-height: 1.35; }
+.metric-value {
+  font-size: 17.5px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.metric-card.is-muted .metric-value { color: var(--quiet); font-weight: 560; }
+.metric-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.analytics-list { border-top: 1px solid var(--hair); }
+.analytics-list .row:last-child { border-bottom: 0; }
+.room-tokens {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-top: 1px;
+  font-size: 12.5px;
+  font-weight: 540;
+  color: var(--sub);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.analytics-empty { padding: 32px 12px 26px; border-top: 1px solid var(--hair); }
+.analytics-state { padding: 40px 12px; }
+.analytics-state .secondary { margin-top: 14px; }
+.analytics-footnote {
+  margin-top: 4px;
+  padding: 12px 2px 2px;
+  border-top: 1px solid var(--hair);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--quiet);
+}
 .bullet { background: var(--accent); opacity: 0.45; width: 6px; height: 6px; border-radius: 999px; flex: none; margin-inline: 4px; }
 .actor { font-weight: 580; color: var(--fg); }
 .activity time { margin-left: auto; color: var(--hint); }
@@ -960,6 +1020,7 @@ dialog::backdrop { background: rgba(16, 20, 32, 0.24); }
   .agent { padding: 18px 18px 12px; }
   .thread { font-size: 17.5px; }
   .helper > svg { display: none; }
+  .analytics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 850px) and (min-width: 761px) {
   :root { --nav: 196px; --unit: 20px; }
@@ -1026,6 +1087,11 @@ dialog::backdrop { background: rgba(16, 20, 32, 0.24); }
   .job .plain { font-size: 0; gap: 0; }
   .job:has(.preview) .details { flex-basis: calc(100% - 42px); }
   .job .preview { margin-left: 39px; }
+  .analytics-grid { gap: 8px; padding: 12px 0 10px; }
+  .metric-card { padding: 11px 12px; border-radius: 15px; gap: 4px; }
+  .metric-value { font-size: 15.5px; }
+  .timeline .row.analytics-room { flex-wrap: nowrap; align-items: flex-start; }
+  .room-tokens { font-size: 12px; }
   #restore { flex-wrap: nowrap; padding: 9px 10px 9px 12px; gap: 6px; }
   #restore .restore-text { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #restore .restore-actions { margin-left: auto; gap: 2px; }

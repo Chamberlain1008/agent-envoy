@@ -3,11 +3,18 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.12`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.13`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-28)
+
+### v0.2.13
+- Added on-demand, read-only Web dashboard analytics (`POST /pair/analytics` backed by short-lived worker thread in `desktop/analytics.mjs` + CoDate-style **数据概览** tab in `desktop/ui.mjs`, `desktop/view.mjs`, `desktop/app.js`, `desktop/style.css`):
+  - Backend reads only verified local room records and host logs (no symlinked/world-readable dirs, read-only SQLite `query_only=ON`, bounded stream parsing for Codex `total_token_usage`, `o200k_base` token count over message bodies inside the worker, sanitized room topic summaries only, 30 s per-group cache, zero message bodies or raw paths returned).
+  - Frontend adds a third tab (**数据概览**) for saved groups only; strictly on-demand (never called on startup, `/status` poll, or group switch, which resets back to `任务队列`), cached in memory per group key with sequence/AbortController race guards and an explicit `刷新统计` (`refresh: true`) button.
+  - Displays 4 CoDate `var(--surface)` KPI cards (`累计传话`, `占 Codex 有效新增` with graceful missing-log / zero-denominator fallbacks, `跨窗闭环` with skipped-room notice, `中位耗时`), collapsible room breakdown (default 5 rows, `Codex → AGY` / `AGY → Codex`, cross-day timestamps, right-aligned `tok`), honest footnote noting Antigravity exposes steps only without a full token ledger, full loading/empty/error states, `textContent`-only DOM writes, and full legacy custom `index.html` compatibility.
+  - Verified offline baseline: **450 tests passing** (190 core + offline Feishu, 260 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, **12/12** continuation replay, and unchanged stdio MCP tool schemas (9 Codex / 2,042 tokens, 7 Antigravity / 1,700 tokens).
 
 ### v0.2.12
 - Antigravity stall tracking uses parent plus non-killed direct children for steps, latest modification and busy state. Context weight and coldness remain parent-only. Without parent/depth columns, use the original parent metrics.
@@ -57,7 +64,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **441 tests passing** (190 core + offline Feishu, 251 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
+- **Verified offline baseline**: **450 tests passing** (190 core + offline Feishu, 260 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

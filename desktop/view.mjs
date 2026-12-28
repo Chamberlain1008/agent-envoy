@@ -1,4 +1,4 @@
-import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,subagentLabel,isTaskStalled,ENDED_PREVIEW_LIMIT} from './ui.mjs';
+import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,subagentLabel,isTaskStalled,ENDED_PREVIEW_LIMIT,formatInteger,analyticsMetrics,formatAnalyticsRoom,analyticsFootnote} from './ui.mjs';
 
 export const $=s=>document.querySelector(s);
 export function ensureNode(selector,create,mount){
@@ -218,25 +218,75 @@ function receiptRow(item,review,now=Date.now()){
       el('small.job-meta',sub)),
     !waiting&&!done&&btn('copy-receipt','复制查收指令','copy','plain',{'data-id':item.id,title:'复制后粘贴到 '+brand[item.role]+' 原主对话','aria-label':prompt}));
 }
-export function timeline(g,list,tab,filter,{historyExpanded=false,now=Date.now()}={}){
+function analyticsRoomNode(room,now){
+  const info=formatAnalyticsRoom(room,now);
+  const titleNodes=[el('span.job-summary',{title:info.title},info.title)];
+  if(!info.done)titleNodes.push(el('span.job-phase.progress',info.statusLabel));
+  return el('div.row.job.analytics-room',
+    el('span.stamp.'+(info.done?'ok':'progress'),{title:info.statusLabel,'aria-label':info.statusLabel},icon(info.done?'check':'clock')),
+    el('div.details',
+      el('div.rowtitle',...titleNodes),
+      el('small.job-meta',info.metaText,
+        info.hasSummary&&info.shortId?' · ':false,
+        info.hasSummary&&info.shortId?el('code.job-id',{title:'房间编号 #'+info.shortId},'#'+info.shortId):false)),
+    el('span.room-tokens',{title:info.tokensTitle},info.tokensLabel));
+}
+function analyticsView(analytics,{analyticsExpanded=false,now=Date.now()}={}){
+  if(!analytics||(analytics.status==='loading'&&!analytics.data))
+    return [el('div.empty.analytics-state',icon('clock'),el('strong','正在汇总本组数据…'),el('p','仅只读扫描本组房间记录与宿主日志'))];
+  if(analytics.status==='error'&&!analytics.data)
+    return [el('div.empty.analytics-state',icon('alert'),el('strong','暂时无法读取统计数据'),
+      el('p',analytics.code==='BUSY'?'正在执行其他统计任务，请稍后重试。':'仅读取本机房间与宿主日志，不影响当前协作。'),
+      btn('analytics-refresh','重试','refresh','secondary'))];
+  const report=analytics.data;
+  const out=[el('div.analytics-grid',...analyticsMetrics(report).map(card=>
+    el('div.metric-card'+(card.muted?'.is-muted':''),
+      el('span.metric-label',card.label),
+      el('strong.metric-value',card.value),
+      el('span.metric-sub',card.sub))))];
+  if(!report.rooms?.length){
+    out.push(el('div.empty.analytics-empty',icon('inbox'),el('strong','本组还没有跨窗协作记录'),
+      el('p',report.skippedRooms>0?'已跳过 '+formatInteger(report.skippedRooms)+' 条无法核验的房间记录。':'发起跨窗评审后，传话量与耗时明细会显示在这里。')));
+  }else{
+    const {visible,hiddenCount,expandable}=splitEndedItems(report.rooms,analyticsExpanded,ENDED_PREVIEW_LIMIT);
+    out.push(el('div.analytics-list',...visible.map(room=>analyticsRoomNode(room,now))));
+    if(expandable){
+      out.push(el('div.history-foot',
+        btn('toggle-analytics-rooms',analyticsExpanded?'收起':'展开更早的 '+hiddenCount+' 条记录',null,'plain.history-toggle',
+          {'aria-expanded':String(analyticsExpanded)})));
+    }
+  }
+  out.push(el('p.analytics-footnote',analyticsFootnote(report)));
+  return out;
+}
+export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpanded=false,analytics=null,now=Date.now()}={}){
   const current=outstanding(g);
   const review=g.reverse?.pending,lastReview=g.reverse?.last;
   const open=countOpen(g),late=filter?lateOpen(g):g.late??[];
-  const task=tab==='tasks';
+  const isTasks=tab==='tasks',isEvents=tab==='events',isAnalytics=tab==='analytics';
   const tabs=el('div.tabs',
-    btn('tasks','任务队列',null,'tab',{'aria-pressed':String(task)}),
-    btn('events','活动记录',null,'tab',{'aria-pressed':String(!task)}));
+    btn('tasks','任务队列',null,'tab',{'aria-pressed':String(isTasks)}),
+    btn('events','活动记录',null,'tab',{'aria-pressed':String(isEvents)}),
+    btn('analytics','数据概览',null,'tab',{'aria-pressed':String(isAnalytics)}));
   if(open)tabs.firstElementChild.append(el('span.counter',String(open)));
   const actions=el('div.bar',tabs);
-  if(task&&(g.queue.length||g.consults.length||late.length||lastReview||review||filter))
+  if(isTasks&&(g.queue.length||g.consults.length||late.length||lastReview||review||filter))
     actions.append(el('label.filter',el('input',{type:'checkbox',id:'outstanding',checked:filter}),'仅未完成'));
+  if(isAnalytics){
+    const isRefreshing=analytics?.status==='loading';
+    actions.append(btn('analytics-refresh',isRefreshing?'刷新中…':'刷新统计','refresh','plain.analytics-refresh',{disabled:isRefreshing}));
+  }
   const region=el('section.timeline',actions);
+  if(isAnalytics){
+    region.append(...analyticsView(analytics,{analyticsExpanded,now}));
+    return region;
+  }
   if(g.deferReturns){
     const n=current.filter(r=>r.state==='ready').length;
     region.append(el('div.deferred',icon('pause'),el('span',n?'已暂存 '+n+' 条后台回信':'后台回信将暂存在这里'),
       btn('resume-returns','恢复自动续接','play','plain')));
   }
-  if(!task){
+  if(isEvents){
     const events=g.events;
     region.append(...events.map(e=>eventRow(e,now)));
     if(!events.length)region.append(el('p.quiet','本次启动还没有活动。'));
