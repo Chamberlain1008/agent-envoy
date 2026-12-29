@@ -88,7 +88,15 @@ export class LateReplies{
   // Keep the original locator usable, but only the job owns dashboard and stall state.
   promote(id,checkpoint){
     const p=this.pair,row=this.entries.get(id);
-    if(!p.active||!p.tasks||p.queueFailure||row?.role!=='codex'||row.closed||row.collectedAt)return;
+    if(!p.active||p.queueFailure||row?.role!=='codex'||row.closed||row.collectedAt)return;
+    if(!p.tasks){
+      try{p.ensureTasks()}
+      catch(e){
+        p.queueFailure=e.message==='UNSAFE_QUEUE'?'UNSAFE_QUEUE':'QUEUE_UNAVAILABLE';
+        p.record('queue_error');
+        return;
+      }
+    }
     if(!row.job){
       const existing=p.tasks.forTurn(row.room,row.sent);
       // Do not create a second dashboard item for an explicit job or revive a closed turn.

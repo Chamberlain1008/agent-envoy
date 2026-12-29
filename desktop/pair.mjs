@@ -149,6 +149,9 @@ export class Pair {
       if([p.codex,p.agy,p.key].every(v=>uuid.test(v)))this.pair=p;
     }catch(e){if(e.code!=='ENOENT')throw e}
   }
+  ensureTasks(){
+    return this.tasks??=new Tasks(this.dir,this.pair.key,this.checkMaterials);
+  }
   loadQueue(){
     const key=this.pair.key;
     return lstatSync(join(this.dir,'tasks-'+key+'.sqlite'),{throwIfNoEntry:false})?new Tasks(this.dir,key,this.checkMaterials):null;
@@ -670,7 +673,7 @@ export class Pair {
           check(a.known_context===undefined||a.detail!=='full','BAD_CONTEXT_OPTIONS');
         }
         check(role==='codex','BAD_TARGET');
-        this.tasks??=new Tasks(this.dir,this.pair.key,this.checkMaterials);
+        this.ensureTasks();
         const valid=()=>this.revision===rev&&this.active;
         if(a.action==='list')await this.tasks.reconcile(this.engine,valid,undefined,a.job_id);
         const out=await this.tasks.action(a,this.engine,valid,
@@ -716,7 +719,7 @@ export class Pair {
         }
       }
       const prepareQueue=()=>{
-        this.tasks??=new Tasks(this.dir,this.pair.key,this.checkMaterials);
+        this.ensureTasks();
         check(this.tasks.rows().length<64,'QUEUE_FULL');
       };
       if(background)prepareQueue();

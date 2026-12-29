@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Pair} from './pair.mjs';
@@ -550,6 +550,7 @@ test('deferred pump shares one rows snapshot and busy sample but rechecks before
 
 test('quick receipt alone triggers one delayed sample and preserves stall hints',async t=>{
  const f=make(t),p=f.p;
+ p.queueFailure='QUEUE_UNAVAILABLE'; // Exercise manual late receipts.
  t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});
  let checks=0,alerts=0;
  p.alert=()=>alerts++;
@@ -573,6 +574,7 @@ test('quick receipt alone triggers one delayed sample and preserves stall hints'
 
 test('quick timeout with fresh steps alerts once at threshold without a background task',async t=>{
  const f=make(t),p=f.p;
+ p.queueFailure='QUEUE_UNAVAILABLE'; // Exercise manual late receipts.
  t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});
  let alerts=0;
  p.alert=()=>alerts++;
@@ -783,6 +785,15 @@ async function timedPair(t,{queue=true,race=false}={}){
  f.entry=j=>f.p.receipts.entries.get(j.receipt_id);
  return f;
 }
+test('first foreground timeout creates the SQLite queue and wakes Codex on R2',async t=>{
+ const f=await timedPair(t,{queue:false}),path=join(f.dir,'tasks-'+f.p.pair.key+'.sqlite');
+ assert.equal(f.p.tasks,null);assert.equal(existsSync(path),false);
+ const j=await f.quick();
+ assert.ok(j.job_id&&j.receipt_id);assert.ok(existsSync(path));
+ assert.equal(f.p.tasks.rows()[0].id,j.job_id);
+ await f.reply(j);await f.run();await f.run();
+ assert.deepEqual(f.posts,[[f.codex,j.job_id]]);
+});
 test('timeout keeps both handles, posts one native line and retires the late receipt on claim',async t=>{
  const f=await timedPair(t),checkpoint='caffe12';
  const j=await f.quick({checkpoint});
@@ -841,11 +852,16 @@ test('append in timeout gap reconciles immediately and respects deferred returns
  assert.deepEqual(f.posts,[[f.codex,j.job_id]]);assert.equal(f.sent.length,1);
 });
 test('unavailable queue and failed inserts retain manual receipt recovery',async t=>{
- for(const mode of ['missing','failed','io']){
-   const f=await timedPair(t,{queue:mode!=='missing'});
+ for(const mode of ['unsafe','failed','io']){
+   const f=await timedPair(t,{queue:mode!=='unsafe'});
+   if(mode==='unsafe')mkdirSync(join(f.dir,'tasks-'+f.p.pair.key+'.sqlite'));
    if(mode==='failed')f.p.queueFailure='QUEUE_UNAVAILABLE';
    if(mode==='io')f.p.tasks.promote=()=>{throw Error('QUEUE_IO')};
    const j=await f.quick();assert.ok(j.receipt_id);assert.equal(j.job_id,undefined);
+   if(mode==='unsafe'){
+     assert.equal(f.p.queueFailure,'UNSAFE_QUEUE');assert.ok(f.p.active);
+     assert.ok(f.p.events.some(e=>e.kind==='queue_error'));
+   }
    assert.match(j.instruction,/Use envoy_read/);
    await f.reply(j);assert.equal((await f.read(j)).status,'RECEIVED');
    await f.run();assert.deepEqual(f.posts,[]);

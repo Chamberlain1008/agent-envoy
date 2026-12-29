@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.3.1:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.3.2:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.3.2** · The first quick reply timeout now creates a background queue for a new pair. With a `job_id`, end the turn and wait for Envoy to wake Codex. If queue creation fails, retrieve the reply with the `receipt_id` and original `pair_code`. Historical Codex logs whose names lack the session ID suffix require a matching first-line session header.
 
 **v0.3.1** · From v0.3.0, reload the desktop panel without refreshing MCP. For an explicitly requested local test with `localPreview` enabled, use `envoy_preview` first. It launches installed Chrome, Chromium, Brave or Edge with a fresh temporary profile on Node 22, even with the Antigravity Hub window closed. Only fall back to the host read-only browser on `BROWSER_UNAVAILABLE`.
 

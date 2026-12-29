@@ -138,7 +138,8 @@ function tokenUsage(event){
   return {available:true,totalInputTokens:i,cachedInputTokens:c,outputTokens:o,reasoningOutputTokens:r??null,
     effectiveNewTokens:Math.max(0,i-c)+o,cacheHitRate:percent(c,i)};
 }
-function usage(fd,size,id){
+function usage(fd,size,id,{requireSessionMeta}){
+  let hasMeta=false;
   const block=Buffer.alloc(256*1024),limit=2*1024*1024;
   const pending=Buffer.alloc(limit+1);
   // Check the thread before trusting any cumulative count, even on huge logs.
@@ -149,11 +150,14 @@ function usage(fd,size,id){
     if(nl>=0||pos+n===size){
       const end=pos+(nl<0?n:nl);
       const first=end<=limit&&parseLine(pending.subarray(0,end));
-      if(first?.type==='session_meta')ensure(first.payload?.id===id,'WRONG_THREAD');
+      hasMeta=first?.type==='session_meta';
+      if(hasMeta)ensure(first.payload?.id===id,'WRONG_THREAD');
       break;
     }
     pos+=n;
   }
+
+  ensure(!requireSessionMeta||hasMeta,'WRONG_THREAD');
 
   // Prepend fragments as bytes so split UTF-8 and oversized lines stay bounded.
   const floor=Math.max(0,size-64*1024*1024);
@@ -187,14 +191,15 @@ function ledger({home,codex,previous}){
       path=db.prepare('SELECT rollout_path FROM threads WHERE id=? LIMIT 1').get(codex)?.rollout_path;
     }finally{db.close()}
     const sessions=join(root,'sessions'),parts=relative(sessions,path).split(sep);
-    ensure(parts[0]!=='..'&&join(sessions,...parts)===path&&basename(path).endsWith(codex+'.jsonl'),'INVALID_LOG');
+    ensure(parts[0]!=='..'&&join(sessions,...parts)===path&&basename(path).endsWith('.jsonl'),'INVALID_LOG');
     let folder=sessions;
     directory(folder,0o022);
     for(const part of parts.slice(0,-1)){folder=join(folder,part);directory(folder,0o022)}
     return read(path,Infinity,(fd,s)=>{
-      const stamp=[s.dev,s.ino,s.mtimeMs,s.size].join(':');
+      const requireSessionMeta=!basename(path).endsWith(codex+'.jsonl');
+      const stamp=[requireSessionMeta,s.dev,s.ino,s.mtimeMs,s.size].join(':');
       if(previous?.stamp===stamp)return previous;
-      const result=usage(fd,s.size,codex);
+      const result=usage(fd,s.size,codex,{requireSessionMeta});
       return result?{stamp,result}:null;
     },0o022);
   }catch{return null}

@@ -503,6 +503,8 @@ test('revocation, expiry, a read racing pause, and re-pairing cannot reuse a rec
 });
 test('indexed answer keeps the original turn and brief, rejects altered prefix and ambiguous data',async t=>{
   const f=fixture(t),id=f.create(0),p=f.d.pairs.get(id);
+  // Keep exercising manual late receipts when promotion fails.
+  t.mock.method(p.ensureTasks(),'promote',()=>{throw Error('QUEUE_IO')});
   simulateEndOfWait(p);
   const pair_code=f.d.status().groups[0].pairCode,context={goal:'goal',progress:'version one',constraints:'advice',deliverable:'suggestion'};
   const send=a=>handoff({wait_reply_sec:5,pair_code,...a},a=>f.exec(f.c[0],a.op,a));
@@ -529,6 +531,8 @@ test('indexed answer keeps the original turn and brief, rejects altered prefix a
 });
 test('final-snapshot gap indexes a late append even without a second send event',async t=>{
   const f=fixture(t),id=f.create(0),p=f.d.pairs.get(id);
+  // Keep exercising manual late receipts when promotion fails.
+  t.mock.method(p.ensureTasks(),'promote',()=>{throw Error('QUEUE_IO')});
   const pair_code=f.d.status().groups[0].pairCode;
   p.engine.wait=async a=>{
     const room=await p.engine.read(a.roomUri,a);

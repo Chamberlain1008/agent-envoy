@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.3.1`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.3.2`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-29)
+
+### v0.3.2
+- Accept indexed `.jsonl` logs under Codex sessions with the existing ownership and path checks. Without the thread ID suffix, require a matching first-line `session_meta.payload.id` before reading counts.
+- Lazily initialize the active pair’s SQLite queue on the first Codex timeout. On initialization failure record `queueFailure` and `queue_error` for that pair and preserve manual receipt recovery. MCP registration is unchanged.
 
 ### v0.3.1
 - Reload the panel when upgrading from v0.3.0. Desktop MCP registration is unchanged, so neither client needs a refresh. Prefer `envoy_preview` on both mains for authorized local tests. Only fall back to a read-only host browser on BROWSER_UNAVAILABLE. The group switch gates launch and every action. Pause, revocation and shutdown dispose the profile.

@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.3.1：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.3.2：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.3.2** · 新组合首次快问超时也会自动创建后台队列。收到 `job_id` 后结束本轮，等 Envoy 唤醒 Codex。建队失败时，仍可用 `receipt_id` 和原 `pair_code` 手动取回。面板支持历史 Codex 日志，文件名不以会话 ID 加 `.jsonl` 结尾时，首行会话信息必须匹配。
 
 **v0.3.1** · 从 v0.3.0 升级只需热重载面板，无需刷新 MCP。交接明确要求盲测且组合已开启 `localPreview` 时，优先用 `envoy_preview`。它通过 Node 22 启动本机 Chrome、Chromium、Brave 或 Edge，使用独立临时配置，无需打开 Antigravity Hub。仅遇到 `BROWSER_UNAVAILABLE` 时才回退到宿主只读浏览器。
 

@@ -176,6 +176,8 @@ test('late replies over RPC: timeout, exact per-group recovery, no new notificat
   for(const i of [0,1])await post({...make(i),helpers:{codex:[codex[i+2].id],agy:[]}});
   const {id,pairCode:pair_code}=d.status().groups[0];
   const p=d.pairs.get(id);
+  // Keep exercising manual late receipts when promotion fails.
+  t.mock.method(p.ensureTasks(),'promote',()=>{throw Error('QUEUE_IO')});
   const base={op:'handoff',pair_code,topic:'hidden subject',max_rounds:2,wait_reply_sec:5,
     context:{goal:'hidden purpose',progress:'first',constraints:'only read',deliverable:'advice'}};
   const one=await c(0,{...base,content:'first private question'});
