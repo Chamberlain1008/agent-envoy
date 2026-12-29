@@ -971,3 +971,43 @@ test('offline membership previews, journal guard, overrides, readiness and old a
   assert.equal(result.autoRestoreAfter,true);
   assert.notEqual(JSON.parse(read()).groups[0].key,key);
 });
+
+for (const online of [true, false]) test(`remove stale helpers and repeat safely (${online ? 'online' : 'offline'})`, async t => {
+  const home = makeHome(t), dir = join(home,'.local/state/envoy-pair');
+  const { catalog } = await import('./catalog.mjs');
+  const desk = new Desk(dir, () => catalog(home), undefined, undefined, undefined, undefined, undefined, undefined, {panel:true});
+  const group = desk.set({action:'create', name:'A', codex:C1, agy:A1, helpers:{codex:[C2,C3],agy:[A2]},
+    revision:desk.revision, start:true}).selected;
+  const db = new DatabaseSync(join(home,'.codex/state_5.sqlite'));
+  db.prepare('UPDATE threads SET archived=1 WHERE id=?').run(C2);
+  db.prepare('DELETE FROM threads WHERE id=?').run(C3);
+  db.close();
+  const agy = new DatabaseSync(join(home,'.gemini/antigravity/conversation_summaries.db'));
+  agy.prepare('UPDATE conversation_summaries SET killed=1 WHERE conversation_id=?').run(A2);
+  agy.close();
+  if (online) {
+    const {rpc} = servers(desk, 0);
+    rpc.listen(join(dir,'bridge.sock')); await once(rpc,'listening');
+    t.after(async () => {rpc.close();await desk.close()});
+  } else await desk.close();
+  const remove = async (side, chat, ...args) => (await runCli(home,
+    ['helper','remove','--group',group,'--side',side,'--chat',chat,'--json',...args])).json;
+  const read = () => fs.readFileSync(desk.registry.file,'utf8');
+  assert.equal((await remove('codex',C1)).status,'CHAT_IN_USE');
+  assert.equal((await remove('codex','latest')).status,'BAD_MEMBER');
+  for (const [side,chat] of [['codex',C2],['codex',C3],['agy',A2]]) {
+    const original = read();
+    const preview = await remove(side,chat,'--dry-run');
+    assert.equal(preview.status,'PREVIEW');
+    assert.ok(preview.before.helpers[side].includes(chat) && !preview.after.helpers[side].includes(chat));
+    assert.equal(read(),original);
+    const change = await remove(side,chat);
+    assert.ok(change.applied && !change.keyRotated);
+    assert.deepEqual(change.after,preview.after);
+    const saved = read();
+    const repeat = await remove(side,chat);
+    assert.ok(repeat.ok && repeat.noop && !repeat.changed);
+    assert.equal(repeat.status,'UNCHANGED');
+    assert.equal(read(),saved);
+  }
+});

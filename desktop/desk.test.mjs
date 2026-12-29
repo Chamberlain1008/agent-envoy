@@ -1412,10 +1412,32 @@ test('member edits refuse outstanding work and roll back commit/activation failu
   assert.equal(edit().error,'UNFINISHED_TASKS');
   tasks.move(tasks.rows()[0],'cancelled');
   const commit=d.registry.commit;
+  const revision=p.revision,events=[...p.events],deskRevision=d.revision;
+  const uri='envoy://local/rm_'+'b'.repeat(24);
+  p.images.bind({bytes:Buffer.from('image'),tag:'fixture'},{roomUri:uri,round:1},'codex');
+  p.files.bind({bytes:Buffer.from('text'),meta:{kind:'file'}},{roomUri:uri,round:1},'codex');
+  const attachments=p.attachments(uri);
+  assert.equal(attachments.length,2);
+  p.probe={verified:true};
+  p.deferReturns=true;
+  const intact=()=>{
+    assert.equal(d.pairs.get(id),p);
+    assert.equal(p.active,true);
+    assert.equal(p.revision,revision);
+    assert.equal(p.revision.slice(-8),revision.slice(-8));
+    assert.equal(p.probe?.verified,true);
+    assert.equal(p.deferReturns,true);
+    assert.deepEqual(p.attachments(uri),attachments);
+    assert.deepEqual(p.events.filter(e=>e.kind!=='helpers'),events);
+  };
+  const add=()=>d.editMembers({group:id,action:'add',side:'agy',chat:f.g[3]});
   d.registry.commit=()=>{throw Error('WRITE_FAILED')};
   assert.throws(()=>edit(),/WRITE_FAILED/);
+  assert.throws(add,/WRITE_FAILED/);
+  intact();
+  assert.deepEqual(p.events,events);
+  assert.equal(d.revision,deskRevision);
   d.registry.commit=commit;
-  assert.ok(p.active);
   const make=d.make;
   d.make=entry=>{
     const pair=make(entry);
@@ -1424,7 +1446,12 @@ test('member edits refuse outstanding work and roll back commit/activation failu
   };
   assert.throws(()=>edit(),/RESTORE_FAILED/);
   assert.deepEqual(JSON.parse(readFileSync(d.registry.file)).groups,original);
-  assert.equal(d.pairs.get(id),p);
+  intact();
+  assert.deepEqual(p.events,events);
+  d.make=make;
+  assert.ok(add().changed);
+  intact();
+  assert.deepEqual(p.helpers.agy,[f.g[3]]);
   assert.ok(p.active&&b.active);
   assert.equal(b.revision,bRevision);
 });
@@ -1437,4 +1464,24 @@ test('former AGY main can only advise through its own helper ticket',async t=>{
   const {ticket}=await f.exec(f.g[1],'consult',{target:f.g[0],content:'Advice?'});
   const note=await f.exec(f.g[0],'note',{ticket});
   assert.match(note.instruction,/只读意见.*不要调用其他工具、转发或继续委派/);
+});
+
+test('expired reverse work does not block edits or mutate a preview',t=>{
+  const f=fixture(t),group=f.create(0),p=f.d.pairs.get(group);
+  const edit=dryRun=>f.d.editMembers({group,action:'add',side:'codex',chat:f.c[1],dryRun});
+  const room='envoy://local/rm_'+'c'.repeat(24);
+  p.reverse.pending={room,round:1,expires:Date.now()-1};
+  p.reverse.backlog.push({expires:Date.now()-1});
+  const receipt={room,sent:1,expires:Date.now()+60000};
+  p.receipts.entries.set('reverse',receipt);
+  const events=[...p.events];
+  assert.deepEqual(edit(true).blockers,[]);
+  assert.equal(receipt.closed,undefined);
+  assert.deepEqual(p.events,events);
+  assert.ok(p.reverse.pending);
+  assert.equal(p.reverse.backlog.length,1);
+  assert.equal(edit(false).changed,true);
+  assert.equal(p.reverse.pending,null);
+  assert.equal(receipt.closed,'review_expired');
+  assert.equal(p.reverse.backlog.length,0);
 });

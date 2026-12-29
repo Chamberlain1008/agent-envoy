@@ -180,15 +180,16 @@ export function planMembers(registry,a,list,active=false,lookup){
     const same=action==='replace'?eq(g[side],chat):action==='add'?included:!included;
     const owned=action==='replace'?same:included;
     if(!owned)ensure(!roles.some(role=>membership(groups,role,chat)),'CHAT_IN_USE');
-    const catalog=list();
+    const catalog=action==='remove'&&(same||!active||a.noStart)?{}:list();
     // The picker is capped. An exact eligible UUID can predate its last 500 rows.
     const find=(role,uuid)=>{
       const match=catalog[role]?.find(row=>eq(row.id,uuid))??lookup?.(role,uuid);
       if(match&&!catalog[role].includes(match))catalog[role]=[...catalog[role],match];
       return match?.id;
     };
-    const id=find(side,chat);
-    ensure(id,'STALE_CHAT');
+    // A saved helper may have been archived or deleted from the host.
+    const id=action==='remove'?chat:find(side,chat);
+    if(action!=='remove')ensure(id,'STALE_CHAT');
     if(!same){
       const updated={...g.helpers};
       if(action==='replace'){

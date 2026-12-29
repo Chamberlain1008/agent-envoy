@@ -120,37 +120,45 @@ export class Desk{
     const {entry,next,remember,result}=planMembers(this.registry,a,this.list,p.active,p.available);
     if(!result.changed)return result;
     const {blockers}=result;
-    if(p.busy||p.pumping||p.reverse.pumping||p.preview.busy||p.pendingWake)blockers.push('BUSY');
     ensure(!p.queueFailure,'QUEUE_UNAVAILABLE');
     if(pendingJobs(dir,g.key))blockers.push('tasks');
-    if([...p.receipts.entries.values()].some(t=>!t.job&&!t.closed&&!t.collectedAt&&t.expires>Date.now()))blockers.push('late');
-    if(p.reverse.pending||p.reverse.backlog.length)blockers.push('reverse');
+    // expire() can record events and wake the queue. Preview only observes deadlines.
+    if(!result.dryRun)p.reverse.expire();
+    if(p.busy||p.pumping||p.reverse.pumping||p.preview.busy||p.pendingWake)blockers.push('BUSY');
+    const now=Date.now();
+    const reviews=[p.reverse.pending,...p.reverse.backlog].filter(Boolean);
+    const expired=t=>!t.writing&&t.expires<=now;
+    // Expiry also closes a matching unanswered receipt, never an arrived reply.
+    const closesOnExpiry=r=>result.dryRun&&!r.arrived&&reviews.some(t=>
+      expired(t)&&t.room&&t.room===r.room&&(t.round??1)===r.sent);
+    if([...p.receipts.entries.values()].some(t=>!t.job&&!t.closed&&!t.collectedAt&&t.expires>now&&!closesOnExpiry(t)))blockers.push('late');
+    if(reviews.some(t=>!expired(t)))blockers.push('reverse');
     if(p.turns.slot||p.turns.waiters.size||[...p.turns.pending.values()].some(t=>t.until>performance.now()))blockers.push('turn');
     if([...p.internal.tickets.values()].some(t=>!t.collectedAt&&t.until>Date.now()))blockers.push('consult');
     if(blockers.length)return {...result,error:blockers.includes('BUSY')?'BUSY':'UNFINISHED_TASKS'};
     if(result.dryRun)return result;
 
-    const replacement=this.make(entry);
-    ensure(!replacement.queueFailure,'QUEUE_UNAVAILABLE');
-    const prepared=result.activeAfter?replacement.prepare():null;
-    const previous=p.active?{tasks:p.tasks,engine:p.engine}:null;
-    if(previous)p.pause();
+    // Keep the old session intact until all fallible preparation, persistence
+    // and activation steps have succeeded. Helper edits keep the same session.
+    const replacement=result.keyRotated?this.make(entry):null;
+    ensure(!replacement?.queueFailure,'QUEUE_UNAVAILABLE');
+    const prepared=result.activeAfter?replacement?.prepare():null;
     try{
       this.registry.commit(next,remember);
       if(prepared)replacement.activate(prepared);
-      this.pairs.set(g.id,replacement);
     }catch(error){
-      if(replacement.active)replacement.pause();
-      try{
-        if(this.registry.groups===next)this.registry.commit(groups,recent);
-      }finally{
-        if(previous)p.activate(previous);
-      }
+      if(replacement?.active)replacement.pause();
+      if(this.registry.groups===next)this.registry.commit(groups,recent);
       throw error;
-    }finally{
-      this.revision=randomUUID();
-      this.changed();
     }
+    if(p.active&&(replacement||!result.activeAfter))p.pause();
+    if(replacement)this.pairs.set(g.id,replacement);
+    else{
+      p.pair=entry;p.helpers=entry.helpers;
+      p.internal.sweep();p.record('helpers');
+    }
+    this.revision=randomUUID();
+    this.changed();
     return result;
   }
   set(a){
