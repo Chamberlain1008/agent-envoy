@@ -51,7 +51,7 @@ class Session {
     try{
       // The proxy backstop also covers WebSockets and speculative external traffic
       // that do not emit Fetch.requestPaused. Never inherit system proxy bypasses.
-      this.child=spawn(file,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',
+      this.child=spawn(file,['--headless=new','--no-first-run','--no-default-browser-check',
         '--disable-background-networking','--disable-sync','--disable-extensions','--remote-debugging-port=0',
         '--use-mock-keychain','--password-store=basic','--disable-default-apps','--disable-component-extensions-with-background-pages','--disable-quic','--disable-component-update','--disable-breakpad','--disable-features=Prerender2',
         '--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP localhost 127.0.0.1, EXCLUDE 127.0.0.1, EXCLUDE [::1], MAP * ~NOTFOUND',
@@ -74,9 +74,11 @@ class Session {
     this.closed=this.exited.then(()=>{
       clearTimeout(force);
       this.kill('SIGKILL');
-      rmSync(this.dir,{recursive:true,force:true,maxRetries:4});
-      running.delete(this);
-      if(!running.size)hooks('off');
+      try{rmSync(this.dir,{recursive:true,force:true,maxRetries:4})}
+      finally{
+        running.delete(this);
+        if(!running.size)hooks('off');
+      }
     });
     // Timer, signal and panel callbacks may initiate cleanup without awaiting it.
     this.closed.catch(()=>{process.emitWarning('Preview profile cleanup failed')});
@@ -124,7 +126,7 @@ class Session {
       },true);
     `});
     await this.send('Fetch.enable',{patterns:[{urlPattern:'*'}]});
-    await this.send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true});
+    await this.watchChildren(sessionId);
     await this.send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true,
       filter:[{type:'page'},{type:'service_worker'},{type:'shared_worker'}]},null);
   }
@@ -135,26 +137,59 @@ class Session {
     this.ws.send(JSON.stringify({id,method,params,sessionId:sessionId||undefined}));
     return new Promise((resolve,reject)=>this.pending.set(id,{resolve,reject}));
   }
+  popups=new Set();
+  watchChildren(sessionId){
+    // Browser-level auto-attach already owns popups and shared/service workers.
+    return this.send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true,
+      filter:[{type:'iframe'},{type:'worker'}]},sessionId);
+  }
+  async attach({sessionId,targetInfo:{type,targetId}},parent){
+    // Service/shared workers and unknown targets stay paused. Never close an
+    // iframe target: Chrome can close its owning tab as well.
+    if(!['iframe','worker','page'].includes(type))return;
+    const popup=type==='page';
+    if(popup)this.popups.add(sessionId);
+    try{
+      try{await this.send('Fetch.enable',{patterns:[{urlPattern:'*'}]},sessionId)}
+      catch(e){
+        // Chrome routes dedicated-worker requests through the owning frame's
+        // Fetch domain when the worker target has no Fetch domain of its own.
+        if(type!=='worker'||!parent||e.code!==-32601)throw e;
+      }
+      if(popup)await this.send('Emulation.setScriptExecutionDisabled',{value:true},sessionId);
+      else await this.watchChildren(sessionId);
+      await this.send('Runtime.runIfWaitingForDebugger',{},sessionId);
+    }catch{
+      // Detached or unsupported children must never be resumed unguarded.
+    }finally{
+      if(popup)await this.send('Target.closeTarget',{targetId},null).catch(()=>{});
+    }
+  }
   receive({id,result,error,method,params:p,sessionId}){
     if(id){
       const job=this.pending.get(id);
       this.pending.delete(id);
-      if(job)error?job.reject(Error('protocol')):job.resolve(result);
+      if(job)error?job.reject(Object.assign(Error(error.message),{code:error.code})):job.resolve(result);
       return;
     }
-    const command=(name,args,session=sessionId)=>this.send(name,args,session).catch(()=>this.close());
+    const command=(name,args)=>this.send(name,args,sessionId).catch(e=>{
+      // Cancellation can invalidate the interception while the reply is in flight.
+      if(name.startsWith('Fetch.')&&/Invalid InterceptionId|request (?:was )?(?:aborted|cancelled|canceled)|No resource with given identifier/i.test(e.message))return;
+      if(sessionId===this.session)this.close();
+    });
     if(method==='Fetch.requestPaused'){
       const {url,method:verb}=p.request;
       const ok=allowedPreview(url,this.port())&&['GET','HEAD','OPTIONS'].includes(verb)||
         /^(data|blob):/.test(url)&&(p.resourceType!=='Document'||p.frameId!==this.frame);
-      if(ok)command('Fetch.continueRequest',{requestId:p.requestId});
+      if(ok&&!this.popups.has(sessionId))command('Fetch.continueRequest',{requestId:p.requestId});
       else{
         this.blockedRequests++;
         command('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'});
       }
     }else if(method==='Target.attachedToTarget'&&p.waitingForDebugger){
-      // Never resume a popup, out-of-process frame or worker without interception.
-      command('Target.closeTarget',{targetId:p.targetInfo.targetId},null);
+      void this.attach(p,sessionId);
+    }else if(method==='Target.detachedFromTarget'){
+      this.popups.delete(p.sessionId);
     }else if(method==='Runtime.consoleAPICalled'&&p.type==='error'){
       this.consoleErrors.push(p.args.slice(0,5).map(a=>String(a.value??a.description??'').slice(0,300)).join(' ').slice(0,400));
       if(this.consoleErrors.length>20)this.consoleErrors.shift();
@@ -188,6 +223,7 @@ class Session {
       for(const type of ['mousePressed','mouseReleased'])await this.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
     }
     if(type!==undefined)await this.send('Input.insertText',{text:type});
+    if(key===' ')key='Space';
     if(key){
       const vk=new Map([['Enter',13],['Escape',27],['Space',32],['ArrowLeft',37],['ArrowUp',38],['ArrowRight',39],['ArrowDown',40],['Tab',9],['Backspace',8]]);
       const code=/^[a-z]$/i.test(key)?'Key'+key.toUpperCase():/^\d$/.test(key)?'Digit'+key:key;
@@ -195,7 +231,7 @@ class Session {
       for(const type of ['keyDown','keyUp'])await this.send('Input.dispatchKeyEvent',{type,code,key:key==='Space'?' ':key,
         windowsVirtualKeyCode:vk.get(key)??(char?char.toUpperCase().charCodeAt(0):0),text:type==='keyDown'?char:undefined});
     }
-    if(scroll_y)await this.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:1,y:1,deltaX:0,deltaY:scroll_y});
+    if(scroll_y)await this.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:Math.floor(this.viewport.width/2),y:Math.floor(this.viewport.height/2),deltaX:0,deltaY:scroll_y});
   }
   async step(a){
     if(!this.session)await this.start();

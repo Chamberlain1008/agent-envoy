@@ -148,3 +148,75 @@ test('two launches reserve capacity immediately, access downgrade and Desk shutd
   cleaned(sessions[1]);
   for(const result of await Promise.all(pending))assert.ok(result.isError);
 });
+
+test('real Chrome renders WebGL and keeps aborted requests, frames, workers and popups isolated',async t=>{
+  const {pair,call}=fixture(t,true);
+  pair.activate(pair.prepare());
+  const {web}=servers(pair,0);
+  let hits=0;
+  web.on('request',()=>hits++);
+  web.listen(0,'127.0.0.1');await once(web,'listening');
+  const panel='http://127.0.0.1:'+web.address().port;
+  const site=createServer((req,res)=>{
+    if(req.url.startsWith('/cancel'))return;
+    if(req.url==='/allowed')return res.end('local-ok');
+    if(req.url==='/worker.js'){
+      res.setHeader('Content-Type','application/javascript');
+      return res.end(`
+        fetch('/allowed').then(r=>r.text()).then(value=>postMessage(value));
+        fetch('${panel}/worker',{mode:'no-cors'}).then(()=>postMessage('escaped'),()=>postMessage('worker-blocked'));
+        fetch('https://example.com/worker',{mode:'no-cors'}).catch(()=>postMessage('external-blocked'));
+      `);
+    }
+    res.setHeader('Content-Type','text/html');
+    if(req.url==='/frame')return res.end(`<script>
+      fetch('${panel}/child',{mode:'no-cors'}).catch(()=>parent.postMessage('frame-blocked','*'));
+    </script>`);
+    res.end(`<button onclick="window.open('${panel}/popup');mark('returned')">Open</button>
+      <canvas></canvas><div id="log"></div><script>
+      function mark(value){document.getElementById('log').append(value+' ')}
+      addEventListener('message',e=>mark(e.data));
+      addEventListener('keydown',e=>mark(e.code));
+      addEventListener('wheel',e=>mark(e.clientX+','+e.clientY));
+      const canvas=document.querySelector('canvas');
+      const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+      if(gl){
+        gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+        const rgba=new Uint8Array(4);
+        gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+        mark('pixel='+rgba);
+      }
+      for(let i=0;i<20;i++){
+        const abort=new AbortController();
+        fetch('/cancel'+i,{signal:abort.signal}).catch(e=>mark(e.name));
+        setTimeout(()=>abort.abort(),0);
+      }
+      const worker=new Worker('/worker.js');
+      worker.onmessage=e=>mark(e.data);
+      </script>
+      <iframe src="${panel}/embed"></iframe>
+      <iframe src="https://example.com/"></iframe>
+      <iframe src="http://localhost:${site.address().port}/frame"></iframe>`);
+  });
+  t.after(async()=>{await pair.pause();for(const s of [site,web]){s.close();s.closeAllConnections()}});
+  site.listen(0,'127.0.0.1');await once(site,'listening');
+  const open=await call({action:'open',url:'http://127.0.0.1:'+site.address().port+'/',wait_ms:1500,screenshot:false});
+  assert.equal(open.status,'OK',JSON.stringify(open));
+  assert.equal(hits,0);
+  assert.match(open.textExcerpt,/pixel=255,0,0,255/);
+  assert.match(open.textExcerpt,/AbortError/);
+  assert.match(open.textExcerpt,/local-ok/);
+  assert.match(open.textExcerpt,/worker-blocked/);
+  assert.match(open.textExcerpt,/external-blocked/);
+  assert.match(open.textExcerpt,/frame-blocked/);
+  assert.ok(open.blockedRequests>=5);
+  const start=Date.now();
+  const clicked=await call({action:'act',click:'button',screenshot:false});
+  assert.equal(clicked.status,'OK',JSON.stringify(clicked));
+  assert.match(clicked.textExcerpt,/returned/);
+  assert.ok(Date.now()-start<5000);
+  const input=await call({action:'act',key:' ',scroll_y:100,screenshot:false});
+  assert.match(input.textExcerpt,/Space/);
+  assert.match(input.textExcerpt,/640,400/);
+  assert.equal(hits,0);
+});
