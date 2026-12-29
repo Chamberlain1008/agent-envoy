@@ -14,9 +14,9 @@
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/demo-dark.gif" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/demo-light.gif" />
-  <img alt="Agent Envoy 浅色与暗夜主题演示" src="./assets/demo-light.gif" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/architecture-zh-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/architecture-zh-light.svg" />
+  <img alt="Agent Envoy 架构图：同机原生双窗直连与零服务器跨端通道" src="./assets/architecture-zh-light.svg" width="100%" />
 </picture>
 
 > **AI 一句话安装与配对：** 直接把下面这段话发给 Codex、Antigravity 或 Claude Code，就能一键完成 macOS 桌面版安装与配对，不用自己点网页下拉框：
@@ -154,10 +154,10 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ### 桌面配对工具
 
-双端共用 `envoy_guide`、`envoy_doctor`、`envoy_handoff`、`envoy_read`、`envoy_send` 和 `envoy_read_file`。发起评审只需主题和问题，已共享的背景可省略，追问只补变化。等待回信时用 `envoy_read` 传房间地址和 `after_round`，可选 `timeout_sec`，最长 90 秒。上下文压缩后，在原对话用 `envoy_doctor` 找回 `pair_code` 和 `activeWork`，再按 `latestRoom.roomUri` 默认精简读取。超时或投递结果不明时不要重发。
+双端共用 `envoy_guide`、`envoy_doctor`、`envoy_handoff`、`envoy_read`、`envoy_send`、`envoy_read_file` 和 `envoy_preview`。发起评审只需主题和问题，已共享的背景可省略，追问只补变化。等待回信时用 `envoy_read` 传房间地址和 `after_round`，可选 `timeout_sec`，最长 90 秒。上下文压缩后，在原对话用 `envoy_doctor` 找回 `pair_code` 和 `activeWork`，再按 `latestRoom.roomUri` 默认精简读取。超时或投递结果不明时不要重发。
 
-- Codex 另有 `envoy_tasks`、`envoy_review` 和取图工具 `envoy_get_attachment`，共 9 个。用户明确要求连接测试时，用 `envoy_doctor` 传 `selftest=true`。
-- Antigravity 另有 `envoy_turn`，共 7 个。用 `envoy_read_file` 传房间地址和已核验清单中的附件 ID，仅取图时省略 `sha256`。
+- Codex 另有 `envoy_tasks`、`envoy_review` 和取图工具 `envoy_get_attachment`，共 10 个。用户明确要求连接测试时，用 `envoy_doctor` 传 `selftest=true`。
+- Antigravity 另有 `envoy_turn`，共 8 个。用 `envoy_read_file` 传房间地址和已核验清单中的附件 ID，仅取图时省略 `sha256`。
 - 首次添加同端助手后，重载两端 MCP 即可启用 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。可设 `ENVOY_MCP_HELPERS=1` 强制启用或设为 `0` 关闭。
 
 ---
@@ -186,11 +186,19 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 真实总开销仍主要由宿主对话历史与缓存命中主导（长对话冷启动单次曾达 `454,314` 输入 tokens）。
 
+### 真实长程观测（v0.3.x，脱敏本机样本，非基准脚本）
+
+以下来自脱敏的本机日常长对话观测（与上方合成基准脚本独立，仅作真实使用量级参考）：
+
+- **长程传话占比**：一场 25 轮跨窗协作（25/25 闭环）累计传话 **45,119 tokens**（均 **1,805 / 房**），占 Codex 侧有效新增 token **0.27%**（前缀缓存命中 **99.0%**）；另一场超长程会话传话占比 **0.03%**（前缀缓存命中 **98.0%**）。口径说明：Antigravity 无底层 token 账本，以上占比仅按 Codex 侧有效新增 token 核算。
+- **唤醒气泡瘦身（v0.2.14）**：双端对话中可见的唤醒提示由 **186–840 字符**压至 **81–129 字符**（降幅 **75%–87%**），协议规则全部下沉到 MCP 工具回包。
+- **MCP 工具菜单税（v0.3.x，`o200k_base` 实测）**：Codex 10 个工具 **2,300 tokens**，Antigravity 8 个工具 **1,958 tokens**（其中内置隔离预览 `envoy_preview` 占 **258 tokens**）。
+
 ---
 
 ## 验证与架构
 
-当前离线基线：**476 项测试全部通过**（190 项核心与离线飞书测试、286 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**478 项测试全部通过**（190 项核心与离线飞书测试、288 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

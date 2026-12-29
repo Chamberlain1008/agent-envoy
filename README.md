@@ -14,9 +14,9 @@
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/demo-dark.gif" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/demo-light.gif" />
-  <img alt="Agent Envoy light and dark demo" src="./assets/demo-light.gif" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/architecture-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/architecture-light.svg" />
+  <img alt="Agent Envoy architecture: same-Mac dual-chat pairing and zero-server cross-device relay" src="./assets/architecture-light.svg" width="100%" />
 </picture>
 
 > **One-Prompt AI Setup:** Paste this into Codex, Antigravity, or Claude Code to install and pair the macOS Desktop edition without clicking through Web UI dropdowns:
@@ -154,10 +154,10 @@ Legacy CLI aliases (`lark-agent-envoy` and `lark-agent-envoy-mcp`) remain expose
 
 ### Desktop pairing tools
 
-Both hosts register `envoy_guide`, `envoy_doctor`, `envoy_handoff`, `envoy_read`, `envoy_send` and `envoy_read_file`. Start a review with a topic and question. Skip shared background and send only changes on follow-up. To wait, use `envoy_read` with a room and `after_round`, optionally `timeout_sec` (up to 90 seconds). After compaction, use `envoy_doctor` in the same chat for `pair_code` and `activeWork`, then read `latestRoom.roomUri` in lean mode. Never resend on timeout or uncertain delivery.
+Both hosts register `envoy_guide`, `envoy_doctor`, `envoy_handoff`, `envoy_read`, `envoy_send`, `envoy_read_file` and `envoy_preview`. Start a review with a topic and question. Skip shared background and send only changes on follow-up. To wait, use `envoy_read` with a room and `after_round`, optionally `timeout_sec` (up to 90 seconds). After compaction, use `envoy_doctor` in the same chat for `pair_code` and `activeWork`, then read `latestRoom.roomUri` in lean mode. Never resend on timeout or uncertain delivery.
 
-- Codex adds `envoy_tasks`, `envoy_review` and `envoy_get_attachment` for images (9 total). For an explicitly requested connection test, use `envoy_doctor` with `selftest=true`.
-- Antigravity adds `envoy_turn` (7 total). Use `envoy_read_file` with the verified manifest ID and room, omitting `sha256` only for images.
+- Codex adds `envoy_tasks`, `envoy_review` and `envoy_get_attachment` for images (10 total). For an explicitly requested connection test, use `envoy_doctor` with `selftest=true`.
+- Antigravity adds `envoy_turn` (8 total). Use `envoy_read_file` with the verified manifest ID and room, omitting `sha256` only for images.
 - After adding the first same-app helper, reload both MCP connections to enable `envoy_contacts`, `envoy_consult` and `envoy_note`. Set `ENVOY_MCP_HELPERS=1` or `0` to force these tools on or off.
 
 ---
@@ -186,11 +186,19 @@ Honest snapshot from [`benchmarks/desktop/`](./benchmarks/desktop/) (synthetic t
 
 Host history length and prompt-cache warmth dominate real spend (a cold start on a long thread reached `454,314` input tokens).
 
+### Real-World Long-Session Observations (v0.3.x, anonymized local samples — not benchmark scripts)
+
+Observed in anonymized local long-running sessions (separate from the synthetic benchmark scripts above, provided as real-world order-of-magnitude context):
+
+- **Long-session relay share**: A 25-round dual-window collaboration (`25/25` closed) totaled **45,119 relay tokens** (avg **1,805 / room**), representing **0.27%** of Codex effective new tokens (**99.0%** prompt-cache hit rate); another ultra-long session measured **0.03%** (**98.0%** prompt-cache hit rate). Scope note: Antigravity exposes no underlying token ledger, so these shares are calculated against Codex effective new tokens only.
+- **Wake-bubble slimming (v0.2.14)**: Visible wake prompts in both chats dropped from **186–840 chars** to **81–129 chars** (**75%–87%** reduction), moving protocol rules into MCP tool responses.
+- **MCP tool schema tax (v0.3.x, measured with `o200k_base`)**: **2,300 tokens** for 10 Codex tools and **1,958 tokens** for 8 Antigravity tools (including **258 tokens** for the built-in sandboxed `envoy_preview` tool).
+
 ---
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **476 tests passing** (190 core + offline Feishu, 286 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
+Current offline baseline: **478 tests passing** (190 core + offline Feishu, 288 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
 
 ```bash
 npm install

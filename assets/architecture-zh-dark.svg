@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 616" width="1080" height="616">
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#7AB0E6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#7693B0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-muted-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 9 1.5 L 1.5 5 L 9 8.5" fill="none" stroke="#6E8BA8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-muted-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#6E8BA8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+    }
+    .mono {
+      font-family: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+    }
+  </style>
+
+  <!-- Matte charcoal canvas -->
+  <rect x="0.5" y="0.5" width="1079" height="615" rx="10" fill="#13151A" stroke="#282C35"/>
+
+  <!-- Header -->
+  <text x="36" y="38" font-size="11" font-weight="600" fill="#7AB0E6" letter-spacing="1.2" class="mono">AGENT ENVOY · ARCHITECTURE</text>
+  <text x="36" y="66" font-size="19" font-weight="600" fill="#F0EFEA" letter-spacing="-0.3">不套新壳、不架服务器：两个原生窗口怎么直接搭上话</text>
+
+  <rect x="784" y="36" width="260" height="32" rx="6" fill="#182433" stroke="#2B425B"/>
+  <text x="914" y="56.5" font-size="12" font-weight="500" fill="#9BC3EA" text-anchor="middle">额外开销 ~0.27% · 原窗缓存 99%</text>
+
+  <!-- Upper Zone Label -->
+  <text x="36" y="106" font-size="11.5" font-weight="500" fill="#8C909C">主力场景 · 同机原生双窗直连（人留在原本顺手的聊天窗口，不迁工作流）</text>
+
+  <!-- ================= LEFT CARD: CODEX ================= -->
+  <rect x="36" y="120" width="296" height="302" rx="8" fill="#191C23" stroke="#2B303B"/>
+  <circle cx="58" cy="147" r="4" fill="#ECEAE4"/>
+  <text x="70" y="152" font-size="15.5" font-weight="600" fill="#F0EFEA">Codex 主窗口</text>
+  <rect x="220" y="135" width="96" height="23" rx="4" fill="#232730"/>
+  <text x="268" y="150.5" font-size="11" font-weight="500" fill="#B5B8C2" text-anchor="middle">主开发 / 逻辑</text>
+  <text x="54" y="175" font-size="12" fill="#8C909C">留在原对话 · 护住 99% 前缀缓存</text>
+  <line x1="54" y1="190" x2="314" y2="190" stroke="#262A34"/>
+
+  <!-- Codex Step 01 -->
+  <rect x="52" y="204" width="264" height="72" rx="6" fill="#14171D" stroke="#262A34"/>
+  <text x="66" y="226" font-size="12" font-weight="600" fill="#7AB0E6">01 · 自然人话派单</text>
+  <text x="66" y="247" font-size="12" fill="#E3E2DD">「让对面跑轮盲测，我先继续改别的」</text>
+  <text x="66" y="265" font-size="11" fill="#8C909C">派完立刻归还当前窗口，零切窗零干等</text>
+
+  <!-- Codex Step 03 -->
+  <rect x="52" y="288" width="264" height="72" rx="6" fill="#14171D" stroke="#262A34"/>
+  <text x="66" y="310" font-size="12" font-weight="600" fill="#7AB0E6">03 · 空闲自动领回</text>
+  <text x="66" y="331" font-size="12" fill="#E3E2DD">只吐 2–3 行人话结论，不搬长文刷屏</text>
+  <text x="66" y="349" font-size="11" fill="#8C909C">自动核对材料版本，绝不错套旧意见</text>
+
+  <text x="54" y="398" font-size="11.5" fill="#B5B8C2"><tspan fill="#DF856C" font-weight="700">✦</tspan> 改代码与最终拍板权始终留在本端</text>
+
+  <!-- ================= ARROWS LEFT <-> CENTER ================= -->
+  <text x="362" y="226" font-size="10.5" font-weight="500" fill="#7AB0E6" text-anchor="middle">派单</text>
+  <line x1="335" y1="236" x2="387" y2="236" stroke="#7AB0E6" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+
+  <text x="362" y="310" font-size="10.5" font-weight="500" fill="#7693B0" text-anchor="middle">领回</text>
+  <line x1="389" y1="320" x2="337" y2="320" stroke="#7693B0" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+
+  <!-- ================= CENTER BRIDGE: AGENT ENVOY ================= -->
+  <rect x="392" y="120" width="296" height="302" rx="8" fill="#141E2B" stroke="#2E4865" stroke-width="1.25"/>
+  <text x="410" y="152" font-size="15.5" font-weight="600" fill="#F0EFEA">Agent Envoy</text>
+  <rect x="572" y="135" width="100" height="23" rx="4" fill="#1D2E42"/>
+  <text x="622" y="150.5" font-size="11" font-weight="600" fill="#9BC3EA" text-anchor="middle">MCP 薄协议层</text>
+  <text x="410" y="175" font-size="12" fill="#8FAAC4">不造新壳 · <tspan class="mono" font-size="11">envoy-pair</tspan> 一键直绑</text>
+  <line x1="410" y1="190" x2="670" y2="190" stroke="#24384E"/>
+
+  <!-- Envoy Pill 1 -->
+  <rect x="408" y="204" width="264" height="58" rx="6" fill="#182230" stroke="#2A4058"/>
+  <text x="422" y="226" font-size="12" font-weight="600" fill="#9BC3EA">→ 30 分钟内存不可变切片快照</text>
+  <text x="422" y="246" font-size="11.5" fill="#98A5B4">最多 2 图 / 4 文件，对端按需分段只读</text>
+
+  <!-- Envoy Pill 2 -->
+  <rect x="408" y="272" width="264" height="58" rx="6" fill="#182230" stroke="#2A4058"/>
+  <text x="422" y="294" font-size="12" font-weight="600" fill="#9BC3EA">← 异步队列 &amp; 12–20ms 本地监听</text>
+  <text x="422" y="314" font-size="11.5" fill="#98A5B4">忙时不打断主窗 · 面板可「只读提前看」</text>
+
+  <!-- Envoy Pill 3 -->
+  <rect x="408" y="340" width="264" height="58" rx="6" fill="#1F1A1B" stroke="#473330"/>
+  <text x="422" y="362" font-size="12" font-weight="600" fill="#E69A84"><tspan fill="#DF856C">✦</tspan> 按组只读开关 &amp; 实时账本面板</text>
+  <text x="422" y="382" font-size="11.5" fill="#A69EA0">内置隔离预览 · 代码默认关 · 停步提醒</text>
+
+  <!-- ================= ARROWS CENTER <-> RIGHT ================= -->
+  <text x="718" y="226" font-size="10.5" font-weight="500" fill="#7AB0E6" text-anchor="middle">唤醒</text>
+  <line x1="691" y1="236" x2="743" y2="236" stroke="#7AB0E6" stroke-width="1.75" marker-end="url(#arrow-blue)"/>
+
+  <text x="718" y="310" font-size="10.5" font-weight="500" fill="#7693B0" text-anchor="middle">写回</text>
+  <line x1="745" y1="320" x2="693" y2="320" stroke="#7693B0" stroke-width="1.75" marker-end="url(#arrow-muted)"/>
+
+  <!-- ================= RIGHT CARD: ANTIGRAVITY ================= -->
+  <rect x="748" y="120" width="296" height="302" rx="8" fill="#191C23" stroke="#2B303B"/>
+  <circle cx="770" cy="147" r="4" fill="#7AB0E6"/>
+  <text x="782" y="152" font-size="15.5" font-weight="600" fill="#F0EFEA">Antigravity</text>
+  <rect x="928" y="135" width="100" height="23" rx="4" fill="#232730"/>
+  <text x="978" y="150.5" font-size="11" font-weight="500" fill="#B5B8C2" text-anchor="middle">Gemini 评审</text>
+  <text x="766" y="175" font-size="12" fill="#8C909C">继承多天审美默契 · 可反向追问</text>
+  <line x1="766" y1="190" x2="1026" y2="190" stroke="#262A34"/>
+
+  <!-- AGY Step 02 -->
+  <rect x="764" y="204" width="264" height="72" rx="6" fill="#14171D" stroke="#262A34"/>
+  <text x="778" y="226" font-size="12" font-weight="600" fill="#7AB0E6">02 · 看图挑刺 / 审码 / 页面盲测</text>
+  <text x="778" y="247" font-size="12" fill="#E3E2DD">按需读取切片，或拉起内置隔离预览试玩</text>
+  <text x="778" y="265" font-size="11" fill="#8C909C">子代理步数自动感知，长试玩不误报警</text>
+
+  <!-- AGY Step Check -->
+  <rect x="764" y="288" width="264" height="72" rx="6" fill="#14171D" stroke="#262A34"/>
+  <text x="778" y="310" font-size="12" font-weight="600" fill="#7AB0E6">极简交卷 · 副窗只吐一个 ✓</text>
+  <text x="778" y="331" font-size="12" fill="#E3E2DD">完整意见写盘入队，副窗零废话复述</text>
+  <text x="778" y="349" font-size="11" fill="#8C909C">省掉被动窗口重复搬运正文的上下文</text>
+
+  <text x="766" y="398" font-size="11.5" fill="#B5B8C2"><tspan fill="#DF856C" font-weight="700">✦</tspan> 对端消息标不可信，无权越界读盘</text>
+
+  <!-- ================= VERTICAL CONNECTOR TO CROSS-DEVICE ================= -->
+  <line x1="540" y1="422" x2="540" y2="474" stroke="#537292" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <rect x="396" y="436" width="288" height="24" rx="12" fill="#182433" stroke="#2B425B"/>
+  <text x="540" y="452" font-size="11" font-weight="500" fill="#9BC3EA" text-anchor="middle">需要跨电脑 / 跨人协作时（可选延伸通道）</text>
+
+  <!-- ================= LOWER RAIL: ZERO-SERVER CROSS-DEVICE ================= -->
+  <rect x="36" y="474" width="1008" height="114" rx="8" fill="#171A21" stroke="#2E3340" stroke-dasharray="6 4"/>
+
+  <!-- Left: Outbound Hard Redaction -->
+  <rect x="56" y="497" width="284" height="68" rx="6" fill="#20191A" stroke="#473330"/>
+  <text x="72" y="523" font-size="12.5" font-weight="600" fill="#E69A84"><tspan fill="#DF856C">✦</tspan> 本地出站硬脱敏 &amp; 真人门禁</text>
+  <text x="72" y="545" font-size="11.5" fill="#A69EA0">密钥 / 敏感路径零回显阻断；分歧挂起等人</text>
+
+  <!-- Bidirectional Arrow 1 -->
+  <line x1="347" y1="531" x2="381" y2="531" stroke="#6E8BA8" stroke-width="1.6" marker-start="url(#arrow-muted-start)" marker-end="url(#arrow-muted-end)"/>
+
+  <!-- Center: Existing Platform Relay -->
+  <rect x="388" y="497" width="304" height="68" rx="6" fill="#141E2B" stroke="#2B425B"/>
+  <text x="404" y="523" font-size="12.5" font-weight="600" fill="#9BC3EA">借道现成平台中转（零自建服务器）</text>
+  <text x="404" y="545" font-size="11.5" fill="#8FAAC4">飞书私有话题群 (<tspan class="mono" font-size="11">lark-cli</tspan>) / GitHub (<tspan class="mono" font-size="11">gh</tspan>)</text>
+
+  <!-- Bidirectional Arrow 2 -->
+  <line x1="699" y1="531" x2="733" y2="531" stroke="#6E8BA8" stroke-width="1.6" marker-start="url(#arrow-muted-start)" marker-end="url(#arrow-muted-end)"/>
+
+  <!-- Right: Remote Peer Agent -->
+  <rect x="740" y="497" width="284" height="68" rx="6" fill="#1B1E26" stroke="#2D323E"/>
+  <text x="756" y="523" font-size="12.5" font-weight="600" fill="#F0EFEA">另一台设备 / 协作者的 Agent</text>
+  <text x="756" y="545" font-size="11.5" fill="#9296A2">直接复用原平台成员权限与完整审计留痕</text>
+</svg>
