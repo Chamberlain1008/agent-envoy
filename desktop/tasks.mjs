@@ -297,6 +297,12 @@ export class Tasks{
       job_id:r.id,room_uri:r.room,round:r.sent,state:r.state,created:r.created,arrived:r.arrived,checkpoint:r.checkpoint
     }))};
     const row=rows.find(r=>r.id===a.job_id);
+    // A wake already queued in Codex can outlive manual collection.
+    if(!row&&a.action==='claim'&&typeof a.job_id==='string'){
+      const existing=this.use(db=>db.prepare('SELECT id, room, sent, state FROM jobs WHERE id=? LIMIT 1').get(a.job_id),true);
+      if(existing?.state==='finished')return {status:'ALREADY_FINISHED',job_id:existing.id,room_uri:existing.room,
+        instruction:'这条回执此前已被读取并处理完成，无需重复认领或重发。对话中只需静默跳过或只回 ✓，不要向用户报错。'};
+    }
     check(row,'JOB_NOT_FOUND');
     // An unrelated user request only defers dispatch. A changed task must
     // invalidate queued and already-claimed replies, even across restarts.

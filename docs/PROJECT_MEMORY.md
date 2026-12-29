@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.15`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.2.17`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-29)
+
+### v0.2.17
+- A promoted timeout with `job_id` ends the foreground turn. Preserve the wait-for-wake instruction in quick and compact replies. Keep `receipt_id` for recovery and suggest manual reads only when promotion fails.
+- A queued wake can arrive after manual collection. On a claim miss, look up the ID in the same journal. A retained `finished` row returns non-error `ALREADY_FINISHED` without a lease or event. Skip silently or reply ✓. Missing, cancelled and expired jobs still yield `JOB_NOT_FOUND`.
 
 ### v0.2.15
 - Preserve the foreground wait. On a verified Codex timeout with a receipt and an available task journal, insert the original room and sent turn directly as `waiting`. Recheck the room once to cover the final snapshot gap. Never send a second outbound notification.

@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.2.15:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.2.17:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -56,7 +56,7 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
 
-**v0.2.15** · Codex still waits up to 40 seconds for a quick answer. If a timeout returns both `job_id` and `receipt_id`, Envoy will queue a one-line wake when the reply arrives. Reading the reply manually first stops further wakes. With only a receipt, use `envoy_read` with the original `receipt_id` and `pair_code`. Never resend.
+**v0.2.17** · Codex waits up to 40 seconds for a quick reply. If the timeout includes a `job_id`, end the turn and wait for Envoy to wake the conversation. Do not call `envoy_read`, poll or resend. If someone already collected the reply, a delayed claim returns `ALREADY_FINISHED`. Skip it silently or reply ✓. With only a `receipt_id`, use `envoy_read` later with that ID and the original `pair_code`.
 
 **v0.2.14** · Desktop wake messages now fit on one line. They show the tool and a job, ticket or room reference. Review rules, attachment checks and recovery steps arrive in the tool response. Codex summarizes reverse reviews in 2–3 lines. Antigravity and same-app helpers acknowledge completed reviews with ✓.
 
@@ -182,7 +182,7 @@ Host history length and prompt-cache warmth dominate real spend (a cold start on
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **454 tests passing** (190 core + offline Feishu, 264 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
+Current offline baseline: **470 tests passing** (190 core + offline Feishu, 280 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
 
 ```bash
 npm install

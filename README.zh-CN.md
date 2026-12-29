@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.2.15：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.2.17：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -56,7 +56,7 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
 
-**v0.2.15** · Codex 快问仍先等最多 40 秒。超时后若同时拿到 `job_id` 和 `receipt_id`，回信到达时 Envoy 会用一行消息唤醒原主对话。手动读走回信后不再追加提醒。只有回执编号时，用 `envoy_read` 带原 `receipt_id` 和 `pair_code` 查收，不要重发。
+**v0.2.17** · Codex 快问最多等 40 秒。超时后有 `job_id` 就结束本轮，等 Envoy 自动唤醒，不要手动调用 `envoy_read`、轮询或重发。若回信已被查收，迟到的唤醒在认领时会返回 `ALREADY_FINISHED`，静默跳过或只回 ✓ 即可。只有 `receipt_id` 时，稍后用 `envoy_read` 带原编号和 `pair_code` 查收。
 
 **v0.2.14** · 桌面唤醒消息缩为一行，只显示工具入口和任务、票据或房间定位信息。读取后，工具回包会给出权限边界、附件核验和异常恢复步骤。反向评审提交后，Codex 用两三行中文同步结论，Antigravity 和同端助手完成被动评审后只回 ✓。
 
@@ -182,7 +182,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**454 项测试全部通过**（190 项核心与离线飞书测试、264 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**470 项测试全部通过**（190 项核心与离线飞书测试、280 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

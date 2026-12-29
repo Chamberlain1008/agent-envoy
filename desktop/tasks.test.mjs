@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Pair} from './pair.mjs';
 import {pump} from './tasks.mjs';
-import {handoff} from './handoff.mjs';
+import {compactContext,handoff} from './handoff.mjs';
 import {enqueue} from './codex-queue.mjs';
 
 const ctx={goal:'review',constraints:'read only',progress:'v1',deliverable:'feedback'};
@@ -786,13 +786,15 @@ async function timedPair(t,{queue=true,race=false}={}){
 test('timeout keeps both handles, posts one native line and retires the late receipt on claim',async t=>{
  const f=await timedPair(t),checkpoint='caffe12';
  const j=await f.quick({checkpoint});
- assert.equal(j.reply_status,'WAITING');assert.ok(j.job_id&&j.receipt_id);assert.match(j.instruction,/后台.*receipt_id.*不要重发/);
+ assert.equal(j.reply_status,'WAITING');assert.ok(j.job_id&&j.receipt_id);
+ assert.equal(j.instruction,'已自动接入后台回执队列，请直接结束本轮等待 Envoy 自动唤醒，不要再手动调用 envoy_read、轮询或重发。');
  const [job]=f.p.tasks.rows();
  assert.equal(job.state,'waiting');assert.equal(job.checkpoint,checkpoint);
  assert.equal(job.created,f.entry(j).created);assert.equal(f.entry(j).timer,undefined);
  assert.equal(f.p.receipts.pending(),undefined);
  const again=await f.c({op:'wait',room_uri:j.roomUri,after_round:1,timeout_sec:1});
  assert.equal(again.status,'WAITING_FOR_PEER');assert.equal(again.job_id,j.job_id);
+ assert.equal(compactContext(again).instruction,j.instruction);
  assert.equal(again.receipt_id,j.receipt_id);assert.equal(f.p.tasks.rows().length,1);
  f.p.enqueue=(id,key)=>enqueue(id,key,(_,args,opts,done)=>{
    assert.equal(id,f.codex);assert.equal(key,j.job_id);
@@ -818,6 +820,16 @@ test('manual collection wins once via '+(byRoom?'room':'receipt')+(queued?' afte
  else assert.equal((await f.read(j)).status,'RECEIVED');
  assert.ok(f.entry(j).collectedAt);assert.deepEqual(f.p.tasks.rows(),[]);
  await f.run();await f.run();assert.equal(f.posts.length,Number(queued));
+ const late=await f.task('claim',j);
+ assert.ok(!late.isError);
+ assert.equal(late.status,'ALREADY_FINISHED');
+ assert.equal(late.job_id,j.job_id);assert.equal(late.room_uri,j.roomUri);
+ assert.match(late.instruction,/静默跳过或只回 ✓，不要向用户报错/);
+});
+test('claim still rejects unknown and cancelled jobs',async t=>{
+ const f=await timedPair(t),j=await f.quick();
+ await assert.rejects(f.task('claim',{job_id:randomUUID()}),/JOB_NOT_FOUND/);
+ await f.task('cancel',j);
  await assert.rejects(f.task('claim',j),/JOB_NOT_FOUND/);
 });
 test('append in timeout gap reconciles immediately and respects deferred returns',async t=>{
@@ -834,6 +846,7 @@ test('unavailable queue and failed inserts retain manual receipt recovery',async
    if(mode==='failed')f.p.queueFailure='QUEUE_UNAVAILABLE';
    if(mode==='io')f.p.tasks.promote=()=>{throw Error('QUEUE_IO')};
    const j=await f.quick();assert.ok(j.receipt_id);assert.equal(j.job_id,undefined);
+   assert.match(j.instruction,/Use envoy_read/);
    await f.reply(j);assert.equal((await f.read(j)).status,'RECEIVED');
    await f.run();assert.deepEqual(f.posts,[]);
  }

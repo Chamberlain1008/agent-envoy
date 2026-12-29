@@ -599,7 +599,7 @@ export class Pair {
             const job=this.receipts.promote(receipt,a.checkpoint);
             if(job){
               result.job_id=job;
-              result.instruction='已接入后台回执，空闲时等 Envoy 唤醒即可。也可用原 receipt_id 和 pair_code 手动 envoy_read。不要重发或轮询。';
+              result.instruction='已自动接入后台回执队列，请直接结束本轮等待 Envoy 自动唤醒，不要再手动调用 envoy_read、轮询或重发。';
             }
           }catch{this.record('queue_error')}
           // Catch an append between wait's final snapshot and registration.
