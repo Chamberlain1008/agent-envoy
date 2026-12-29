@@ -112,6 +112,15 @@ export class Pair {
   warning(room,items){
     return [missingImage(room,items)&&missing,missingFile(room,items)&&fileWarning].filter(Boolean).join(' ');
   }
+  canUseTextTurn({content,topic}){
+    const {localPreview,localRepo}=normalizePeerAccess(this.pair);
+    if(localRepo||detectParallelHint(parseHandoffV2(content)?.request??content))return false;
+    // Inspect the whole handoff: a preview URL can also be in a context field.
+    if(!localPreview)return true;
+    const text=topic?topic+'\n'+content:content;
+    return !(needsPreview(text)||
+      /127\.0\.0\.1|localhost|\[::1\]|预览|试玩|浏览器|盲测|实玩|打开网页|preview|browser|play[ -]?test|open (?:the )?(?:page|site)/i.test(text));
+  }
   hasPeerAccess(){return hasPeerAccess(this.pair)}
   peerAccess(){return peerAccessPayload(this.pair)}
   active=false; deferReturns=false; revision=randomUUID(); busy=false; events=[]; notified=new Set(); hosts=new Set();
@@ -412,7 +421,7 @@ export class Pair {
     };
     this.notified.add(key);
     if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
-    if(!this.hasPeerAccess()&&!detectParallelHint(parseHandoffV2(a.content)?.request??a.content)&&a.short_turn===true&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
+    if(a.short_turn===true&&this.canUseTextTurn(a)&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
        !this.attachments(uri).length&&a.mode==='read_only'&&a.next_turn==='peer'){
       const ticket=this.turns.issue(this.revision,uri,round,followUp,a);
       if(ticket)return this.turns.deliver(ticket,notify);
@@ -734,7 +743,7 @@ export class Pair {
         result.replyGuidance=keepOpen;
       }
       const preview=needsPreview(a.content);
-      if(this.pair.localPreview!==true&&nextTurn!=='done'&&preview){
+      if(!normalizePeerAccess(this.pair).localPreview&&nextTurn!=='done'&&preview){
         result.accessHint='Local preview access is currently off (localPreview). 请由用户在组合设置中开启本机预览'+
           (this.pair.id?'，或运行 agent-envoy desktop access '+this.pair.id+' --preview on':'。');
       }
@@ -776,7 +785,7 @@ export class Pair {
         }
         if(!peerInfo||peerInfo.id!==this.pair.agy){
           result.wake='manual';result.wake_reason??='wake_missing';
-        }else if(!this.hasPeerAccess()&&!detectParallelHint(parseHandoffV2(a.content)?.request??a.content)&&peerInfo.busy&&quick&&a.quick_mode==='wait'&&a.short_turn===true&&
+        }else if(peerInfo.busy&&quick&&a.quick_mode==='wait'&&a.short_turn===true&&this.canUseTextTurn(a)&&
           a.expected_round===2&&result.round===3&&mode==='read_only'&&nextTurn==='peer'&&
           !this.pendingWake&&!this.pumping&&!this.attachments(uri).length&&
           this.turns.join(this,rev,uri,a)){

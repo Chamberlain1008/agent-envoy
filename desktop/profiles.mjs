@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
+import {normalizePeerAccess} from './access.mjs';
 import {uuid} from './catalog.mjs';
 
 export const roles=['codex','agy'];
@@ -49,15 +50,17 @@ export function configuration(a,old){
   ensure(a.localRepo===undefined||typeof a.localRepo==='boolean','BAD_ACTION');
   const change=!old||roles.some(role=>a[role]!==old[role]);
   const reverse=a.reverse!==undefined?a.reverse:(change?true:old?.reverse!==false);
-  const localPreview=a.localPreview!==undefined?a.localPreview:(change?false:old?.localPreview===true);
-  const localRepo=a.localRepo!==undefined?a.localRepo:(change?false:old?.localRepo===true);
+  const {localPreview,localRepo}=normalizePeerAccess(old&&change ? undefined : {
+    localPreview:a.localPreview??old?.localPreview,
+    localRepo:a.localRepo??old?.localRepo
+  });
   return {
     id:old?.id??randomUUID(), key:change?randomUUID():old.key,
     name:typeof a.name==='string'?a.name.trim():'',
     codex:a.codex, agy:a.agy,
     helpers:{codex:a.helpers?.codex??[],agy:a.helpers?.agy??[]},
     ...(reverse===true?{}:{reverse}),
-    ...(localPreview?{localPreview:true}:{}),
+    localPreview,
     ...(localRepo?{localRepo:true}:{})
   };
 }

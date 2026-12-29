@@ -205,11 +205,10 @@ export class Desk{
         ensure(a.localPreview===undefined||typeof a.localPreview==='boolean','BAD_ACTION');
         ensure(a.localRepo===undefined||typeof a.localRepo==='boolean','BAD_ACTION');
         ensure(!p.busy,'BUSY');
-        const prevPreview=g.localPreview===true,prevRepo=g.localRepo===true;
+        const {localPreview:prevPreview,localRepo:prevRepo}=normalizePeerAccess(g);
         const nextPreview=a.localPreview!==undefined?a.localPreview:prevPreview;
         const nextRepo=a.localRepo!==undefined?a.localRepo:prevRepo;
-        const entry={...g};
-        if(nextPreview)entry.localPreview=true;else delete entry.localPreview;
+        const entry={...g,localPreview:nextPreview};
         if(nextRepo)entry.localRepo=true;else delete entry.localRepo;
         const next=groups.map(row=>row===g?entry:row);
         save(next);

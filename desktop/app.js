@@ -425,7 +425,8 @@ function options(g){
     btn('toggle-repo',g.peerAccess?.localRepo?'关闭对端只读查本地代码':'允许对端只读查本地代码','sliders','option',{'aria-pressed':String(!!g.peerAccess?.localRepo)}),
     state.restorable.includes(g.id)&&btn('skip-restore','取消下次恢复','pause','option'),
     btn('remove','移除组合','trash','option.red',{disabled:g.active})),
-    el('p.explain',g.active?'暂存仅影响新到的后台回信，暂停或重启后重置；AGY 主动通知默认开启且记住关闭偏好；本机预览（排除 Envoy 面板端口）与本地代码只读开关默认关闭、禁止写入或读密钥，换主对话后重置。':'调整助手不影响记录；本机预览与本地代码只读开关默认关闭、禁止写入或读密钥，换主对话后重置。'),
+    el('p.explain',(g.active?'暂存仅影响新到的后台回信，暂停或重启后重置。AGY 主动通知默认开启且记住关闭偏好。':'调整助手不影响记录。')+
+      '本机预览只读默认开启，可按需关闭。仅限环回 HTTP，排除 Envoy 面板端口。本地代码只读默认关闭。禁止写入或读取密钥，换主对话后恢复默认设置。'),
     g.active&&g.verified&&el('div.verified',icon('check'),'本次协作已通过往返自测'));
 }
 function rename(g){

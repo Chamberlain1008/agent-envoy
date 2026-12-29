@@ -24,7 +24,7 @@ Usage:
   agent-envoy mcp                                      Start MCP stdio server
   agent-envoy desktop <subcommand> [options]           macOS Desktop pairing CLI (doctor|install|upgrade|link-bin|uninstall|recover|status|reload|chats|pair|access|start|pause)
   agent-envoy desktop upgrade [--yes] [--no-reload] [--force] [--json]
-  envoy-pair [--name <name>] [--preview] [--repo]      One-command macOS Desktop bind for the current window + latest peer
+  envoy-pair [--name <name>] [--preview [on|off]|--no-preview] [--repo]      One-command macOS Desktop bind for the current window + latest peer
   agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness
   agent-envoy install-skill [--target <dir>] [--agent antigravity|claude|codex] [--dry-run]
   agent-envoy redact-check [--strict-emails]           Scan stdin for secrets/PII
@@ -124,12 +124,13 @@ One-command macOS Desktop bind (run on ONE side only).
 Auto-detects the current Codex or Antigravity window and binds it to the latest unpaired peer.
 
 Usage:
-  envoy-pair [--name <name>] [--preview] [--repo] [--no-reverse] [--no-start] [--codex <id|self|latest>] [--agy <id|self|latest>] [--json]
+  envoy-pair [--name <name>] [--preview [on|off]|--no-preview] [--repo] [--no-reverse] [--no-start] [--codex <id|self|latest>] [--agy <id|self|latest>] [--json]
   envoy-pair --version
   envoy-pair --help
 
+Read-only local preview defaults on. Local code access defaults off.
 Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client
-(and optionally relax local browser approval in Antigravity when using --preview) to avoid repeated prompts.
+(and optionally relax local browser approval in Antigravity for local previews) to avoid repeated prompts.
 `);
 }
 

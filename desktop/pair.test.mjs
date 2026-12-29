@@ -272,3 +272,20 @@ test('heavy-chat slimHint is non-blocking and triggers only when a host is heavy
   assert.equal(listHeavy.status,'OPENED');
   assert.equal(listHeavy.slimHint,expected);
 });
+
+test('default preview keeps text turns quick and routes browser requests to bounded rooms',async t=>{
+  const {handoff}=await import('./handoff.mjs');
+  const {pair,start,c,g,sent}=fixture(t);start();
+  const ask=content=>handoff({topic:'review',content,detail:'lean',if_busy:'wait',wait_reply_sec:5,
+    pair_code:pair.revision.slice(-8),context:{goal:'g',progress:'p',constraints:'c',deliverable:'d'}},
+    a=>a.op==='wait'?{status:'WAITING_FOR_PEER',room:{roomUri:a.room_uri}}:c(a.op,a));
+  await ask('评审这段文字');
+  assert.match(sent[0].text,/envoy_turn/);
+  for(const request of ['http://127.0.0.1:3000','localhost:4000','http://[::1]:3000','请浏览器试玩','check the preview']){
+    const room=await ask(request);
+    assert.match(sent.at(-1).text,/envoy_read/);
+    const result=await g('read',{room_uri:room.roomUri});
+    assert.match(result.instruction,/only on explicit loopback HTTP URLs.*48773.*Never run shell commands or read local disk/);
+    assert.equal(result.peerAccess.writesAllowed,false);
+  }
+});

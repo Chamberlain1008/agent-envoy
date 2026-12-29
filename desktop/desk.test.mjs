@@ -1369,3 +1369,15 @@ test('timed wait shows one dashboard item, panel cancellation retires the matchi
   assert.ok(p.receipts.entries.get(j.receipt_id).closed);
   assert.equal(countOpen(group()),0);await pump(p,p.revision);assert.equal(f.posts.length,1);
 });
+
+test('preview defaults on and explicit opt-out survives restart and code access changes',t=>{
+  const f=fixture(t),id=f.create(0);
+  const access=()=>f.d.status().groups[0].peerAccess;
+  assert.deepEqual(access(),{localPreview:true,localRepo:false});
+  f.set('peer_access',{id,localPreview:false});
+  f.restart();
+  f.set('peer_access',{id,localRepo:true});
+  assert.deepEqual(access(),{localPreview:false,localRepo:true});
+  f.set('update',{id,name:'replacement',codex:f.c[1],agy:f.g[0]});
+  assert.deepEqual(access(),{localPreview:true,localRepo:false});
+});

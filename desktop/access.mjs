@@ -12,13 +12,14 @@ function deniedPortsList(deniedPort = deniedPanelPort()) {
 
 export function normalizePeerAccess(source) {
   return {
-    localPreview: Boolean(source?.localPreview),
-    localRepo: Boolean(source?.localRepo),
+    localPreview: source?.localPreview === undefined || source.localPreview === true,
+    localRepo: source?.localRepo === true,
   };
 }
 
 export function hasPeerAccess(source) {
-  return Boolean(source?.localPreview || source?.localRepo);
+  const { localPreview, localRepo } = normalizePeerAccess(source);
+  return localPreview || localRepo;
 }
 
 export function peerAccessPayload(source, deniedPort = deniedPanelPort()) {
@@ -43,7 +44,7 @@ function peerReadOnlyClauses(source, deniedPort = deniedPanelPort()) {
   if (localPreview) {
     const denied = deniedPortsList(deniedPort).join(', ');
     parts.push(
-      `If the handoff asks to inspect a local preview URL, read-only browser tools (or a read-only browser subagent) are allowed only on explicit loopback HTTP URLs (http://127.0.0.1, http://localhost, http://[::1]). Never access Envoy panel port(s) (${denied}), external hosts, LAN IPs (192.168.*, 10.*, 172.16-31.*), file://, or authenticated/destructive form mutations.`
+      `If the handoff asks to inspect a local preview URL, read-only browser tools (or a read-only browser subagent) are allowed only on explicit loopback HTTP URLs (http://127.0.0.1, http://localhost, http://[::1]). Never access Envoy panel port(s) (${denied}), external hosts, LAN IPs (192.168.*, 10.*, 172.16-31.*), file://, or any submission, login, or write operation.`
     );
   }
   if (localRepo) {

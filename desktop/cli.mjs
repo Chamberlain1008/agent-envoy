@@ -1,3 +1,4 @@
+import { normalizePeerAccess } from './access.mjs';
 import { PACKAGE_VERSION } from '../dist/server.js';
 import { compareSemver, readUpdateCache, updateNotice } from './update-check.mjs';
 import fs from 'node:fs';
@@ -103,7 +104,7 @@ Requires macOS, non-root user, default HOME, and Node.js >= 22.13.
 Subcommands:
   doctor [--json]
       Check SQLite catalog counts, agentapi, disk, socket length, install mode, and panel status.
-  install [--yes] [--pair-latest] [--name <name>] [--no-reverse] [--allow-local-preview|--preview] [--allow-local-repo|--repo] [--json]
+  install [--yes] [--pair-latest] [--name <name>] [--no-reverse] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
       Install or verify the managed v1 desktop runtime and ~/.local/bin short commands (never clobbers manual installs).
   link-bin [--json]
       Install or refresh ~/.local/bin/agent-envoy and ~/.local/bin/envoy-pair shims for the active runtime.
@@ -119,12 +120,13 @@ Subcommands:
       Show live panel status (or offline staged groups if panel is offline).
   chats [--limit <1..50>] [--json]
       List recent eligible Codex and Antigravity main chats (default limit: 10).
-  pair [--auto|--latest] [--codex <uuid|self|latest>] [--agy <uuid|self|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview|--preview] [--allow-local-repo|--repo] [--json]
+  pair [--auto|--latest] [--codex <uuid|self|latest>] [--agy <uuid|self|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
       Pair two chats online (via Unix socket /admin) or stage offline for auto-restore.
       --auto and omitted selectors use host IDs when present. Unknown IDs stop pairing.
       --no-reverse also disables reverse notifications for an existing pair.
-  access <id-or-name> [--preview <on|off>] [--repo <on|off>] [--json]
-      Configure per-group read-only peer access (localPreview / localRepo) online or offline.
+  access <id-or-name> [--preview <on|off>|--no-preview] [--repo <on|off>] [--json]
+      Configure per-group read-only peer access online or offline. New groups default to localPreview on, localRepo off.
+      Re-pairing the same chats preserves unspecified settings. Changing main chats restores defaults.
   start <id-or-name> [--json]
       Start a paused group online, or queue it for auto-restore offline.
   pause <id-or-name> [--json]
@@ -133,7 +135,7 @@ Subcommands:
       Show this help.
 
 Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client
-(and optionally relax local browser approval in Antigravity when using --preview) to avoid repeated prompts.
+(and optionally relax local browser approval in Antigravity for local previews) to avoid repeated prompts.
 `;
 }
 
@@ -161,7 +163,7 @@ function fail(code, message, asJson, extra = {}) {
 const FLAG_SPECS = {
   doctor: { bool: ['--json'], value: [] },
   install: {
-    bool: ['--yes', '--pair-latest', '--no-reverse', '--allow-local-preview', '--preview', '--allow-local-repo', '--repo', '--json'],
+    bool: ['--yes', '--pair-latest', '--no-reverse', '--allow-local-repo', '--repo', '--json'],
     value: ['--name'],
   },
   'link-bin': { bool: ['--json'], value: [] },
@@ -172,10 +174,10 @@ const FLAG_SPECS = {
   status: { bool: ['--json'], value: [] },
   chats: { bool: ['--json'], value: ['--limit'] },
   pair: {
-    bool: ['--auto', '--latest', '--no-reverse', '--no-start', '--allow-local-preview', '--preview', '--allow-local-repo', '--repo', '--json'],
+    bool: ['--auto', '--latest', '--no-reverse', '--no-start', '--allow-local-repo', '--repo', '--json'],
     value: ['--codex', '--agy', '--name'],
   },
-  access: { bool: ['--json'], value: ['--preview', '--repo'] },
+  access: { bool: ['--json'], value: ['--repo'] },
   start: { bool: ['--json'], value: [] },
   pause: { bool: ['--json'], value: [] },
 };
@@ -196,6 +198,20 @@ function parseCommandArgs(cmd, rest) {
     if (token.startsWith('--')) {
       const eq = token.indexOf('=');
       const name = eq >= 0 ? token.slice(0, eq) : token;
+      // Pair/install also accept bare --preview. Keep omission distinct from an explicit opt-out.
+      if (['pair', 'install', 'access'].includes(cmd) &&
+          (name === '--preview' || name === '--no-preview' || (name === '--allow-local-preview' && cmd !== 'access'))) {
+        if (flags['--preview'] !== undefined) throw new CliError('USAGE', 'Specify preview access only once.');
+        if (eq >= 0 && name !== '--preview') throw new CliError('USAGE', 'Unexpected preview value.');
+        let value = name === '--no-preview' ? 'off' : 'on';
+        if (name === '--preview') {
+          if (eq >= 0) value = token.slice(eq + 1);
+          else if (cmd === 'access' || ['on', 'off'].includes(rest[i + 1])) value = rest[++i];
+        }
+        if (!['on', 'off'].includes(value)) throw new CliError('USAGE', '--preview expects on or off.');
+        flags['--preview'] = value;
+        continue;
+      }
       if (bools.has(name)) {
         if (eq >= 0) throw new CliError('USAGE', `Flag ${name} does not accept a value.`);
         flags[name] = true;
@@ -221,12 +237,11 @@ function parseCommandArgs(cmd, rest) {
     !flags['--pair-latest'] &&
     (flags['--name'] !== undefined ||
       flags['--no-reverse'] ||
-      flags['--allow-local-preview'] ||
       flags['--preview'] ||
       flags['--allow-local-repo'] ||
       flags['--repo'])
   ) {
-    throw new CliError('USAGE', '--name, --no-reverse, --allow-local-preview/--preview, and --allow-local-repo/--repo require --pair-latest.');
+    throw new CliError('USAGE', '--name, --no-reverse, --allow-local-preview/--preview/--no-preview, and --allow-local-repo/--repo require --pair-latest.');
   }
   if (['start', 'pause', 'access'].includes(cmd) && positionals.length !== 1) {
     throw new CliError('USAGE', `${cmd} requires exactly one <id-or-name> argument.`);
@@ -236,7 +251,7 @@ function parseCommandArgs(cmd, rest) {
   }
   if (cmd === 'access') {
     if (flags['--preview'] === undefined && flags['--repo'] === undefined) {
-      throw new CliError('USAGE', 'access requires --preview <on|off> and/or --repo <on|off>.');
+      throw new CliError('USAGE', 'access requires --preview <on|off>, --no-preview or --repo <on|off>.');
     }
     for (const key of ['--preview', '--repo']) {
       if (flags[key] !== undefined && !['on', 'off'].includes(flags[key])) {
@@ -778,10 +793,7 @@ function formatGroupOnline(g, restorableSet) {
     pairCode: g.pairCode ?? null,
     reverseEnabled: g.reverse?.enabled ?? true,
     ...(g.queueFailure ? { queueFailure: g.queueFailure } : {}),
-    peerAccess: {
-      localPreview: Boolean(g.peerAccess?.localPreview),
-      localRepo: Boolean(g.peerAccess?.localRepo),
-    },
+    peerAccess: normalizePeerAccess(g.peerAccess),
     verified: Boolean(g.verified),
     codex: g.codex,
     agy: g.agy,
@@ -797,10 +809,7 @@ function formatGroupOffline(g, recentSet) {
     restorable: recentSet.has(g.id),
     pairCode: null,
     reverseEnabled: g.reverse !== false,
-    peerAccess: {
-      localPreview: Boolean(g.localPreview),
-      localRepo: Boolean(g.localRepo),
-    },
+    peerAccess: normalizePeerAccess(g),
     verified: false,
     codex: g.codex,
     agy: g.agy,
@@ -951,7 +960,7 @@ async function performPair(home, info, opts) {
 
   const reverse = !opts.noReverse;
   const start = !opts.noStart;
-  const allowLocalPreview = Boolean(opts.allowLocalPreview);
+  const allowLocalPreview = opts.preview === undefined ? undefined : opts.preview === 'on';
   const allowLocalRepo = Boolean(opts.allowLocalRepo);
 
   const list = catalog(home);
@@ -1010,7 +1019,7 @@ async function performPair(home, info, opts) {
         liveRestorable = new Set(disabled.data.restorable ?? []);
       }
       const accessPatch = {};
-      if (allowLocalPreview && !liveExisting.peerAccess?.localPreview) accessPatch.localPreview = true;
+      if (allowLocalPreview !== undefined && allowLocalPreview !== normalizePeerAccess(liveExisting.peerAccess).localPreview) accessPatch.localPreview = allowLocalPreview;
       if (allowLocalRepo && !liveExisting.peerAccess?.localRepo) accessPatch.localRepo = true;
       if (Object.keys(accessPatch).length) {
         const updatedAccess = await callAdmin(info, 'set', {
@@ -1066,7 +1075,7 @@ async function performPair(home, info, opts) {
         agy: agyEntry.id,
         helpers: { codex: [], agy: [] },
         reverse,
-        ...(allowLocalPreview ? { localPreview: true } : {}),
+        localPreview: allowLocalPreview ?? true,
         ...(allowLocalRepo ? { localRepo: true } : {}),
         start,
       },
@@ -1102,11 +1111,11 @@ async function performPair(home, info, opts) {
     const recentSet = new Set(reg.recent);
     let updatedRow = offlineExisting;
     let changed = false;
-    if ((opts.noReverse && offlineExisting.reverse !== false) || (allowLocalPreview && !offlineExisting.localPreview) || (allowLocalRepo && !offlineExisting.localRepo)) {
+    if ((opts.noReverse && offlineExisting.reverse !== false) || (allowLocalPreview !== undefined && allowLocalPreview !== offlineExisting.localPreview) || (allowLocalRepo && !offlineExisting.localRepo)) {
       updatedRow = {
         ...offlineExisting,
         ...(opts.noReverse ? { reverse: false } : {}),
-        ...(allowLocalPreview || offlineExisting.localPreview ? { localPreview: true } : {}),
+        ...(allowLocalPreview === undefined ? {} : { localPreview: allowLocalPreview }),
         ...(allowLocalRepo || offlineExisting.localRepo ? { localRepo: true } : {}),
       };
       changed = true;
@@ -1156,7 +1165,7 @@ async function performPair(home, info, opts) {
     agy: agyEntry.id,
     helpers: { codex: [], agy: [] },
     reverse,
-    ...(allowLocalPreview ? { localPreview: true } : {}),
+    localPreview: allowLocalPreview ?? true,
     ...(allowLocalRepo ? { localRepo: true } : {}),
   });
   const nextGroups = [...reg.groups, entry];
@@ -1364,12 +1373,12 @@ async function cmdLinkBin(home, flags) {
       status: 'LINKED',
       installMode: info.installMode,
       shims,
-      tip: 'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval when using --preview) to avoid repeated approval popups.',
+      tip: 'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval for local previews) to avoid repeated approval popups.',
     },
     asJson,
     [
       `LINKED: ${shims.installed.join(', ') || 'none'}${shims.skipped.length ? ` (skipped unmanaged: ${shims.skipped.join(', ')})` : ''}`,
-      'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval when using --preview).',
+      'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval for local previews).',
     ]
   );
 }
@@ -1397,7 +1406,7 @@ async function cmdInstall(home, flags) {
         latest: true,
         name: flags['--name'],
         noReverse: Boolean(flags['--no-reverse']),
-        allowLocalPreview: Boolean(flags['--allow-local-preview'] || flags['--preview']),
+        preview: flags['--preview'],
         allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
         noStart: false,
       });
@@ -1467,7 +1476,7 @@ async function cmdInstall(home, flags) {
       latest: true,
       name: flags['--name'],
       noReverse: Boolean(flags['--no-reverse']),
-      allowLocalPreview: Boolean(flags['--allow-local-preview'] || flags['--preview']),
+      preview: flags['--preview'],
       allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
       noStart: false,
     });
@@ -1843,11 +1852,10 @@ async function cmdAccess(home, target, flags) {
   const reg = new Registry(info.pairDir);
   if (reg.generation !== ro.generation) throw new CliError('PROFILES_CHANGED');
   const g = matchGroup(reg.groups, targetGroup.id);
-  const nextPreview = patch.localPreview !== undefined ? patch.localPreview : g.localPreview === true;
+  const nextPreview = patch.localPreview !== undefined ? patch.localPreview : normalizePeerAccess(g).localPreview;
   const nextRepo = patch.localRepo !== undefined ? patch.localRepo : g.localRepo === true;
   const entry = { ...g };
-  if (nextPreview) entry.localPreview = true;
-  else delete entry.localPreview;
+  entry.localPreview = nextPreview;
   if (nextRepo) entry.localRepo = true;
   else delete entry.localRepo;
   const nextGroups = reg.groups.map((row) => (row === g ? entry : row));
@@ -1912,7 +1920,7 @@ export async function runDesktopCli(args = []) {
           agy: flags['--agy'],
           name: flags['--name'],
           noReverse: Boolean(flags['--no-reverse']),
-          allowLocalPreview: Boolean(flags['--allow-local-preview'] || flags['--preview']),
+          preview: flags['--preview'],
           allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
           noStart: Boolean(flags['--no-start']),
         });

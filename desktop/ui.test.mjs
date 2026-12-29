@@ -521,3 +521,10 @@ test('app.js only fetches /pair/analytics on explicit tab or refresh actions',()
   assert.match(app,/case 'analytics-refresh':return g\?loadAnalytics\(g,\{refresh:true\}\):undefined;/);
   assert.doesNotMatch(app,/innerHTML|insertAdjacentHTML/);
 });
+
+test('group settings explain defaults and the access badge opens them',()=>{
+  const app=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8');
+  assert.match(app,/本机预览只读默认开启，可按需关闭/);
+  assert.match(app,/本地代码只读默认关闭/);
+  assert.match(fs.readFileSync(new URL('./view.mjs',import.meta.url),'utf8'),/button\.accessbadge.*'data-do':'options'/);
+});

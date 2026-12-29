@@ -246,13 +246,14 @@ test('manual/prototype install is detected cleanly, preserved, and supports --pa
   assert.equal(inst.json.status, 'ALREADY_CONFIGURED');
   assert.equal(inst.json.installMode, 'manual');
 
-  const instPair = await runCli(home, ['install', '--yes', '--pair-latest', '--json']);
+  const instPair = await runCli(home, ['install', '--yes', '--pair-latest', '--preview', 'off', '--json']);
   assert.equal(instPair.code, 0, instPair.stdout + instPair.stderr);
   assert.equal(instPair.json.status, 'ALREADY_CONFIGURED');
   assert.equal(instPair.json.installResult, 'MANUAL_EXISTING');
   assert.equal(instPair.json.pairing.status, 'STAGED');
   assert.equal(instPair.json.pairing.group.codex, C1);
   assert.equal(instPair.json.pairing.group.agy, A1);
+  assert.equal(instPair.json.pairing.group.peerAccess.localPreview, false);
   assert.equal(fs.readFileSync(join(home, '.codex/config.toml'), 'utf8'), codexManual);
   assert.equal(fs.readFileSync(join(home, '.gemini/config/mcp_config.json'), 'utf8'), agyManual);
   assert.equal(fs.readFileSync(sidecarPath, 'utf8'), sidecarManual);
@@ -346,6 +347,13 @@ test('offline status/chats/pair/pause/start, idempotency, title dedup, --codex s
   assert.equal(p3.json.group.codex, C3);
   assert.equal(p3.json.group.agy, A3);
   assert.equal(p3.json.group.name, 'same title × Same AGY (3)');
+
+  assert.deepEqual(p3.json.group.peerAccess, { localPreview: true, localRepo: false });
+  const repeat = (...opts) => runCli(home, ['pair', '--codex', C3, '--agy', A3, ...opts, '--json']);
+  assert.equal((await repeat('--no-preview')).json.group.peerAccess.localPreview, false);
+  assert.equal((await repeat()).json.group.peerAccess.localPreview, false);
+  assert.equal((await repeat('--preview')).json.group.peerAccess.localPreview, true);
+  assert.equal((await repeat('--preview', 'off')).json.group.peerAccess.localPreview, false);
 
   // Offline pause / start toggles recent.
   const paused = await runCli(home, ['pause', p3.json.group.name, '--json']);
@@ -497,6 +505,10 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   assert.equal(started.json.status, 'STARTED');
   assert.equal(desk.status().groups[0].active, true);
 
+  const closed = await runCli(home, ['access', paired.json.group.id, '--no-preview', '--json']);
+  assert.equal(closed.json.group.peerAccess.localPreview, false);
+  const again = await runCli(home, ['pair', '--codex', paired.json.group.codex, '--agy', paired.json.group.agy, '--json']);
+  assert.equal(again.json.group.peerAccess.localPreview, false);
   const onlineAccess = await runCli(home, ['access', paired.json.group.id, '--preview', 'on', '--repo', 'off', '--json']);
   assert.equal(onlineAccess.code, 0, onlineAccess.stdout + onlineAccess.stderr);
   assert.equal(onlineAccess.json.status, 'UPDATED');
@@ -555,7 +567,7 @@ test('pair --agy self and --auto auto-detect current Codex or Antigravity window
   assert.equal(autoCodex.json.group.name, '自动绑定组');
   assert.equal(autoCodex.json.group.codex, C3);
   assert.equal(autoCodex.json.group.agy, A1);
-  assert.deepEqual(autoCodex.json.group.peerAccess, { localPreview: false, localRepo: true });
+  assert.deepEqual(autoCodex.json.group.peerAccess, { localPreview: true, localRepo: true });
 
   // Plain terminal (--auto falls back to latest unpaired Codex C2 + latest unpaired AGY A3).
   const autoPlain = await runCli(home, ['pair', '--auto', '--json'], {
