@@ -98,8 +98,8 @@ test('real Chrome, isolated stdio and socket, network filter, input, mobile and 
   assert.ok(open.content[1].data.length>96*1024);
   assert.equal(open.content[1].mimeType,'image/png');
   assert.equal(Buffer.from(open.content[1].data,'base64').toString('ascii',1,4),'PNG');
-  assert.ok(data.untrusted&&data.blockedRequests>=4);
-  assert.ok(requests.includes('/redirect')&&requests.includes('/trap')&&!requests.includes('/write'));
+  assert.ok(data.untrusted&&data.blockedRequests>=3);
+  assert.ok(requests.includes('/redirect')&&requests.includes('/trap')&&requests.includes('/write'));
   assert.equal(hits,0);
   assert.ok(data.consoleErrors.includes('fixture error'));
   assert.match(data.pageErrors.join(' '),/page failure/);
@@ -219,4 +219,58 @@ test('real Chrome renders WebGL and keeps aborted requests, frames, workers and 
   assert.match(input.textExcerpt,/Space/);
   assert.match(input.textExcerpt,/640,400/);
   assert.equal(hits,0);
+});
+
+test('real Chrome allows mock login and pins writes to the latest explicit open',async t=>{
+  const {pair,call}=fixture(t,true);
+  pair.activate(pair.prepare());
+  const hits=[];
+  const origin=s=>'http://127.0.0.1:'+s.address().port;
+  function prototype(){
+    const site=createServer((req,res)=>{
+      hits.push([origin(site),req.method,req.url]);
+      res.setHeader('Content-Type','text/html');
+      if(req.url==='/login'&&req.method==='POST')
+        return res.writeHead(303,{'Set-Cookie':'mock=active; HttpOnly; Path=/',Location:'/home'}).end();
+      if(req.url==='/home')return res.end(req.headers.cookie==='mock=active'?'OK':'Logged out');
+      if(req.url==='/probe')return res.end('OK');
+      res.end(`<form method="post" action="/login"><button>Login</button></form>
+        <button id="probe">Probe</button>
+        <button id="beacon">Beacon</button><button id="denied">Denied</button><script>
+        const other=new URLSearchParams(location.search).get('other');
+        document.querySelector('#beacon').onclick=()=>navigator.sendBeacon(other+'/beacon','test');
+        document.querySelector('#denied').onclick=()=>{
+          for(const target of ['http://127.0.0.1:48773','https://example.com'])
+            for(const method of ['GET','POST'])fetch(target+'/',{method,mode:'no-cors'}).catch(()=>{});
+        };
+        document.querySelector('#probe').onclick=()=>{
+          fetch(other+'/probe',{method:'POST',mode:'no-cors'}).catch(()=>document.title='blocked');
+        };
+        </script>`);
+    });
+    t.after(()=>{site.close();site.closeAllConnections()});
+    return site;
+  }
+  const a=prototype(),b=prototype();
+  for(const site of [a,b]){site.listen(0,'127.0.0.1');await once(site,'listening')}
+  const open=(site,other)=>call({action:'open',url:origin(site)+'/?other='+origin(other),screenshot:false});
+  const click=click=>call({action:'act',click,screenshot:false});
+  for(const [site,other] of [[a,b],[b,a]]){
+    hits.length=0;
+    const page=await open(site,other);
+    assert.equal(page.status,'OK');
+    const blocked=await click('#probe');
+    assert.equal(blocked.title,'blocked');
+    assert.ok(blocked.blockedRequests>page.blockedRequests);
+    const beacon=await click('#beacon');
+    assert.equal(beacon.blockedRequests,blocked.blockedRequests+1);
+    const denied=await click('#denied');
+    assert.equal(denied.blockedRequests,beacon.blockedRequests+4);
+    assert.ok(!hits.some(([host])=>host===origin(other)));
+    const login=await click('form button');
+    assert.equal(login.status,'OK');
+    assert.equal(login.textExcerpt,'OK');
+    assert.deepEqual(hits.filter(([,method])=>method==='POST'),[[origin(site),'POST','/login']]);
+  }
+  await pair.pause();
 });

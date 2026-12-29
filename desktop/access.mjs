@@ -45,7 +45,7 @@ function peerReadOnlyClauses(source, deniedPort = deniedPanelPort()) {
   if (localPreview) {
     const denied = deniedPortsList(deniedPort).join(', ');
     parts.push(
-      `Prefer envoy_preview (fresh isolated profile, no Hub, non-loopback blocked). Use the host read-only browser only on BROWSER_UNAVAILABLE. Finish with envoy_preview(action="close"). If the handoff asks to inspect a local preview URL, read-only browser tools (or a read-only browser subagent) are allowed only on explicit loopback HTTP URLs (http://127.0.0.1, http://localhost, http://[::1]). Never access Envoy panel port(s) (${denied}), external hosts, LAN IPs (192.168.*, 10.*, 172.16-31.*), file://, or any submission, login, or write operation.`
+      `Prefer envoy_preview (fresh isolated profile, no Hub, non-loopback blocked). Use the host read-only browser only on BROWSER_UNAVAILABLE. Finish with envoy_preview(action="close"). If the handoff asks to inspect a local preview URL, read-only browser tools (or a read-only browser subagent) are allowed only on explicit loopback HTTP URLs (http://127.0.0.1, http://localhost, http://[::1]). Never access Envoy panel port(s) (${denied}), external hosts, LAN IPs (192.168.*, 10.*, 172.16-31.*), or file://. Only envoy_preview permits mock login and test forms on the explicitly opened origin. Cross-origin writes (including other ports) are blocked. Never use real credentials.`
     );
   }
   if (localRepo) {
@@ -74,7 +74,7 @@ export function agyWakeBoundary(source, deniedPort = deniedPanelPort()) {
   return [
     ...peerReadOnlyClauses(source, deniedPort),
     `Only if the handoff explicitly requests parallel/subagent/swarm work, you may spawn up to 4 fresh-context read-only subagents (or fresh un-forked read-only workers in an already active /swarm, never starting a new /swarm or forking chat history) strictly within these same read-only bounds, waiting to synthesize all results into one final envoy_send.`,
-    'No file edits, writes, state-mutating commands, package installs, external network calls, unrelated delegation, or forwarding.',
+    'No file edits, filesystem writes, state-mutating commands, package installs, external network calls, unrelated delegation, or forwarding.',
   ].join(' ');
 }
 
@@ -95,7 +95,7 @@ export function codexQueueBoundary(source, deniedPort = deniedPanelPort()) {
   if (localPreview) {
     const denied = deniedPortsList(deniedPort).join(', ');
     parts.push(
-      `优先用 envoy_preview（独立空白环境，无需 Hub，拦截非环回请求），仅 BROWSER_UNAVAILABLE 时回退宿主只读浏览器，测完调用 envoy_preview(action="close")。仅当交接明确要求查看本机预览页时，允许只读浏览器工具（或只读浏览器子代理）访问环回 HTTP 地址（http://127.0.0.1、http://localhost、http://[::1]），严禁访问 Envoy 面板端口（${denied}）、外网域名、局域网 IP（192.168.*、10.*、172.16-31.*）、file:// 或提交/登录等变更操作。`
+      `优先用 envoy_preview（独立空白环境，无需 Hub，拦截非环回请求），仅 BROWSER_UNAVAILABLE 时回退宿主只读浏览器，测完调用 envoy_preview(action="close")。仅当交接明确要求查看本机预览页时，允许只读浏览器工具（或只读浏览器子代理）访问环回 HTTP 地址（http://127.0.0.1、http://localhost、http://[::1]），严禁访问 Envoy 面板端口（${denied}）、外网域名、局域网 IP（192.168.*、10.*、172.16-31.*）、file://。仅 envoy_preview 可在明确打开的原型同源内用测试数据模拟登录、提交表单，拦截跨源（含跨端口）写请求。禁止使用真实凭据。`
     );
   }
   if (localRepo) {
@@ -120,7 +120,7 @@ export function codexReviewInstruction(source, deniedPort = deniedPanelPort()) {
     'Give one read-only opinion from the supplied data. You may inspect verified IDs in attachments via envoy_read_file (files) or envoy_get_attachment (images). ' +
     [
       ...peerReadOnlyClauses(source, deniedPort),
-      'No file edits, writes, state-mutating commands, package installs, external network calls, non-browser delegation, or forwarding.',
+      'No file edits, filesystem writes, state-mutating commands, package installs, external network calls, non-browser delegation, or forwarding.',
     ].join(' ') +
     ' Reply only via envoy_review with ticket, lease and content.'
   );

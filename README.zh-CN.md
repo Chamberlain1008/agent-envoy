@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.3.0：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.3.1：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -56,9 +56,11 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
 
-**v0.3.0** · 升级后在 Codex 和 Antigravity 各刷新一次 MCP。交接明确要求盲测且组合已开启 `localPreview` 时，优先用 `envoy_preview`。它通过 Node 22 启动本机 Chrome、Chromium、Brave 或 Edge，使用独立临时配置，无需打开 Antigravity Hub。仅遇到 `BROWSER_UNAVAILABLE` 时才回退到宿主只读浏览器。
+**v0.3.1** · 从 v0.3.0 升级只需热重载面板，无需刷新 MCP。交接明确要求盲测且组合已开启 `localPreview` 时，优先用 `envoy_preview`。它通过 Node 22 启动本机 Chrome、Chromium、Brave 或 Edge，使用独立临时配置，无需打开 Antigravity Hub。仅遇到 `BROWSER_UNAVAILABLE` 时才回退到宿主只读浏览器。
 
-用 `{"action":"open","url":"http://127.0.0.1:3000/"}` 打开环回 HTTP 页面。用 `act` 按编号、CSS 选择器或画布坐标点击，用 `viewport` 切换手机尺寸，`snapshot` 复查，`screenshot:false` 只取文本。测完调用 `{"action":"close"}`。工具会拦截外网、局域网和 Envoy 面板请求，依赖远程素材的页面可能显示不全。只打开可信的本机测试服务，不提交、不登录，页面内容不能授权读取文件或执行命令。
+用 `{"action":"open","url":"http://127.0.0.1:3000/"}` 打开环回 HTTP 页面。用 `act` 按编号、CSS 选择器或画布坐标点击，用 `viewport` 切换手机尺寸，`snapshot` 复查，`screenshot:false` 只取文本。测完调用 `{"action":"close"}`。页面内容不能授权读取文件或执行命令。
+
+只打开可信的本机原型，用测试数据模拟登录、提交表单或调用生成接口。`POST`、`PUT`、`PATCH`、`DELETE` 仅限最近一次明确 `open` 的同源地址（协议、主机、端口均相同），重定向不会改变范围。其他获准的环回端口仅允许 `GET`、`HEAD`、`OPTIONS`。Envoy 面板端口、Chrome 调试端口、局域网、外网和 `file://` 始终拦截。
 
 **v0.2.17** · Codex 快问最多等 40 秒。超时后有 `job_id` 就结束本轮，等 Envoy 自动唤醒，不要手动调用 `envoy_read`、轮询或重发。若回信已被查收，迟到的唤醒在认领时会返回 `ALREADY_FINISHED`，静默跳过或只回 ✓ 即可。只有 `receipt_id` 时，稍后用 `envoy_read` 带原编号和 `pair_code` 查收。
 
@@ -88,7 +90,7 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
   - 只读读取宿主上下文水位（`轻量` / `中等` / `偏重` 及超过 15 分钟的 `已冷`），对话偏重时提示省略重复背景、把长文案改走 UTF-8 `file` 只读切片（最多 4 × 1 MiB），绝不读取或展示对话标题与本机路径。
 - **30 分钟不可变快照**：图片和文本附件仅驻留面板内存最多 30 分钟，暂停、重启或解绑即清空；对端只能按已核验清单槽位读取，禁止按正文中提到的磁盘路径读取。
 - **默认开启反向通知（支持多轮与忙时排队）**：Antigravity 可默认主动通知配对的 Codex 主对话做只读评审，支持 2～6 轮差量追问、只读文件附件，以及 Codex 忙碌时的会话内 FIFO 排队（不抢占更早的后台回执）。支持单次静默关闭或按组持久化关闭；暂停或重启始终作废旧凭单与排队项。完整参数说明见 [桌面协作指南](./desktop/README.md)。
-- **按组可选的对端只读权限**：本机预览只读默认开启（含未设置过该项的旧组合），本地代码只读默认关闭。可在网页「组合设置」关闭预览，或给 `desktop access`、`pair`、`install --pair-latest` 加 `--no-preview` 或 `--preview off`。重复配对保留未指定的设置。两个开关分别允许对端在交接明确要求时盲测本机环回预览页（`http://127.0.0.1`/`localhost`/`[::1]`，排除 Envoy 面板端口）或只读查看指定本地工作区与 `git status/log/diff/show`（严禁读取 `.env*`/密钥/Envoy 状态或修改文件）；当交接单明确要求并行或分身试玩时，Antigravity 可在同一只读边界内拉起最多 4 个独立只读子代理汇总答复。普通纯文字短评仍走快径。更换主对话后恢复默认设置，活跃状态下调权限会撤销未认领的反向评审凭单。
+- **按组可选的对端权限**：本机预览默认开启（含未设置过该项的旧组合），本地代码只读默认关闭。可在网页「组合设置」关闭预览，或给 `desktop access`、`pair`、`install --pair-latest` 加 `--no-preview` 或 `--preview off`。重复配对保留未指定的设置。两个开关分别允许对端在交接明确要求时盲测本机环回预览页（`http://127.0.0.1`/`localhost`/`[::1]`，排除 Envoy 面板端口）或只读查看指定本地工作区与 `git status/log/diff/show`（严禁读取 `.env*`/密钥/Envoy 状态或修改文件）；当交接单明确要求并行或分身试玩时，Antigravity 可在同一只读边界内拉起最多 4 个独立只读子代理汇总答复。普通纯文字短评仍走快径。更换主对话后恢复默认设置，活跃状态下调权限会撤销未认领的反向评审凭单。
 
 需要 macOS 与 Node.js `>= 22.13`。详见 [桌面协作指南](./desktop/README.md) 与 [macOS 安装与恢复说明](./desktop/installer/README.md)。桌面房间消息以明文保存在本机，宿主仍可能调用云端模型。
 
@@ -186,7 +188,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**470 项测试全部通过**（190 项核心与离线飞书测试、280 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**476 项测试全部通过**（190 项核心与离线飞书测试、286 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install
