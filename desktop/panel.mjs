@@ -255,6 +255,10 @@ export function servers(pair,port=48773,options={}){
       if(admin){
         if(!data||typeof data!=='object'||Array.isArray(data))throw Error('BAD_ACTION');
         if(data.op==='status')return json(res,{status:'ONLINE',...pair.status(),pid:process.pid,supervised});
+        if(data.op==='members'){
+          const edit=pair.editMembers(data);
+          return json(res,{status:'ONLINE',edit});
+        }
         if(data.op==='reload'){
           if(!supervised)return json(res,{status:'NOT_SUPERVISED',isError:true,
             message:'Panel is not running under supervisor. Restart the Envoy automation in Antigravity once to enable reload.'},409);

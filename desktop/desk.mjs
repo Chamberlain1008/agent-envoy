@@ -2,7 +2,8 @@ import {randomUUID} from 'node:crypto';
 import {PACKAGE_VERSION} from '../dist/server.js';
 import {normalizePeerAccess} from './access.mjs';
 import {Pair} from './pair.mjs';
-import {Registry,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
+import {pendingJobs} from './tasks.mjs';
+import {Registry,memberGroup,planMembers,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
 
 const absent=(profile,list)=>roles.filter(role=>!list[role]?.some(x=>x.id===profile[role]));
 const ready=(profile,list)=>ensure(!absent(profile,list).length,'STALE_CHAT');
@@ -110,6 +111,47 @@ export class Desk{
       for(const [pair,config] of prepared)pair.activate(config);
     }
     return {restored:prepared.length,skipped};
+  }
+  // Synchronous from selection through activation. No client can interleave a
+  // handoff or a second edit between the idle check and the registry rename.
+  editMembers(a){
+    const {groups,recent,dir}=this.registry;
+    const g=memberGroup(groups,a.group),p=this.pairs.get(g.id);
+    const {entry,next,remember,result}=planMembers(this.registry,a,this.list,p.active,p.available);
+    if(!result.changed)return result;
+    const {blockers}=result;
+    if(p.busy||p.pumping||p.reverse.pumping||p.preview.busy||p.pendingWake)blockers.push('BUSY');
+    ensure(!p.queueFailure,'QUEUE_UNAVAILABLE');
+    if(pendingJobs(dir,g.key))blockers.push('tasks');
+    if([...p.receipts.entries.values()].some(t=>!t.job&&!t.closed&&!t.collectedAt&&t.expires>Date.now()))blockers.push('late');
+    if(p.reverse.pending||p.reverse.backlog.length)blockers.push('reverse');
+    if(p.turns.slot||p.turns.waiters.size||[...p.turns.pending.values()].some(t=>t.until>performance.now()))blockers.push('turn');
+    if([...p.internal.tickets.values()].some(t=>!t.collectedAt&&t.until>Date.now()))blockers.push('consult');
+    if(blockers.length)return {...result,error:blockers.includes('BUSY')?'BUSY':'UNFINISHED_TASKS'};
+    if(result.dryRun)return result;
+
+    const replacement=this.make(entry);
+    ensure(!replacement.queueFailure,'QUEUE_UNAVAILABLE');
+    const prepared=result.activeAfter?replacement.prepare():null;
+    const previous=p.active?{tasks:p.tasks,engine:p.engine}:null;
+    if(previous)p.pause();
+    try{
+      this.registry.commit(next,remember);
+      if(prepared)replacement.activate(prepared);
+      this.pairs.set(g.id,replacement);
+    }catch(error){
+      if(replacement.active)replacement.pause();
+      try{
+        if(this.registry.groups===next)this.registry.commit(groups,recent);
+      }finally{
+        if(previous)p.activate(previous);
+      }
+      throw error;
+    }finally{
+      this.revision=randomUUID();
+      this.changed();
+    }
+    return result;
   }
   set(a){
     ensure(a&&a.revision===this.revision,'STALE_PANEL');

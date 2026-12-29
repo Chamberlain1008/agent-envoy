@@ -1,5 +1,7 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
+**v0.4.0** · 用 `agent-envoy desktop helper list|add|remove` 管理同端助手，用 `desktop pair replace` 换主对话。指定 `--group`，编辑时另传 `--side codex|agy --chat <uuid>`。先用 `--dry-run --json` 预演。只暂停并恢复空闲的目标组。换绑后旧房间不迁移，默认开启预览、关闭代码访问。`--old-main-as-helper` 可让原主对话留作只读助手。
+
 **v0.3.2** · 新组合首次快问超时也会自动创建后台队列。收到 `job_id` 后结束本轮，等 Envoy 唤醒 Codex。建队失败时，仍可用 `receipt_id` 和原 `pair_code` 手动取回。面板支持历史 Codex 日志，文件名不以会话 ID 加 `.jsonl` 结尾时，首行会话信息必须匹配。
 
 **v0.3.1** · 从 v0.3.0 升级只需热重载面板，无需刷新 MCP。交接明确要求盲测且组合已开启 `localPreview` 时，优先用 `envoy_preview`。它通过 Node 22 启动本机 Chrome、Chromium、Brave 或 Edge，使用独立临时配置，无需打开 Antigravity Hub。仅遇到 `BROWSER_UNAVAILABLE` 时才回退到宿主只读浏览器。
@@ -157,7 +159,18 @@ npx -y github:Chamberlain1008/agent-envoy desktop recover --yes --json
 
 ## 同端助手
 
-当私有 `groups.json` 中任一组合配置了助手时，MCP 启动时会加载 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。首次添加助手后请重载一次两端 MCP。`ENVOY_MCP_HELPERS=1` 强制启用，设为 `0` 则关闭。
+```sh
+agent-envoy desktop helper list --group "$GROUP" --json
+agent-envoy desktop helper add --group "$GROUP" --side codex --chat "$HELPER_UUID" --dry-run
+agent-envoy desktop helper remove --group "$GROUP" --side codex --chat "$HELPER_UUID" --dry-run
+agent-envoy desktop pair replace --group "$GROUP" --side agy --chat "$NEW_UUID" --old-main-as-helper --dry-run --json
+```
+
+使用组合 ID 或唯一组名和完整对话 UUID。核对预演后去掉 `--dry-run` 生效。未结任务、迟到回执、反向评审或助手咨询会阻止编辑。暂停组保持暂停，离线组保留原恢复计划。`--no-start` 让变更后的组保持暂停。换绑可指定 `--preview on|off`、`--no-preview`、`--repo on|off`、`--no-reverse`。重复执行相同变更会保留当前权限和记录。
+
+CLI 的 `helperReadiness` 只确认保存状态。客户端内的 `envoy_doctor` 区分全局配置、本侧配置和当前 MCP 进程工具注册状态。发出菜单更新通知不代表宿主已刷新或助手已完成往返。删除最后一位助手后，已注册工具保留到连接重载，权限仍由面板检查。
+
+当私有 `groups.json` 中任一组合配置了助手时，MCP 启动时会加载 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。首次添加助手后，在目标客户端调用 `envoy_doctor`，当前 MCP 进程会动态注册 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。若菜单未更新，只刷新该客户端的 `agent_envoy_local` 连接，无需重启面板。`ENVOY_MCP_HELPERS=1` 强制启用，设为 `0` 则关闭。
 
 在某端点击「添加助手」，选择本端其他对话。请明确交代「请通过 Envoy 向本组的某位助手请教这个问题，仅给必要摘要，在本对话总结，不要自动转发」。
 

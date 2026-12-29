@@ -1,6 +1,7 @@
 import test from 'node:test';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtempSync,rmSync,readdirSync,readFileSync } from 'node:fs';
@@ -284,7 +285,7 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  const cost=encodingForModel('gpt-4o').encode(JSON.stringify(preview)).length;
  t.diagnostic('envoy_preview '+cost+' tokens');
  assert.ok(cost<=320);
- assert.ok(tokens<=(role==='codex'?2370:2030),role+' menu: '+tokens+' tokens');
+ assert.equal(tokens,role==='codex'?2300:1958);
  const read=tools.find(t=>t.name==='envoy_read');
  assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
  assert.equal(read.description.includes('job_id'),role==='agy');
@@ -304,6 +305,32 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  assert.equal(guide.host,role);
  assert.equal(guide.next.some(s=>s.includes('selftest=true')),role==='codex');
  assert.deepEqual(readdirSync(home),[]);
+ let notifications=0;
+ client.setNotificationHandler(ToolListChangedNotificationSchema,()=>{notifications++});
+ const readiness=async()=>JSON.parse((await client.callTool({name:'envoy_doctor',arguments:{}})).content[0].text).helperReadiness;
+ const initial=await readiness();
+ assert.equal(initial.configured,false);
+ assert.equal(initial.clientToolsLoaded,false);
+ const dir=join(home,'.local/state/envoy-pair');
+ const codex=randomUUID(),agy=randomUUID(),helper=randomUUID();
+ const desk=new Desk(dir,()=>({codex:[{id:codex}],agy:[{id:agy},{id:helper}]}));
+ const group=desk.set({action:'create',name:'helpers',codex,agy,revision:desk.revision}).selected;
+ desk.editMembers({group,action:'add',chat:helper,side:'agy'});
+ const loaded=await readiness();
+ assert.deepEqual(loaded,{configured:true,configuredOnSide:role==='agy',side:role,clientToolsLoaded:true,
+   dynamicRefreshAttempted:true,listChangedSent:true,roundTripVerified:'unverified',reloadRequired:false,nextStep:loaded.nextStep});
+ assert.match(loaded.nextStep,/agent_envoy_local/);
+ assert.equal(notifications,1);
+ const refreshed=(await client.listTools()).tools;
+ assert.equal(refreshed.length,role==='codex'?13:11);
+ assert.deepEqual(refreshed.slice(-3).map(x=>x.name),['envoy_contacts','envoy_consult','envoy_note']);
+ assert.equal((await readiness()).dynamicRefreshAttempted,false);
+ desk.editMembers({group,action:'remove',chat:helper,side:'agy'});
+ const removed=await readiness();
+ assert.equal(removed.configured,false);
+ assert.equal(removed.clientToolsLoaded,true);
+ assert.equal(notifications,1);
+ await desk.close();
 });
 
 test('startupAutoRestore respects ENVOY_NO_AUTO_RESTORE, skips empty list scan, and auto-restores after rpc.listen',async t=>{
@@ -401,4 +428,22 @@ test('desktop MCP exposes accurate readOnlyHint annotations for Codex and AGY',a
    assert.notEqual(byName.get(name)?.annotations?.readOnlyHint,true,role+' '+name);
   }
  }
+});
+
+test('disabled helper tools report the saved config and client-specific recovery',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'envoy-disabled-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const codex=randomUUID(),agy=randomUUID(),helper=randomUUID();
+ const desk=new Desk(join(home,'.local/state/envoy-pair'),()=>({codex:[{id:codex},{id:helper}],agy:[{id:agy}]}));
+ desk.set({action:'create',name:'disabled',codex,agy,helpers:{codex:[helper],agy:[]},revision:desk.revision});
+ await desk.close();
+ const client=new Client({name:'disabled',version:'1'});
+ await client.connect(new StdioClientTransport({command:process.execPath,
+   args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),'codex'],env:{HOME:home,ENVOY_MCP_HELPERS:'0'}}));
+ t.after(()=>client.close());
+ const result=await client.callTool({name:'envoy_doctor',arguments:{}});
+ const state=JSON.parse(result.content[0].text).helperReadiness;
+ assert.ok(state.configured&&state.configuredOnSide&&state.reloadRequired);
+ assert.ok(!state.clientToolsLoaded&&!state.dynamicRefreshAttempted&&!state.listChangedSent);
+ assert.match(state.nextStep,/ENVOY_MCP_HELPERS=0.*agent_envoy_local.*Codex/);
 });

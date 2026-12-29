@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.3.3`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.4.0`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2026-12-29)
+## Current Engineering Baseline (2026-12-30)
+
+### v0.4.0
+- Desktop `helper list/add/remove` and `pair replace` require explicit group selection and UUIDs for edits. Use the private admin socket online and registry lock offline. Block outstanding work before pausing only the selected group. Replacement rotates the key, keeps old rooms isolated and restores default access unless explicitly overridden.
+- With no helpers, retain the 10/2300 Codex and 8/1958 AGY menu baselines. Desktop `envoy_doctor` can register all three helper tools once and send a tools/list_changed notification. CLI cannot inspect host memory. Registration and delivery are separate, with round trips unverified. Helpers remain read-only advisers.
 
 ### v0.3.3
 - On `ALREADY_FINISHED`, Codex tells the user in one sentence that this was a delayed duplicate wake and the reply has already been handled. Do not acknowledge with just ✓ or report an error.

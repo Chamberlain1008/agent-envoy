@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.3.3:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.4.0:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.4.0** · Manage same-app helpers with `agent-envoy desktop helper list|add|remove`. Use `desktop pair replace` to change one main chat. Specify `--group` and, for edits, `--side codex|agy --chat <uuid>`. Preview with `--dry-run --json`. Only an idle target group can restart. Replacement isolates old rooms and resets preview on and repo off. Use `--old-main-as-helper` to keep the previous main as a read-only adviser.
 
 **v0.3.3** · For Codex tasks marked `queued` or `posting`, wait for the automatic wake after this turn unless you need the reply now. Claiming early can cause a second notification. If a late claim returns `ALREADY_FINISHED`, tell the user in one sentence that the wake was a duplicate and the reply has already been handled.
 
@@ -160,7 +162,7 @@ Both hosts register `envoy_guide`, `envoy_doctor`, `envoy_handoff`, `envoy_read`
 
 - Codex adds `envoy_tasks`, `envoy_review` and `envoy_get_attachment` for images (10 total). For an explicitly requested connection test, use `envoy_doctor` with `selftest=true`.
 - Antigravity adds `envoy_turn` (8 total). Use `envoy_read_file` with the verified manifest ID and room, omitting `sha256` only for images.
-- After adding the first same-app helper, reload both MCP connections to enable `envoy_contacts`, `envoy_consult` and `envoy_note`. Set `ENVOY_MCP_HELPERS=1` or `0` to force these tools on or off.
+- After adding the first helper, call `envoy_doctor` in the target client to register `envoy_contacts`, `envoy_consult` and `envoy_note` dynamically. If the menu stays stale, refresh only that client’s `agent_envoy_local` connection. No panel restart is needed. Set `ENVOY_MCP_HELPERS=1` or `0` to force these tools on or off.
 
 ---
 

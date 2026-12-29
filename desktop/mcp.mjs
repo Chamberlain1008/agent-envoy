@@ -5,10 +5,17 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {terminal} from './deployment.mjs';
-import { caller,call,hasConfiguredHelpers } from './client.mjs';
+import { caller,call,hasConfiguredHelpers,helperConfiguration } from './client.mjs';
 const role=process.argv[2];
 if(!['codex','agy'].includes(role))throw Error('Unknown host');
-const app=new McpServer({name:'agent-envoy-local',version:PACKAGE_VERSION},{instructions:guideHint});
+// registerTool normally emits one notification per tool. Publish one complete
+// menu and await the transport write before reporting it to doctor.
+class DesktopServer extends McpServer{
+  sendToolListChanged(){
+    if(!this.batching)super.sendToolListChanged();
+  }
+}
+const app=new DesktopServer({name:'agent-envoy-local',version:PACKAGE_VERSION},{instructions:guideHint});
 registerGuide(app,role);
 const text=z.string().min(1), round=z.number().int().positive();
 const staged=n=>z.union([text.max(170),z.array(text.max(170)).min(1).max(n)]).optional();
@@ -53,6 +60,7 @@ function tool(op,help,params,annotations){
       }
       if(op==='doctor'&&!id)out.metaKeys=Object.keys(extra._meta||{}).filter(k=>/thread|conversation|codex|antigravity/i.test(k)&&k.length<60);
     }catch{out={status:'PANEL_OFFLINE',isError:true}}
+    if(op==='doctor'&&!args.selftest)out.helperReadiness=await helperReadiness();
     if(op==='preview'&&out.image){
       const {image,...metadata}=out;
       return {content:[{type:'text',text:JSON.stringify(metadata)},{type:'image',...image}]};
@@ -103,9 +111,35 @@ tool('read','Room or envoy://local/inbox. Wait via timeout_sec or room after_rou
 tool('send','Reply once. After SENT chat only ✓. '+(role==='agy'?'Follow-up: mode=read_only next_turn=peer. Otherwise ':'Close ')+'mode=done next_turn=done.'+staging,{
   image,full_res,file,content:field,mode:z.enum(['read_only','propose','done']).optional(),next_turn:text.optional(),
   detail,room_uri:text,expected_round:round,...(role==='agy'?{job_id:z.string().uuid().optional(),pair_code:guard}:{})});
-if(hasConfiguredHelpers()){
+let helperToolsLoaded=false;
+function registerHelpers(){
   tool('contacts','Same-app helpers and tickets. Verify ID and pair_code. Keep ticket for late replies.',{pair_code:guard},readOnly);
   tool('consult','Request internal advice from a specified same-app chat only with user permission. Never forward automatically.',{target:text.uuid().optional(),helper_code:guard.describe('Instead of target: active group code with matching pair_code.'),content:text.max(HELPER),pair_code:guard,wait_reply_sec:quick});
   tool('note','Helper: read and answer once with ticket. Main: wait by ticket, or retrieve by receipt_id and pair_code instead. Never forward automatically.',{ticket:text.uuid().optional(),receipt_id:text.uuid().optional(),pair_code:guard,content:text.max(HELPER).optional(),timeout_sec:round.max(90).optional()});
+  helperToolsLoaded=true;
 }
+async function helperReadiness(){
+  const config=helperConfiguration();
+  const disabled=process.env.ENVOY_MCP_HELPERS==='0';
+  const dynamicRefreshAttempted=config.configured&&!helperToolsLoaded&&!disabled;
+  let listChangedSent=false;
+  if(dynamicRefreshAttempted){
+    app.batching=true;
+    try{registerHelpers()}finally{app.batching=false}
+    try{
+      await app.server.sendToolListChanged();
+      listChangedSent=true;
+    }catch{} // A disconnected client may need a manual refresh.
+  }
+  const reloadRequired=config.configured&&!helperToolsLoaded;
+  const client=role==='agy'?'Antigravity':'Codex';
+  return {
+    configured:config.configured,configuredOnSide:config[role],side:role,
+    clientToolsLoaded:helperToolsLoaded,dynamicRefreshAttempted,listChangedSent,
+    roundTripVerified:'unverified',reloadRequired,
+    ...(config.configured?{nextStep:(disabled?'Remove ENVOY_MCP_HELPERS=0 to enable helpers. ':'')+
+      'If tools are missing, refresh agent_envoy_local in '+client+' only. No panel restart or change to other groups.'}:{})
+  };
+}
+if(hasConfiguredHelpers())registerHelpers();
 await app.connect(new StdioServerTransport());

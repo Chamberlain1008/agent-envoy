@@ -12,7 +12,7 @@ import { Worker } from 'node:worker_threads';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Desk } from './desk.mjs';
-import { startupAutoRestore } from './panel.mjs';
+import { servers, startupAutoRestore } from './panel.mjs';
 
 const execFileAsync = promisify(execFile);
 const CLI_ENTRY = resolve('dist/cli.js');
@@ -872,4 +872,102 @@ test('failed file replacement restores earlier runtime entries in reverse order'
   assert.throws(() => manager(home, stage).upgrade(runtime, null), /ENOENT/);
   assert.equal(fs.readFileSync(panel, 'utf8'), 'old');
   assert.equal(fs.existsSync(join(runtime, 'desktop/app.js')), false);
+});
+
+test('member CLI edits only the selected live group, validates exact IDs and preserves noops', async t => {
+  const home = makeHome(t), dir = join(home, '.local/state/envoy-pair');
+  const { catalog } = await import('./catalog.mjs');
+  const desk = new Desk(dir, () => catalog(home), undefined, undefined, undefined, undefined, undefined, undefined, {panel:true});
+  const create = (name, codex, agy) => desk.set({action:'create', name, codex, agy, revision:desk.revision,
+    localPreview:false, localRepo:true, start:true}).selected;
+  const a = create('Group', C1, A1), b = create('Second', C2, A2);
+  const first = desk.pairs.get(a), other = desk.pairs.get(b), rev = other.revision;
+  const cli = async (...args) => (await runCli(home, [...args, '--json'])).json;
+  const replace = (...args) => cli('pair','replace','--group',a,'--side','agy','--chat',A3,'--old-main-as-helper',...args);
+  assert.equal((await replace()).status, 'REGISTRY_BUSY');
+  const {rpc} = servers(desk, 0);
+  rpc.listen(join(dir, 'bridge.sock')); await once(rpc,'listening');
+  t.after(async () => {rpc.close();await desk.close()});
+  const original = fs.readFileSync(desk.registry.file, 'utf8');
+  // A current panel rejects duplicate names at creation. Simulate an ambiguous snapshot.
+  other.pair.name = 'GROUP';
+  assert.equal((await cli('helper','list','--group','group')).status,'AMBIGUOUS_GROUP');
+  other.pair.name = 'Second';
+  assert.equal((await cli('helper','list','--group','none')).status,'BAD_GROUP');
+  for (const [id, status] of [[A1,'CHAT_IN_USE'],[A2,'CHAT_IN_USE'],['latest','BAD_MEMBER'],[A3.replace(/3$/,'9'),'STALE_CHAT']]) {
+    assert.equal((await cli('helper','add','--group',a,'--side','agy','--chat',id)).status,status);
+  }
+  first.busy = true;
+  assert.equal((await replace('--dry-run')).status,'BUSY');
+  first.busy = false;
+  first.receipts.entries.set('late',{expires:Date.now()+60000});
+  assert.deepEqual((await replace('--dry-run')).blockers,['late']);
+  assert.equal((await replace()).status,'UNFINISHED_TASKS');
+  first.receipts.entries.clear();
+  const preview = await replace('--dry-run');
+  assert.ok(preview.keyRotated && preview.activeAfter && !preview.applied);
+  assert.deepEqual(preview.after.helpers.agy,[A1]);
+  assert.deepEqual(preview.before.peerAccess,{localPreview:false,localRepo:true});
+  assert.deepEqual(preview.after.peerAccess,{localPreview:true,localRepo:false});
+  assert.equal(fs.readFileSync(desk.registry.file,'utf8'),original);
+  assert.equal(desk.pairs.get(a),first);
+  const change = await replace();
+  assert.deepEqual(change.after,preview.after);
+  const current = desk.pairs.get(a);
+  assert.ok(current.active && !first.active);
+  assert.notEqual(current.pair.key,first.pair.key);
+  assert.ok(!JSON.stringify(change).includes(current.pair.key));
+  const generation = desk.registry.generation, session = current.revision;
+  const again = await replace('--repo','on','--no-start');
+  assert.ok(again.ok && !again.changed && again.noop && !again.keyRotated);
+  assert.equal(desk.registry.generation,generation);
+  assert.equal(current.revision,session);
+  assert.deepEqual((await cli('helper','list','--group',a)).after.helpers.agy,[A1]);
+  const remove = () => cli('helper','remove','--group',a,'--side','agy','--chat',A1,'--no-start');
+  assert.equal((await remove()).activeAfter,false);
+  assert.equal((await remove()).noop,true);
+  assert.ok(!desk.registry.recent.includes(a));
+  assert.equal(desk.pairs.get(b),other);
+  assert.ok(other.active);
+  assert.equal(other.revision,rev);
+});
+
+test('offline membership previews, journal guard, overrides, readiness and old admin refusal', async t => {
+  const home = makeHome(t), dir = join(home,'.local/state/envoy-pair');
+  const cli = async (...args) => (await runCli(home,[...args,'--json'])).json;
+  await cli('pair','--codex',C1,'--agy',A1,'--name','A');
+  const file = join(dir,'groups.json'), read = () => fs.readFileSync(file,'utf8');
+  const original = read(), key = JSON.parse(original).groups[0].key;
+  const add = (...args) => cli('helper','add','--group','A','--side','codex','--chat',C2,...args);
+  const old = http.createServer((req,res) => res.writeHead(409).end(JSON.stringify({isError:true,status:'BAD_ACTION'})));
+  old.listen(join(dir,'bridge.sock')); await once(old,'listening');
+  try { assert.equal((await add()).status,'RELOAD_REQUIRED'); }
+  finally { old.close(); }
+  assert.equal((await add('--dry-run')).helperReadiness.configured,false);
+  assert.equal(read(),original);
+  const saved = await add();
+  assert.equal(saved.helperReadiness.configured,true);
+  assert.match(saved.helperReadiness.nextStep,/Codex.*agent_envoy_local/);
+  assert.equal((await add()).noop,true);
+  for (const command of ['doctor','status']) {
+    const state = (await cli(command)).helperReadiness;
+    assert.equal(state.helpersSaved,true);
+    assert.equal(state.clientToolsLoaded,'unknown');
+    assert.equal(state.roundTripVerified,'unverified');
+  }
+  const db = new DatabaseSync(join(home,'.gemini/antigravity/conversation_summaries.db'));
+  db.prepare('UPDATE conversation_summaries SET killed=1 WHERE conversation_id=?').run(A3);
+  db.close();
+  const replace = chat => cli('pair','replace','--group','A','--side','agy','--chat',chat,'--no-preview','--repo','on','--no-reverse');
+  assert.equal((await replace(A3)).status,'STALE_CHAT');
+  const { Tasks } = await import('./tasks.mjs');
+  const tasks = new Tasks(dir,key);
+  tasks.add({roomUri:'envoy://local/rm_'+'f'.repeat(24),round:1},{});
+  assert.equal((await replace(A2)).status,'UNFINISHED_TASKS');
+  tasks.move(tasks.rows()[0],'cancelled');
+  const result = await replace(A2);
+  assert.deepEqual(result.after.peerAccess,{localPreview:false,localRepo:true});
+  assert.equal(result.after.reverse,false);
+  assert.equal(result.autoRestoreAfter,true);
+  assert.notEqual(JSON.parse(read()).groups[0].key,key);
 });

@@ -36,7 +36,7 @@
 
 评审和留言用 `envoy_handoff` 传 `topic` 与 `content`，已共享的背景可以省略，`context` 按需填写部分字段。查看已核验的图片时，Codex 用 `envoy_get_attachment`，AGY 用 `envoy_read_file`，只传房间地址与附件 ID，省略 `sha256`。
 
-当私有 `groups.json` 中任一组合配置了助手时，MCP 启动时会加载 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。首次添加助手后请重载一次两端 MCP。`ENVOY_MCP_HELPERS=1` 强制启用，设为 `0` 则关闭。
+当私有 `groups.json` 中任一组合配置了助手时，MCP 启动时会加载 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。首次添加助手后，在目标客户端调用 `envoy_doctor`，当前 MCP 进程会动态注册 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。若菜单未更新，只刷新该客户端的 `agent_envoy_local` 连接，无需重启面板。`ENVOY_MCP_HELPERS=1` 强制启用，设为 `0` 则关闭。
 
 安装包附带 SKILL.md，不改其他项目的 AGENTS.md，也不自动覆盖个人技能。桌面配对只连接本机对话。
 

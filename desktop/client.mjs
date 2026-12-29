@@ -16,16 +16,22 @@ export const base=process.env.ENVOY_PAIR_DIR||process.env.ENVOY_DESKTOP_STATE_DI
 export function hasConfiguredHelpers(dir=base,env=process.env){
   if(env.ENVOY_MCP_HELPERS==='1')return true;
   if(env.ENVOY_MCP_HELPERS==='0')return false;
+  return helperConfiguration(dir).configured;
+}
+export function helperConfiguration(dir=base){
+  const empty={configured:false,codex:false,agy:false};
   try{
     const fd=openSync(join(dir,'groups.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try{
       const st=fstatSync(fd);
-      if(!st.isFile()||st.nlink!==1||st.uid!==process.getuid()||(st.mode&0o077)||st.size>512*1024)return false;
+      if(!st.isFile()||st.nlink!==1||st.uid!==process.getuid()||(st.mode&0o077)||st.size>512*1024)return empty;
       const {groups}=JSON.parse(readFileSync(fd,'utf8'));
-      return Array.isArray(groups)&&groups.some(g=>['codex','agy'].some(role=>
-        Array.isArray(g?.helpers?.[role])&&g.helpers[role].length>0));
+      if(!Array.isArray(groups))return empty;
+      const has=role=>groups.some(g=>Array.isArray(g?.helpers?.[role])&&g.helpers[role].length>0);
+      const codex=has('codex'),agy=has('agy');
+      return {configured:codex||agy,codex,agy};
     }finally{closeSync(fd)}
-  }catch{return false}
+  }catch{return empty}
 }
 export const socketPath=join(base,generation?'bridge-'+generation+'.sock':'bridge.sock');
 export function caller(role,meta={},env=process.env){

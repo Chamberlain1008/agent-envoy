@@ -22,7 +22,7 @@ GitHub Issues (gh), or a private local directory.
 
 Usage:
   agent-envoy mcp                                      Start MCP stdio server
-  agent-envoy desktop <subcommand> [options]           macOS Desktop pairing CLI (doctor|install|upgrade|link-bin|uninstall|recover|status|reload|chats|pair|access|start|pause)
+  agent-envoy desktop <subcommand> [options]           macOS Desktop pairing CLI (doctor|install|upgrade|link-bin|uninstall|recover|status|reload|chats|pair|helper|access|start|pause)
   agent-envoy desktop upgrade [--yes] [--no-reload] [--force] [--json]
   envoy-pair [--name <name>] [--preview [on|off]|--no-preview] [--repo]      One-command macOS Desktop bind for the current window + latest peer
   agent-envoy doctor [feishu|github|local|all] [--json] Check CLI & auth readiness

@@ -96,20 +96,20 @@ export function assertOffline(dir){
 // intact for rollback. An empty registry must never resurrect that old selection.
 export class Registry{
   recent=[];
-  constructor(dir,{panel=false}={}){
-    fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  constructor(dir,{panel=false,existingOnly=false}={}){
+    if(!existingOnly)fs.mkdirSync(dir,{recursive:true,mode:0o700});
     const st=fs.lstatSync(dir);
     ensure(st.isDirectory()&&st.uid===process.getuid()&&!(st.mode&0o077),'UNSAFE_DIRECTORY');
     this.dir=dir;
     this.file=join(dir,'groups.json');
     if(panel)this.lock=lockRegistry(dir);
-    try{this.#read()}catch(e){this.lock?.close();throw e}
+    try{this.#read(existingOnly)}catch(e){this.lock?.close();throw e}
   }
   releasePanelLock(){
     this.lock?.close();
     this.lock=undefined;
   }
-  #read(){
+  #read(existingOnly){
     const saved=load(this.file);
     if(saved!==undefined){
       ensure(saved?.version===1&&validId(saved.generation),'INVALID_PROFILES');
@@ -118,6 +118,7 @@ export class Registry{
       ensure(Array.isArray(recent)&&recent.every(id=>saved.groups.some(p=>p.id===id))&&unique(recent),'INVALID_PROFILES');
       this.groups=saved.groups;this.generation=saved.generation;this.recent=recent;
     }else{
+      ensure(!existingOnly,'PROFILES_CHANGED');
       const legacy=load(join(this.dir,'selection.json'));
       this.groups=legacy===undefined?[]:[{
         id:randomUUID(),name:'默认组合',codex:legacy?.codex,agy:legacy?.agy,
@@ -146,4 +147,77 @@ export class Registry{
     const root=fs.openSync(this.dir,'r');
     try{fs.fsyncSync(root)}finally{fs.closeSync(root)}
   }
+}
+
+// Keep internal keys out of both previews and successful admin replies.
+const publicBinding=p=>({
+  id:p.id,name:p.name,codex:p.codex,agy:p.agy,helpers:p.helpers,
+  peerAccess:normalizePeerAccess(p),reverse:p.reverse!==false
+});
+const configured=groups=>groups.some(g=>roles.some(role=>g.helpers[role].length));
+export function memberGroup(groups,target){
+  ensure(typeof target==='string'&&target.trim(),'BAD_GROUP');
+  const exact=groups.find(g=>eq(g.id,target));
+  if(exact)return exact;
+  const normalize=s=>s.normalize('NFKC').toLowerCase();
+  const matches=groups.filter(g=>normalize(g.name)===normalize(target));
+  ensure(matches.length,'BAD_GROUP');
+  ensure(matches.length===1,'AMBIGUOUS_GROUP');
+  return matches[0];
+}
+
+export function planMembers(registry,a,list,active=false,lookup){
+  const {groups,recent}=registry;
+  const g=memberGroup(groups,a.group);
+  const {action,side,chat}=a;
+  ensure(['list','add','remove','replace'].includes(action),'BAD_ACTION');
+  for(const key of ['dryRun','noStart','oldMainAsHelper','localPreview','localRepo','noReverse'])
+    ensure(a[key]===undefined||typeof a[key]==='boolean','BAD_ACTION');
+  let entry=g;
+  if(action!=='list'){
+    ensure(roles.includes(side)&&validId(chat),'BAD_MEMBER');
+    const helpers=g.helpers[side],included=helpers.some(id=>eq(id,chat));
+    const same=action==='replace'?eq(g[side],chat):action==='add'?included:!included;
+    const owned=action==='replace'?same:included;
+    if(!owned)ensure(!roles.some(role=>membership(groups,role,chat)),'CHAT_IN_USE');
+    const catalog=list();
+    // The picker is capped. An exact eligible UUID can predate its last 500 rows.
+    const find=(role,uuid)=>{
+      const match=catalog[role]?.find(row=>eq(row.id,uuid))??lookup?.(role,uuid);
+      if(match&&!catalog[role].includes(match))catalog[role]=[...catalog[role],match];
+      return match?.id;
+    };
+    const id=find(side,chat);
+    ensure(id,'STALE_CHAT');
+    if(!same){
+      const updated={...g.helpers};
+      if(action==='replace'){
+        if(a.oldMainAsHelper){
+          ensure(find(side,g[side]),'STALE_CHAT');
+          updated[side]=[...new Set([...helpers,g[side]])];
+        }
+        entry=configuration({...g,[side]:id,helpers:updated,reverse:!a.noReverse},g);
+        if(a.localPreview!==undefined)entry.localPreview=a.localPreview;
+        if(a.localRepo)entry.localRepo=true;
+      }else{
+        updated[side]=action==='add'?[...helpers,id]:helpers.filter(x=>!eq(x,id));
+        entry={...g,helpers:updated};
+      }
+      validateSelection(entry,catalog,g);
+      if(active&&!a.noStart)ensure(roles.every(r=>find(r,entry[r])),'STALE_CHAT');
+    }
+  }
+  const changed=entry!==g;
+  const next=groups.map(row=>row===g?entry:row);
+  validateProfiles(next);
+  const queued=recent.includes(g.id);
+  const remember=changed&&a.noStart?recent.filter(id=>id!==g.id):recent;
+  const keyRotated=g.key!==entry.key;
+  return {entry,next,remember,result:{
+    changed,noop:!changed,dryRun:!!a.dryRun,before:publicBinding(g),after:publicBinding(entry),
+    keyRotated,...(keyRotated?{rooms:'Old rooms stay with the previous key and will not migrate.'}:{}),
+    activeBefore:active,activeAfter:active&&(!changed||!a.noStart),
+    autoRestoreBefore:queued,autoRestoreAfter:remember.includes(g.id),
+    configuredBefore:configured(groups),configuredAfter:configured(next),blockers:[]
+  }};
 }

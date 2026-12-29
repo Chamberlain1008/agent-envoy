@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.3.3：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.4.0：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.4.0** · 用 `agent-envoy desktop helper list|add|remove` 管理同端助手，用 `desktop pair replace` 换主对话。指定 `--group`，编辑时另传 `--side codex|agy --chat <uuid>`。先用 `--dry-run --json` 预演。只暂停并恢复空闲的目标组。换绑后旧房间不迁移，默认开启预览、关闭代码访问。`--old-main-as-helper` 可让原主对话留作只读助手。
 
 **v0.3.3** · Codex 任务显示 `queued` 或 `posting` 时，若本轮不急用，等本轮结束后自动唤醒即可，提前认领可能收到重复提醒。若认领时返回 `ALREADY_FINISHED`，在主对话说一句「这是迟到的重复唤醒，回执已处理完，无需再操作」。
 
@@ -160,7 +162,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 - Codex 另有 `envoy_tasks`、`envoy_review` 和取图工具 `envoy_get_attachment`，共 10 个。用户明确要求连接测试时，用 `envoy_doctor` 传 `selftest=true`。
 - Antigravity 另有 `envoy_turn`，共 8 个。用 `envoy_read_file` 传房间地址和已核验清单中的附件 ID，仅取图时省略 `sha256`。
-- 首次添加同端助手后，重载两端 MCP 即可启用 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。可设 `ENVOY_MCP_HELPERS=1` 强制启用或设为 `0` 关闭。
+- 首次添加助手后，在目标客户端调用 `envoy_doctor`，当前 MCP 进程会动态注册 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。若菜单未更新，只刷新该客户端的 `agent_envoy_local` 连接，无需重启面板。可设 `ENVOY_MCP_HELPERS=1` 强制启用或设为 `0` 关闭。
 
 ---
 

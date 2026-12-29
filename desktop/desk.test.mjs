@@ -1385,3 +1385,56 @@ test('preview defaults on and explicit opt-out survives restart and code access 
   f.set('update',{id,name:'replacement',codex:f.c[1],agy:f.g[0]});
   assert.deepEqual(access(),{localPreview:true,localRepo:false});
 });
+
+test('member edits refuse outstanding work and roll back commit/activation failures',async t=>{
+  const f=fixture(t),id=f.create(0),other=f.create(1),d=f.d,p=d.pairs.get(id),b=d.pairs.get(other);
+  const bRevision=b.revision,original=d.registry.groups;
+  const edit=(dryRun=false)=>d.editMembers({group:id,action:'replace',side:'agy',chat:f.g[2],oldMainAsHelper:true,dryRun});
+  for(const flag of ['busy','pumping']){
+    p[flag]=true;
+    assert.equal(edit().error,'BUSY');
+    p[flag]=false;
+  }
+  const future=Date.now()+60000;
+  p.receipts.entries.set('late',{expires:future,arrived:true});
+  p.internal.tickets.set('ask',{until:future,reply:'answer'});
+  p.reverse.backlog.push({});
+  p.turns.pending.set('turn',{until:performance.now()+60000});
+  assert.deepEqual(edit(true).blockers,['late','reverse','turn','consult']);
+  p.turns.pending.clear();
+  assert.equal(edit().error,'UNFINISHED_TASKS');
+  p.receipts.entries.clear();p.internal.tickets.clear();p.reverse.backlog.pop();
+  const tasks=p.ensureTasks();
+  tasks.add({roomUri:'envoy://local/rm_'+'a'.repeat(24),round:1},{});
+  const bytes=readFileSync(tasks.path);
+  assert.deepEqual(edit(true).blockers,['tasks']);
+  assert.deepEqual(readFileSync(tasks.path),bytes);
+  assert.equal(edit().error,'UNFINISHED_TASKS');
+  tasks.move(tasks.rows()[0],'cancelled');
+  const commit=d.registry.commit;
+  d.registry.commit=()=>{throw Error('WRITE_FAILED')};
+  assert.throws(()=>edit(),/WRITE_FAILED/);
+  d.registry.commit=commit;
+  assert.ok(p.active);
+  const make=d.make;
+  d.make=entry=>{
+    const pair=make(entry);
+    pair.activate=()=>{throw Error('RESTORE_FAILED')};
+    return pair;
+  };
+  assert.throws(()=>edit(),/RESTORE_FAILED/);
+  assert.deepEqual(JSON.parse(readFileSync(d.registry.file)).groups,original);
+  assert.equal(d.pairs.get(id),p);
+  assert.ok(p.active&&b.active);
+  assert.equal(b.revision,bRevision);
+});
+
+test('former AGY main can only advise through its own helper ticket',async t=>{
+  const f=fixture(t),id=f.create(0);
+  f.d.editMembers({group:id,action:'replace',side:'agy',chat:f.g[1],oldMainAsHelper:true});
+  for(const op of ['open','consult','send','contacts'])
+    await assert.rejects(f.exec(f.g[0],op,open),/NOT_MAIN/);
+  const {ticket}=await f.exec(f.g[1],'consult',{target:f.g[0],content:'Advice?'});
+  const note=await f.exec(f.g[0],'note',{ticket});
+  assert.match(note.instruction,/只读意见.*不要调用其他工具、转发或继续委派/);
+});

@@ -34,6 +34,23 @@ export function validateTask(a,role){
   return true;
 }
 
+function useJournal(path,fn,readOnly){
+  const s=lstatSync(path);
+  check(s.isFile()&&s.uid===process.getuid()&&!(s.mode&0o077)&&s.nlink===1,'UNSAFE_QUEUE');
+  const db=new DatabaseSync(path,{allowExtension:false,readOnly});
+  try{db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=400; PRAGMA synchronous=FULL');return fn(db)}
+  finally{db.close()}
+}
+
+// A preview must not create, migrate or prune the task journal.
+export function pendingJobs(dir,key){
+  const path=join(dir,'tasks-'+key+'.sqlite');
+  if(!lstatSync(path,{throwIfNoEntry:false}))return false;
+  try{
+    return useJournal(path,db=>!!db.prepare('SELECT 1 FROM jobs WHERE '+pending+' LIMIT 1').get(),true);
+  }catch{throw Error('QUEUE_UNAVAILABLE')}
+}
+
 // One journal per pairing. Source material stays in the authoritative room.
 // Reserve before notifying either host. Ambiguous delivery is never replayed.
 export class Tasks{
@@ -75,11 +92,7 @@ export class Tasks{
     this.promoted.set(room+'#'+sent,{job,room,sent,digest,role:'codex'});
   }
   use(fn,readOnly=false){
-    const s=lstatSync(this.path);
-    check(s.isFile()&&s.uid===process.getuid()&&!(s.mode&0o077)&&s.nlink===1,'UNSAFE_QUEUE');
-    const db=new DatabaseSync(this.path,{allowExtension:false,readOnly});
-    try{db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=400; PRAGMA synchronous=FULL');return fn(db)}
-    finally{db.close()}
+    return useJournal(this.path,fn,readOnly);
   }
   prune(db){
     const t=Date.now();

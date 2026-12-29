@@ -125,6 +125,11 @@ Subcommands:
       Pair two chats online (via Unix socket /admin) or stage offline for auto-restore.
       --auto and omitted selectors use host IDs when present. Unknown IDs stop pairing.
       --no-reverse also disables reverse notifications for an existing pair.
+  helper list --group <id-or-name> [--dry-run] [--json]
+  helper add|remove --group <id-or-name> --side <codex|agy> --chat <uuid> [--dry-run] [--no-start] [--json]
+  pair replace --group <id-or-name> --side <codex|agy> --chat <uuid> [--old-main-as-helper] [--preview <on|off>|--no-preview] [--repo <on|off>] [--no-reverse] [--no-start] [--dry-run] [--json]
+      Exact chat IDs only. Replacement isolates old rooms and defaults to preview on, repo off.
+      Idle active groups resume unless --no-start. Check helper tools with envoy_doctor in the target client.
   access <id-or-name> [--preview <on|off>|--no-preview] [--repo <on|off>] [--json]
       Configure per-group read-only peer access online or offline. New groups default to localPreview on, localRepo off.
       Re-pairing the same chats preserves unspecified settings. Changing main chats restores defaults.
@@ -161,7 +166,15 @@ function fail(code, message, asJson, extra = {}) {
   process.exitCode = 1;
 }
 
+const memberFlags = { bool: ['--json', '--dry-run', '--no-start'], value: ['--group', '--side', '--chat'] };
 const FLAG_SPECS = {
+  'helper list': { bool: ['--json', '--dry-run'], value: ['--group'] },
+  'helper add': memberFlags,
+  'helper remove': memberFlags,
+  'pair replace': {
+    bool: [...memberFlags.bool, '--old-main-as-helper', '--no-reverse'],
+    value: [...memberFlags.value, '--repo'],
+  },
   doctor: { bool: ['--json'], value: [] },
   install: {
     bool: ['--yes', '--pair-latest', '--no-reverse', '--allow-local-repo', '--repo', '--json'],
@@ -200,14 +213,14 @@ function parseCommandArgs(cmd, rest) {
       const eq = token.indexOf('=');
       const name = eq >= 0 ? token.slice(0, eq) : token;
       // Pair/install also accept bare --preview. Keep omission distinct from an explicit opt-out.
-      if (['pair', 'install', 'access'].includes(cmd) &&
-          (name === '--preview' || name === '--no-preview' || (name === '--allow-local-preview' && cmd !== 'access'))) {
+      if (['pair', 'install', 'access', 'pair replace'].includes(cmd) &&
+          (name === '--preview' || name === '--no-preview' || (name === '--allow-local-preview' && ['pair', 'install'].includes(cmd)))) {
         if (flags['--preview'] !== undefined) throw new CliError('USAGE', 'Specify preview access only once.');
         if (eq >= 0 && name !== '--preview') throw new CliError('USAGE', 'Unexpected preview value.');
         let value = name === '--no-preview' ? 'off' : 'on';
         if (name === '--preview') {
           if (eq >= 0) value = token.slice(eq + 1);
-          else if (cmd === 'access' || ['on', 'off'].includes(rest[i + 1])) value = rest[++i];
+          else if (['access', 'pair replace'].includes(cmd) || ['on', 'off'].includes(rest[i + 1])) value = rest[++i];
         }
         if (!['on', 'off'].includes(value)) throw new CliError('USAGE', '--preview expects on or off.');
         flags['--preview'] = value;
@@ -223,6 +236,7 @@ function parseCommandArgs(cmd, rest) {
         if (val === undefined || (eq < 0 && val.startsWith('--'))) {
           throw new CliError('USAGE', `Missing value for ${name}.`);
         }
+        if (cmd.includes(' ') && flags[name] !== undefined) throw new CliError('USAGE', 'Duplicate option.');
         flags[name] = val;
         continue;
       }
@@ -552,7 +566,7 @@ async function readRegistryReadOnly(pairDir) {
   const groupsFile = join(pairDir, 'groups.json');
   if (statSafe(groupsFile)) {
     const { Registry } = await import('./profiles.mjs');
-    const reg = new Registry(pairDir);
+    const reg = new Registry(pairDir, { existingOnly: true });
     return { groups: reg.groups, recent: reg.recent, generation: reg.generation, exists: true, hasGroupsFile: true };
   }
   const selectionFile = join(pairDir, 'selection.json');
@@ -798,6 +812,7 @@ function formatGroupOnline(g, restorableSet) {
     verified: Boolean(g.verified),
     codex: g.codex,
     agy: g.agy,
+    helpers: g.helpers,
   };
 }
 
@@ -814,6 +829,7 @@ function formatGroupOffline(g, recentSet) {
     verified: false,
     codex: g.codex,
     agy: g.agy,
+    helpers: g.helpers,
   };
 }
 
@@ -1185,7 +1201,21 @@ async function performPair(home, info, opts) {
   };
 }
 
+function helperReadiness(configured, side) {
+  const client = side === 'agy' ? 'Antigravity' : side === 'codex' ? 'Codex' : 'the target client';
+  return {
+    helpersSaved: configured, configured, clientToolsLoaded: 'unknown', roundTripVerified: 'unverified',
+    nextStep: `CLI cannot inspect MCP memory. Run envoy_doctor in ${client}. Hosts supporting tools/list_changed may refresh automatically. If missing, refresh only agent_envoy_local in ${client}. No panel restart or change to other groups.`,
+  };
+}
+
 async function emitStatus(info, live, payload, asJson, lines) {
+  let rows = live?.groups;
+  if (!rows && payload.panel === 'OFFLINE') {
+    try { rows = Array.isArray(payload.groups) ? payload.groups : (await readRegistryReadOnly(info.pairDir)).groups; }
+    catch { /* Preserve the registry error reported by doctor. */ }
+  }
+  payload.helperReadiness = helperReadiness(rows?.some(g => g.helpers?.codex?.length || g.helpers?.agy?.length) ?? 'unknown');
   if (process.env.ENVOY_NO_UPDATE_CHECK !== '1') {
     const current = live?.appVersion ?? installedVersion(info) ?? PACKAGE_VERSION;
     const update = updateNotice(current, live?.update) ?? updateNotice(current, await readUpdateCache(info.pairDir));
@@ -1872,17 +1902,87 @@ async function cmdAccess(home, target, flags) {
   );
 }
 
+async function cmdMembers(home, cmd, flags) {
+  const action = cmd.split(' ')[1];
+  const { '--group': group, '--chat': chat, '--side': side, '--repo': repo } = flags;
+  if (!group?.trim()) throw new CliError('BAD_GROUP');
+  if (action !== 'list' && (!['codex', 'agy'].includes(side) || !UUID_RE.test(chat))) {
+    throw new CliError('BAD_MEMBER', 'Use --side codex|agy and --chat with an exact UUID.');
+  }
+  if (repo !== undefined && !['on', 'off'].includes(repo)) throw new CliError('USAGE', '--repo expects on or off.');
+  const request = {
+    action, group, side, chat, dryRun: !!flags['--dry-run'], noStart: !!flags['--no-start'],
+    oldMainAsHelper: !!flags['--old-main-as-helper'], noReverse: !!flags['--no-reverse'],
+    localPreview: flags['--preview'] === undefined ? undefined : flags['--preview'] === 'on',
+    localRepo: repo === undefined ? undefined : repo === 'on',
+  };
+  const info = await discoverInstall(home);
+  if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED');
+  const probe = await callAdmin(info, 'members', request);
+  let edit;
+  if (probe.online) {
+    if (!probe.adminSupported || probe.status === 'BAD_ACTION') throw new CliError('RELOAD_REQUIRED');
+    if (probe.error) throw new CliError(probe.status);
+    edit = probe.data.edit;
+    if (!edit) throw new CliError('RELOAD_REQUIRED');
+  } else {
+    const { Registry, planMembers } = await import('./profiles.mjs');
+    const { catalog, available } = await import('./catalog.mjs');
+    const { pendingJobs } = await import('./tasks.mjs');
+    const ro = await readRegistryReadOnly(info.pairDir).catch(error => {
+      if (error.message === 'NAME_IN_USE') throw new CliError('AMBIGUOUS_GROUP');
+      throw error;
+    });
+    if (!ro.hasGroupsFile) throw new CliError('BAD_GROUP');
+    const apply = registry => {
+      const { next, remember, result } = planMembers(registry, request, () => catalog(home), false, (role, id) => available(role, id, home));
+      if (result.changed) {
+        const current = registry.groups.find(g => g.id === result.before.id);
+        if (pendingJobs(info.pairDir, current.key)) return { ...result, blockers: ['tasks'], error: 'UNFINISHED_TASKS' };
+        if (!request.dryRun) registry.commit(next, remember);
+      }
+      return result;
+    };
+    if (request.dryRun || action === 'list') edit = apply(ro);
+    else {
+      const registry = new Registry(info.pairDir, { panel: true, existingOnly: true });
+      try {
+        if (registry.generation !== ro.generation) throw new CliError('PROFILES_CHANGED');
+        edit = apply(registry);
+      } finally { registry.releasePanelLock(); }
+    }
+  }
+  const panel = probe.online ? 'ONLINE' : 'OFFLINE';
+  const json = !!flags['--json'];
+  if (edit.error) {
+    if (edit.dryRun && !json) process.stderr.write(JSON.stringify(edit, null, 2) + '\n');
+    return fail(edit.error, edit.error, json, { ...edit, panel, applied: false });
+  }
+  const applied = edit.changed && !edit.dryRun;
+  const readiness = helperReadiness(applied ? edit.configuredAfter : edit.configuredBefore, side);
+  const status = edit.dryRun ? 'PREVIEW' : action === 'list' ? 'LIST' : applied ? 'UPDATED' : 'UNCHANGED';
+  const result = { ok: true, status, panel, ...edit, applied, helperReadiness: readiness };
+  const lines = [`${status} (${panel}) · ${edit.after.name} (${edit.after.id})`];
+  if (edit.dryRun) lines.push(JSON.stringify(edit, null, 2));
+  else for (const role of ['codex', 'agy']) lines.push(`${role}: ${edit.after[role]} · helpers: ${edit.after.helpers[role].join(', ') || '-'}`);
+  if (edit.rooms) lines.push(edit.rooms);
+  if (applied && !edit.configuredBefore && edit.configuredAfter) lines.push(readiness.nextStep);
+  emit(result, json, lines);
+}
+
 export async function runDesktopCli(args = []) {
   const asJson = args.includes('--json');
-  const cmd = args[0];
+  const nested = args[0] === 'helper' || (args[0] === 'pair' && args[1] === 'replace');
+  const cmd = nested ? args.slice(0, 2).join(' ') : args[0];
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
     process.stdout.write(helpText());
     return;
   }
   try {
-    const { flags, positionals } = parseCommandArgs(cmd, args.slice(1));
+    const { flags, positionals } = parseCommandArgs(cmd, args.slice(nested ? 2 : 1));
     process.umask(0o077);
     const home = checkRuntimeAndHome();
+    if (nested) return await cmdMembers(home, cmd, flags);
     switch (cmd) {
       case 'doctor':
         await cmdDoctor(home, flags);
