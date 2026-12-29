@@ -33,6 +33,7 @@ const RUNTIME_DESKTOP_FILES = [
   'mcp.mjs',
   'pair.mjs',
   'panel.mjs',
+  'preview.mjs',
   'profiles.mjs',
   'quick.mjs',
   'receipts.mjs',
@@ -134,8 +135,8 @@ Subcommands:
   help
       Show this help.
 
-Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client
-(and optionally relax local browser approval in Antigravity for local previews) to avoid repeated prompts.
+Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client.
+After upgrading to v0.3.0 refresh both MCP connections once for envoy_preview.
 `;
 }
 
@@ -828,7 +829,7 @@ function buildNextSteps(panelOnline, installedOrUpdated) {
     steps.push('Once the panel starts, any staged group auto-restores with a fresh pair_code.');
   }
   steps.push(
-    'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval when using localPreview blind testing) to avoid unattended approval stalls.'
+    'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local to avoid unattended approval stalls.'
   );
   return steps;
 }
@@ -1373,12 +1374,12 @@ async function cmdLinkBin(home, flags) {
       status: 'LINKED',
       installMode: info.installMode,
       shims,
-      tip: 'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval for local previews) to avoid repeated approval popups.',
+      tip: 'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local to avoid repeated approval popups.',
     },
     asJson,
     [
       `LINKED: ${shims.installed.join(', ') || 'none'}${shims.skipped.length ? ` (skipped unmanaged: ${shims.skipped.join(', ')})` : ''}`,
-      'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local (and optionally relax Antigravity browser approval for local previews).',
+      'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local.',
     ]
   );
 }

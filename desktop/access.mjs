@@ -6,8 +6,9 @@ export function deniedPanelPort(env = process.env) {
   return Number.isInteger(n) && n > 0 && n <= 65535 ? n : 48773;
 }
 
-function deniedPortsList(deniedPort = deniedPanelPort()) {
-  return [...new Set([48773, ...(Number.isInteger(deniedPort) && deniedPort > 0 && deniedPort <= 65535 ? [deniedPort] : [])])];
+export function deniedPortsList(deniedPort = deniedPanelPort()) {
+  const extra = (process.env.ENVOY_DENIED_PORTS || '').split(/[,\s]+/).map(Number);
+  return [...new Set([48773, deniedPanelPort(), deniedPort, ...extra].filter(n => Number.isInteger(n) && n > 0 && n <= 65535))];
 }
 
 export function normalizePeerAccess(source) {
@@ -44,7 +45,7 @@ function peerReadOnlyClauses(source, deniedPort = deniedPanelPort()) {
   if (localPreview) {
     const denied = deniedPortsList(deniedPort).join(', ');
     parts.push(
-      `If the handoff asks to inspect a local preview URL, read-only browser tools (or a read-only browser subagent) are allowed only on explicit loopback HTTP URLs (http://127.0.0.1, http://localhost, http://[::1]). Never access Envoy panel port(s) (${denied}), external hosts, LAN IPs (192.168.*, 10.*, 172.16-31.*), file://, or any submission, login, or write operation.`
+      `Prefer envoy_preview (fresh isolated profile, no Hub, non-loopback blocked). Use the host read-only browser only on BROWSER_UNAVAILABLE. Finish with envoy_preview(action="close"). If the handoff asks to inspect a local preview URL, read-only browser tools (or a read-only browser subagent) are allowed only on explicit loopback HTTP URLs (http://127.0.0.1, http://localhost, http://[::1]). Never access Envoy panel port(s) (${denied}), external hosts, LAN IPs (192.168.*, 10.*, 172.16-31.*), file://, or any submission, login, or write operation.`
     );
   }
   if (localRepo) {
@@ -94,7 +95,7 @@ export function codexQueueBoundary(source, deniedPort = deniedPanelPort()) {
   if (localPreview) {
     const denied = deniedPortsList(deniedPort).join(', ');
     parts.push(
-      `仅当交接明确要求查看本机预览页时，允许只读浏览器工具（或只读浏览器子代理）访问环回 HTTP 地址（http://127.0.0.1、http://localhost、http://[::1]），严禁访问 Envoy 面板端口（${denied}）、外网域名、局域网 IP（192.168.*、10.*、172.16-31.*）、file:// 或提交/登录等变更操作。`
+      `优先用 envoy_preview（独立空白环境，无需 Hub，拦截非环回请求），仅 BROWSER_UNAVAILABLE 时回退宿主只读浏览器，测完调用 envoy_preview(action="close")。仅当交接明确要求查看本机预览页时，允许只读浏览器工具（或只读浏览器子代理）访问环回 HTTP 地址（http://127.0.0.1、http://localhost、http://[::1]），严禁访问 Envoy 面板端口（${denied}）、外网域名、局域网 IP（192.168.*、10.*、172.16-31.*）、file:// 或提交/登录等变更操作。`
     );
   }
   if (localRepo) {

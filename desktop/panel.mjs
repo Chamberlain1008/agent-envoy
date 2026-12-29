@@ -186,10 +186,11 @@ export function servers(pair,port=48773,options={}){
       server.close(resolve);
       server.closeAllConnections();
     })));
-    pair.close?.();
+    await pair.close?.();
     if(options.onReload)await options.onReload();
     else process.exit(RELOAD_EXIT_CODE);
   };
+  pair.panelPort=()=>web.address()?.port||port;
   const hostFor=()=>'127.0.0.1:'+(port||web.address().port);
   const csrf=randomBytes(24).toString('hex');
   const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/ui.mjs',['ui.mjs','text/javascript']],['/view.mjs',['view.mjs','text/javascript']],['/style.css',['style.css','text/css']]]);

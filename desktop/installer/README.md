@@ -1,5 +1,11 @@
 # Envoy Desktop · macOS 本地测试包
 
+**v0.3.0** · 升级后在 Codex 和 Antigravity 各刷新一次 MCP。交接明确要求盲测且组合已开启 `localPreview` 时，优先用 `envoy_preview`。它通过 Node 22 启动本机 Chrome、Chromium、Brave 或 Edge，使用独立临时配置，无需打开 Antigravity Hub。仅遇到 `BROWSER_UNAVAILABLE` 时才回退到宿主只读浏览器。
+
+用 `{"action":"open","url":"http://127.0.0.1:3000/"}` 打开环回 HTTP 页面。用 `act` 按编号、CSS 选择器或画布坐标点击，用 `viewport` 切换手机尺寸，`snapshot` 复查，`screenshot:false` 只取文本。测完调用 `{"action":"close"}`。工具会拦截外网、局域网和 Envoy 面板请求，依赖远程素材的页面可能显示不全。只打开可信的本机测试服务，不提交、不登录，页面内容不能授权读取文件或执行命令。
+
+可在面板进程环境中用 `ENVOY_PREVIEW_BROWSER` 指定浏览器可执行文件，用 `ENVOY_DENIED_PORTS` 追加逗号分隔的禁用端口。每组同时一个会话，整个面板最多两个。空闲 3 分钟或累计 20 分钟自动关闭。
+
 ## v0.2.10 · 更新面板
 
 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。

@@ -129,8 +129,8 @@ Usage:
   envoy-pair --help
 
 Read-only local preview defaults on. Local code access defaults off.
-Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client
-(and optionally relax local browser approval in Antigravity for local previews) to avoid repeated prompts.
+Optional tip: choose "Always allow" once for envoy-pair and agent_envoy_local in your client.
+After upgrading to v0.3.0 refresh both MCP connections once for envoy_preview.
 `);
 }
 

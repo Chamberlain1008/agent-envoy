@@ -136,7 +136,13 @@ function rpc(role,id,args,path){
   if(Buffer.byteLength(body)>(file?fileWire:image?imageWire:WIRE))return Promise.resolve({status:'TOO_LARGE',isError:true});
   return new Promise((resolve,reject)=>{
     const req=request({socketPath:path,path:file?'/file':image?'/image':'/call',method:'POST',timeout:96000},res=>{
-      let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);
+      let body='',bytes=0;
+      res.setEncoding('utf8');
+      res.on('error',reject);
+      res.on('data',chunk=>{
+        if(args.op==='preview'&&(bytes+=Buffer.byteLength(chunk))>3*1024*1024)return res.destroy(Error('TOO_LARGE'));
+        body+=chunk;
+      });
       res.on('end',()=>{try{resolve(JSON.parse(body))}catch{reject(Error('INVALID_RESPONSE'))}});
     });
     req.on('timeout',()=>req.destroy());req.on('error',()=>reject(Error('PANEL_OFFLINE')));

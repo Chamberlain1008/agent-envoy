@@ -276,10 +276,15 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  const {tools}=await client.listTools();
  const {encodingForModel}=createRequire(new URL('./meter/package.json',import.meta.url))('js-tiktoken');
  const tokens=encodingForModel('gpt-4o').encode(JSON.stringify(tools)).length;
- assert.equal(tools.length,role==='codex'?9:7);
+ assert.equal(tools.length,role==='codex'?10:8);
  assert.equal(client.getServerVersion().version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version);
  t.diagnostic(role+' '+tools.length+' tools, '+tokens+' o200k_base tokens, version '+client.getServerVersion().version);
- assert.ok(tokens<=(role==='codex'?2050:1710),role+' menu: '+tokens+' tokens');
+ const preview=tools.find(t=>t.name==='envoy_preview');
+ assert.deepEqual(preview.annotations,{readOnlyHint:true,openWorldHint:false,destructiveHint:false,idempotentHint:false});
+ const cost=encodingForModel('gpt-4o').encode(JSON.stringify(preview)).length;
+ t.diagnostic('envoy_preview '+cost+' tokens');
+ assert.ok(cost<=320);
+ assert.ok(tokens<=(role==='codex'?2370:2030),role+' menu: '+tokens+' tokens');
  const read=tools.find(t=>t.name==='envoy_read');
  assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
  assert.equal(read.description.includes('job_id'),role==='agy');
@@ -290,7 +295,7 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
    assert.equal(ho.inputSchema.properties.notify_codex.description,'Default on when enabled; false=no wake.');
  }
  const names=tools.map(t=>t.name);
- const common=['guide','read_file','doctor','handoff','read','send'];
+ const common=['guide','preview','read_file','doctor','handoff','read','send'];
  assert.deepEqual(names.sort(),[...common,...(role==='codex'?['review','tasks','get_attachment']:['turn'])].map(k=>'envoy_'+k).sort());
  assert.match(client.getInstructions(),/envoy_guide/);
  const result=await client.callTool({name:'envoy_guide',arguments:{}});

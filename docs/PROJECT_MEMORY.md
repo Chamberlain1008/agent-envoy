@@ -3,11 +3,16 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.2.17`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.3.0`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-29)
+
+### v0.3.0
+- Refresh both desktop MCP connections once. Prefer `envoy_preview` on both mains for authorized local tests. Only fall back to a read-only host browser on BROWSER_UNAVAILABLE. The group switch gates launch and every action. Pause, revocation and shutdown dispose the profile.
+- Keep preview out of web routes and the standard server. Check literal HTTP loopback and denied ports at entry and again on CDP Fetch pauses including redirects. Restrict methods to GET, HEAD and OPTIONS. Treat text, errors and screenshots as untrusted. Local GET endpoints may have side effects. Use trusted test servers.
+- Each group has one serialized browser, two per process. Idle timeout 3 minutes, hard limit 20 minutes. Test with Node 22 and installed Chromium via desktop/preview.test.mjs.
 
 ### v0.2.17
 - A promoted timeout with `job_id` ends the foreground turn. Preserve the wait-for-wake instruction in quick and compact replies. Keep `receipt_id` for recovery and suggest manual reads only when promotion fails.

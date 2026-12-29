@@ -23,6 +23,7 @@ export class Desk{
     this.list=list;
     this.make=binding=>{
       const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview,alert});
+      pair.panelPort=()=>this.panelPort?.();
       pair.available=available;
       pair.onChange=()=>this.changed();
       return pair;
@@ -31,12 +32,14 @@ export class Desk{
   }
   get busy(){return [...this.pairs.values()].some(p=>p.busy||p.pumping)}
   close(){
+    const closing=[...this.pairs.values()].map(p=>p.preview.close());
     this.listeners.clear();
     for(const p of this.pairs.values()){
       p.onChange=undefined;
       if(p.active)p.pause();
     }
     this.registry.releasePanelLock();
+    return Promise.all(closing);
   }
   get active(){return [...this.pairs.values()].some(p=>p.active)}
   get restorable(){return this.registry.recent.filter(id=>!this.pairs.get(id)?.active)}
@@ -213,6 +216,7 @@ export class Desk{
         const next=groups.map(row=>row===g?entry:row);
         save(next);
         p.pair=entry;
+        if(!nextPreview)p.preview.close();
         if(nextPreview!==prevPreview)p.record(nextPreview?'preview_enabled':'preview_disabled');
         if(nextRepo!==prevRepo)p.record(nextRepo?'repo_enabled':'repo_disabled');
         if(p.active&&((prevPreview&&!nextPreview)||(prevRepo&&!nextRepo))){

@@ -85,6 +85,7 @@ test('uninstall preserves edits, disabled copy and user data',async t=>{
 test('compiled payload is independent, startup gated and app icons local', {skip:!process.env.ENVOY_TEST_BUNDLE},async t=>{
   const base=process.env.ENVOY_TEST_BUNDLE;
   verifyBundle(base);
+  assert.equal(read(join(base,'payload/desktop/preview.mjs')),read('desktop/preview.mjs'));
   const {home}=fixture(t);
   const m=manager(home,base,{available:async()=>true});
   await m.install(yes);

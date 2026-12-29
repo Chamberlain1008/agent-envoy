@@ -178,7 +178,7 @@ test('hermetic managed lifecycle: doctor, install, standalone mcp & meter, idemp
   );
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 9);
+    assert.equal(tools.length, 10);
   } finally {
     await client.close();
   }

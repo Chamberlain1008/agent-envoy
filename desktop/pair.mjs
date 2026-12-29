@@ -1,4 +1,5 @@
 import {available,observeSummary,idleHints} from './catalog.mjs';
+import {Preview} from './preview.mjs';
 import {normalizePeerAccess,hasPeerAccess,peerAccessPayload,agyWakeBoundary,needsPreview,reviewQuality,detectParallelHint} from './access.mjs';
 import {PeerStallTracker} from './stall.mjs';
 import {estimate} from './context-cost.mjs';
@@ -105,6 +106,7 @@ export class Pair {
   turns=new TextTurns();
   windows=[];
   roomStats=new RoomStats();
+  preview=new Preview();
   images=new Images();
   files=new Files();
   attachments(uri){return [...this.images.list(uri),...this.files.list(uri)].sort((a,b)=>a.round-b.round)}
@@ -182,9 +184,11 @@ export class Pair {
   pause(){
     check(!this.busy,'BUSY');
     this.pendingWake?.abort();this.pendingWake=null;
+    const cleanup=this.preview.close();
     this.latestUri=undefined;this.active=false;this.deferReturns=false;this.revision=randomUUID();
     clearTimeout(this.timer);this.probe=null;this.turns.clear();this.followUps.clear();this.windows=[];this.roomStats=new RoomStats();this.images.clear();this.files.clear();this.internal.clear();this.reverse.clear();this.receipts.clear();this.stall.clear();this.childActivity=null;
     this.hosts.clear();this.record('pause');
+    return cleanup;
   }
   schedule(delay=0){
     if(!this.active||!this.tasks)return;
@@ -519,10 +523,15 @@ export class Pair {
           {contextEstimate:estimate(this.pair.agy,this.windows,undefined,a.room_uri)}:{}),
         ...(role==='agy'&&this.reverse.gate?{reviewGate:this.reverse.gate}:{})}:{})};
     }
+    if(op==='preview'&&this.active!==true)return {status:'PAIR_PAUSED',isError:true};
     if(op==='note')return this.internal.note(role,id,a);
     this.auth(role,id,rev);
     if(a.scope!==undefined)check(a.scope===rev,'SESSION_CHANGED');
     if(a.pair_code!==undefined)check(a.pair_code===rev.slice(-8),'SESSION_CHANGED');
+    if(op==='preview'){
+      if(!normalizePeerAccess(this.pair).localPreview)return {status:'PREVIEW_DISABLED',isError:true};
+      return this.preview.run(a,()=>this.panelPort?.());
+    }
     if(op==='turn'){
       check(role==='agy','BAD_TARGET');
       const out=await this.turns.run(this,id,a,signal);
