@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.3.2：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.3.3：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -56,6 +56,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
 
+**v0.3.3** · Codex 任务显示 `queued` 或 `posting` 时，若本轮不急用，等本轮结束后自动唤醒即可，提前认领可能收到重复提醒。若认领时返回 `ALREADY_FINISHED`，在主对话说一句「这是迟到的重复唤醒，回执已处理完，无需再操作」。
+
 **v0.3.2** · 新组合首次快问超时也会自动创建后台队列。收到 `job_id` 后结束本轮，等 Envoy 唤醒 Codex。建队失败时，仍可用 `receipt_id` 和原 `pair_code` 手动取回。面板支持历史 Codex 日志，文件名不以会话 ID 加 `.jsonl` 结尾时，首行会话信息必须匹配。
 
 **v0.3.1** · 从 v0.3.0 升级只需热重载面板，无需刷新 MCP。交接明确要求盲测且组合已开启 `localPreview` 时，优先用 `envoy_preview`。它通过 Node 22 启动本机 Chrome、Chromium、Brave 或 Edge，使用独立临时配置，无需打开 Antigravity Hub。仅遇到 `BROWSER_UNAVAILABLE` 时才回退到宿主只读浏览器。
@@ -64,7 +66,7 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 只打开可信的本机原型，用测试数据模拟登录、提交表单或调用生成接口。`POST`、`PUT`、`PATCH`、`DELETE` 仅限最近一次明确 `open` 的同源地址（协议、主机、端口均相同），重定向不会改变范围。其他获准的环回端口仅允许 `GET`、`HEAD`、`OPTIONS`。Envoy 面板端口、Chrome 调试端口、局域网、外网和 `file://` 始终拦截。
 
-**v0.2.17** · Codex 快问最多等 40 秒。超时后有 `job_id` 就结束本轮，等 Envoy 自动唤醒，不要手动调用 `envoy_read`、轮询或重发。若回信已被查收，迟到的唤醒在认领时会返回 `ALREADY_FINISHED`，静默跳过或只回 ✓ 即可。只有 `receipt_id` 时，稍后用 `envoy_read` 带原编号和 `pair_code` 查收。
+**v0.2.17** · Codex 快问最多等 40 秒。超时后有 `job_id` 就结束本轮，等 Envoy 自动唤醒，不要手动调用 `envoy_read`、轮询或重发。只有 `receipt_id` 时，稍后用 `envoy_read` 带原编号和 `pair_code` 查收。
 
 **v0.2.14** · 桌面唤醒消息缩为一行，只显示工具入口和任务、票据或房间定位信息。读取后，工具回包会给出权限边界、附件核验和异常恢复步骤。反向评审提交后，Codex 用两三行中文同步结论，Antigravity 和同端助手完成被动评审后只回 ✓。
 
@@ -198,7 +200,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**478 项测试全部通过**（190 项核心与离线飞书测试、288 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**479 项测试全部通过**（190 项核心与离线飞书测试、289 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

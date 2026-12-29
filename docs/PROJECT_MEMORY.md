@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.3.2`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.3.3`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-29)
+
+### v0.3.3
+- On `ALREADY_FINISHED`, Codex tells the user in one sentence that this was a delayed duplicate wake and the reply has already been handled. Do not acknowledge with just ✓ or report an error.
+- Add a reminder to `envoy_tasks(action="list")` only when the returned rows include `posting` or `queued`. Unless the reply is needed now, wait for the automatic wake after the turn to avoid a duplicate notification. Claim eligibility and MCP registration are unchanged.
 
 ### v0.3.2
 - Accept indexed `.jsonl` logs under Codex sessions with the existing ownership and path checks. Without the thread ID suffix, require a matching first-line `session_meta.payload.id` before reading counts.
@@ -20,7 +24,7 @@
 
 ### v0.2.17
 - A promoted timeout with `job_id` ends the foreground turn. Preserve the wait-for-wake instruction in quick and compact replies. Keep `receipt_id` for recovery and suggest manual reads only when promotion fails.
-- A queued wake can arrive after manual collection. On a claim miss, look up the ID in the same journal. A retained `finished` row returns non-error `ALREADY_FINISHED` without a lease or event. Skip silently or reply ✓. Missing, cancelled and expired jobs still yield `JOB_NOT_FOUND`.
+- A queued wake can arrive after manual collection. On a claim miss, look up the ID in the same journal. A retained `finished` row returns non-error `ALREADY_FINISHED` without a lease or event. Missing, cancelled and expired jobs still yield `JOB_NOT_FOUND`.
 
 ### v0.2.15
 - Preserve the foreground wait. On a verified Codex timeout with a receipt and an available task journal, insert the original room and sent turn directly as `waiting`. Recheck the room once to cover the final snapshot gap. Never send a second outbound notification.

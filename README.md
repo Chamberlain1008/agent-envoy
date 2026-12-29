@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.3.2:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.3.3:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -56,6 +56,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
 
+**v0.3.3** · For Codex tasks marked `queued` or `posting`, wait for the automatic wake after this turn unless you need the reply now. Claiming early can cause a second notification. If a late claim returns `ALREADY_FINISHED`, tell the user in one sentence that the wake was a duplicate and the reply has already been handled.
+
 **v0.3.2** · The first quick reply timeout now creates a background queue for a new pair. With a `job_id`, end the turn and wait for Envoy to wake Codex. If queue creation fails, retrieve the reply with the `receipt_id` and original `pair_code`. Historical Codex logs whose names lack the session ID suffix require a matching first-line session header.
 
 **v0.3.1** · From v0.3.0, reload the desktop panel without refreshing MCP. For an explicitly requested local test with `localPreview` enabled, use `envoy_preview` first. It launches installed Chrome, Chromium, Brave or Edge with a fresh temporary profile on Node 22, even with the Antigravity Hub window closed. Only fall back to the host read-only browser on `BROWSER_UNAVAILABLE`.
@@ -64,7 +66,7 @@ Open an explicit loopback HTTP URL, e.g. `{"action":"open","url":"http://127.0.0
 
 Use trusted local prototypes and test data only. Mock login, forms and generation requests can use `POST`, `PUT`, `PATCH` and `DELETE` only at the exact origin of the latest explicit `open`. Redirects cannot change this limit. Other allowed loopback ports support only `GET`, `HEAD` and `OPTIONS`. Envoy panel and Chrome debugging ports, LAN, external hosts and `file://` remain blocked.
 
-**v0.2.17** · Codex waits up to 40 seconds for a quick reply. If the timeout includes a `job_id`, end the turn and wait for Envoy to wake the conversation. Do not call `envoy_read`, poll or resend. If someone already collected the reply, a delayed claim returns `ALREADY_FINISHED`. Skip it silently or reply ✓. With only a `receipt_id`, use `envoy_read` later with that ID and the original `pair_code`.
+**v0.2.17** · Codex waits up to 40 seconds for a quick reply. If the timeout includes a `job_id`, end the turn and wait for Envoy to wake the conversation. Do not call `envoy_read`, poll or resend. With only a `receipt_id`, use `envoy_read` later with that ID and the original `pair_code`.
 
 **v0.2.14** · Desktop wake messages now fit on one line. They show the tool and a job, ticket or room reference. Review rules, attachment checks and recovery steps arrive in the tool response. Codex summarizes reverse reviews in 2–3 lines. Antigravity and same-app helpers acknowledge completed reviews with ✓.
 
@@ -198,7 +200,7 @@ Observed in anonymized local long-running sessions (separate from the synthetic 
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **478 tests passing** (190 core + offline Feishu, 288 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
+Current offline baseline: **479 tests passing** (190 core + offline Feishu, 289 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
 
 ```bash
 npm install

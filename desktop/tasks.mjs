@@ -293,15 +293,21 @@ export class Tasks{
     const rows=this.rows();
     const scoped=a.action==='list'&&a.job_id!==undefined;
     if(scoped)check(uuid.test(a.job_id),'BAD_JOB');
-    if(a.action==='list')return {status:'TASKS',instruction:'If a claimed job was abandoned, confirm with the user before cancelling. Do not steal the lease.',tasks:rows.filter(r=>!scoped||r.id===a.job_id).map(r=>({
-      job_id:r.id,room_uri:r.room,round:r.sent,state:r.state,created:r.created,arrived:r.arrived,checkpoint:r.checkpoint
-    }))};
+    if(a.action==='list'){
+      const tasks=rows.filter(r=>!scoped||r.id===a.job_id).map(r=>({
+        job_id:r.id,room_uri:r.room,round:r.sent,state:r.state,created:r.created,arrived:r.arrived,checkpoint:r.checkpoint
+      }));
+      let instruction='If a claimed job was abandoned, confirm with the user before cancelling. Do not steal the lease.';
+      if(tasks.some(r=>r.state==='queued'||r.state==='posting'))
+        instruction+=' queued/posting 任务的自动唤醒已在本窗排队，本轮结束后会自动弹出，若本轮不急用，请勿提前认领，以免重复唤醒。';
+      return {status:'TASKS',instruction,tasks};
+    }
     const row=rows.find(r=>r.id===a.job_id);
     // A wake already queued in Codex can outlive manual collection.
     if(!row&&a.action==='claim'&&typeof a.job_id==='string'){
       const existing=this.use(db=>db.prepare('SELECT id, room, sent, state FROM jobs WHERE id=? LIMIT 1').get(a.job_id),true);
       if(existing?.state==='finished')return {status:'ALREADY_FINISHED',job_id:existing.id,room_uri:existing.room,
-        instruction:'这条回执此前已被读取并处理完成，无需重复认领或重发。对话中只需静默跳过或只回 ✓，不要向用户报错。'};
+        instruction:'无需重复认领或重发。请在主对话用一句简短的话告诉用户：“这是迟到的重复唤醒，对应回执已处理完，无需再操作。”不要只回 ✓，也不要报错。'};
     }
     check(row,'JOB_NOT_FOUND');
     // An unrelated user request only defers dispatch. A changed task must

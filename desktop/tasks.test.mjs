@@ -47,6 +47,20 @@ test('completed room is claimable outside inbox, only original main, one lease',
  await f.task('finish',j,{lease:r.lease});
  assert.deepEqual((await f.task('list')).tasks,[]);
 });
+test('list warns only for posting or queued jobs visible in this result',async t=>{
+ const f=make(t),j=await f.open(),other=await f.open(),q=f.p.tasks;
+ const brief='If a claimed job was abandoned, confirm with the user before cancelling. Do not steal the lease.';
+ assert.equal((await f.task('list')).instruction,brief);
+ for(const state of ['posting','queued']){
+   assert.ok(q.move(q.rows().find(r=>r.id===j.job_id),state));
+   for(const scope of [undefined,j]){
+     const result=await f.task('list',scope);
+     assert.ok(result.instruction.startsWith(brief));
+     assert.match(result.instruction,/queued\/posting.*本窗排队.*本轮结束后会自动弹出.*不急用.*请勿提前认领.*重复唤醒/);
+   }
+   assert.equal((await f.task('list',other)).instruction,brief);
+ }
+});
 test('arrival order, busy peer retry, no duplicate or overtaking in dispatch',async t=>{
  const f=make(t);f.busy=true;
  const a=await f.open(),b=await f.open();
@@ -835,7 +849,8 @@ test('manual collection wins once via '+(byRoom?'room':'receipt')+(queued?' afte
  assert.ok(!late.isError);
  assert.equal(late.status,'ALREADY_FINISHED');
  assert.equal(late.job_id,j.job_id);assert.equal(late.room_uri,j.roomUri);
- assert.match(late.instruction,/静默跳过或只回 ✓，不要向用户报错/);
+ assert.match(late.instruction,/无需重复认领或重发.*主对话.*一句简短的话.*迟到的重复唤醒.*回执已处理完.*无需再操作/);
+ assert.match(late.instruction,/不要只回 ✓，也不要报错/);
 });
 test('claim still rejects unknown and cancelled jobs',async t=>{
  const f=await timedPair(t),j=await f.quick();
