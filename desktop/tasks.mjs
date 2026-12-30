@@ -312,7 +312,7 @@ export class Tasks{
       }));
       let instruction='If a claimed job was abandoned, confirm with the user before cancelling. Do not steal the lease.';
       if(tasks.some(r=>r.state==='queued'||r.state==='posting'))
-        instruction+=' queued/posting 任务的自动唤醒已在本窗排队，本轮结束后会自动弹出，若本轮不急用，请勿提前认领，以免重复唤醒。';
+        instruction+=' queued/posting 任务的自动唤醒已在本窗排队，通常本轮结束后会自动弹出；但若用户当前明确在询问或催查回执，或此前唤醒已失败（如 SESSION_CHANGED），请直接用最新 pair_code 认领，不要干等不存在的二次唤醒；否则不急用请勿提前认领。';
       return {status:'TASKS',instruction,tasks};
     }
     const row=rows.find(r=>r.id===a.job_id);

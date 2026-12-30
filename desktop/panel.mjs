@@ -264,6 +264,11 @@ export function servers(pair,port=48773,options={}){
           if(!supervised)return json(res,{status:'NOT_SUPERVISED',isError:true,
             message:'Panel is not running under supervisor. Restart the Envoy automation in Antigravity once to enable reload.'},409);
           if(pair.busy||pair.pumping)throw Error('BUSY');
+          if(data.force!==true){
+            const blockers=pair.reloadBlockers();
+            if(blockers.length)return json(res,{status:'RELOAD_BLOCKED',isError:true,blockers,
+              message:'Wait for pending work, previews and attachments to clear, then retry desktop reload. --force rotates pair_code and clears in-memory attachments.'},409);
+          }
           reloading=true;
           res.once('close',()=>{if(!res.writableFinished)reloading=false});
           res.once('finish',shutdown);

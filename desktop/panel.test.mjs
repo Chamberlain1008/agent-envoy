@@ -383,7 +383,7 @@ test('reply preview requires a same-origin panel POST and the exact group job, n
   assert.equal((await request()).status,409);
 });
 
-function admin(socketPath,op){
+function admin(socketPath,op,force){
   return new Promise((resolve,reject)=>{
     const req=httpRequest({socketPath,path:'/admin',method:'POST'},res=>{
       let body='';
@@ -391,7 +391,7 @@ function admin(socketPath,op){
       res.on('end',()=>resolve([res.statusCode,JSON.parse(body)]));
     });
     req.on('error',reject);
-    req.end(JSON.stringify({op}));
+    req.end(JSON.stringify({op,force}));
   });
 }
 
@@ -406,6 +406,54 @@ test('reload is private to supervised admin sockets',async t=>{
   assert.equal(error.status,'NOT_SUPERVISED');
   assert.match(error.message,/Antigravity once/);
   assert.equal((await admin(path,'status'))[1].supervised,false);
+});
+
+for(const kind of ['tasks','files','images','delegate'])test('reload protects '+kind+' without exposing private state',async t=>{
+  const {promise,resolve}=Promise.withResolvers();
+  const {path,d,post,make,c}=await setup(t,{onReload:resolve});
+  const create=async i=>(await (await post(make(i))).json()).selected;
+  const from=await create(0),to=await create(1),p=d.pairs.get(to);
+  p.schedule=()=>{};
+  const secret={topic:'private-topic',content:'private-body'};
+  if(kind==='tasks')assert.ok((await c(1,{op:'handoff',...secret,background:true})).job_id);
+  else if(kind==='delegate'){
+    d.enqueueDelegate=async()=>true;
+    d.editDelegates({action:'allow',from,to});
+    assert.equal((await c(0,{op:'delegate',action:'dispatch',to_group:to,...secret,
+      pair_code:d.pairs.get(from).revision.slice(-8)})).status,'DELEGATED');
+  }else p[kind].bind({bytes:Buffer.from(secret.content),meta:{},tag:secret.topic},{roomUri:'private-room'},'codex');
+  const status=async()=>(await admin(path,'status'))[1],before=await status();
+  for(const force of [undefined,'true']){
+    const [code,error]=await admin(path,'reload',force);
+    assert.equal(code,409);
+    assert.equal(error.status,'RELOAD_BLOCKED');
+    assert.deepEqual(error.blockers,before.groups.filter(g=>kind==='delegate'||g.id===to)
+      .map(g=>({groupId:g.id,groupName:g.name,kinds:[kind]})));
+    assert.doesNotMatch(JSON.stringify(error),/private-|pairCode|job_id|lease/);
+    const after=await status();
+    assert.equal(after.pid,before.pid);
+    assert.deepEqual(after.groups.map(g=>g.pairCode),before.groups.map(g=>g.pairCode));
+  }
+  assert.equal((await admin(path,'reload',true))[1].status,'RELOADING');
+  await promise;
+  assert.equal(p.active,false);
+});
+
+test('reload observes session deadlines without sweeping or closing anything',async t=>{
+  const {d,post,make}=await setup(t);
+  await post(make(0));
+  const [p]=d.pairs.values(),expires=Date.now()+60000;
+  p.reverse.backlog.push({expires:0});
+  p.preview.current={closed:true};
+  assert.deepEqual(d.reloadBlockers(),[]);
+  assert.equal(p.reverse.backlog.length,1);
+  p.reverse.backlog[0].writing=true;
+  p.preview.current.closed=false;
+  p.receipts.entries.set('private',{expires});
+  p.internal.tickets.set('private',{until:expires});
+  p.turns.pending.set('private',{until:performance.now()+60000});
+  assert.deepEqual(d.reloadBlockers()[0].kinds,['late','reverse','turn','consult','preview']);
+  p.preview.current=undefined;
 });
 
 test('reload rejects busy writes, then drains active pairs after acknowledging',async t=>{

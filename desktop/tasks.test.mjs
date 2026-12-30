@@ -56,7 +56,7 @@ test('list warns only for posting or queued jobs visible in this result',async t
    for(const scope of [undefined,j]){
      const result=await f.task('list',scope);
      assert.ok(result.instruction.startsWith(brief));
-     assert.match(result.instruction,/queued\/posting.*本窗排队.*本轮结束后会自动弹出.*不急用.*请勿提前认领.*重复唤醒/);
+     assert.match(result.instruction,/queued\/posting.*本窗排队.*通常本轮结束后会自动弹出.*用户当前明确在询问或催查回执.*此前唤醒已失败.*SESSION_CHANGED.*最新 pair_code 认领.*二次唤醒.*不急用请勿提前认领/);
    }
    assert.equal((await f.task('list',other)).instruction,brief);
  }

@@ -1,4 +1,4 @@
-import {delegate,delegationJobs,invalidateDelegates} from './delegates.mjs';
+import {delegate,delegationJobs,invalidateDelegates,pendingDelegates} from './delegates.mjs';
 import {randomUUID} from 'node:crypto';
 import {PACKAGE_VERSION} from '../dist/server.js';
 import {normalizePeerAccess} from './access.mjs';
@@ -8,6 +8,18 @@ import {Registry,editDelegates,memberGroup,planMembers,configuration,ensure,memb
 
 const absent=(profile,list)=>roles.filter(role=>!list[role]?.some(x=>x.id===profile[role]));
 const ready=(profile,list)=>ensure(!absent(profile,list).length,'STALE_CHAT');
+
+function pendingSession(p,blockers,now,observeExpiry){
+  const reviews=[p.reverse.pending,...p.reverse.backlog].filter(Boolean);
+  const expired=t=>!t.writing&&t.expires<=now;
+  // Expiry also closes a matching unanswered receipt, never an arrived reply.
+  const closesOnExpiry=r=>observeExpiry&&!r.arrived&&reviews.some(t=>
+    expired(t)&&t.room&&t.room===r.room&&(t.round??1)===r.sent);
+  if([...p.receipts.entries.values()].some(t=>!t.job&&!t.closed&&!t.collectedAt&&t.expires>now&&!closesOnExpiry(t)))blockers.push('late');
+  if(reviews.some(t=>!expired(t)))blockers.push('reverse');
+  if(p.turns.slot||p.turns.waiters.size||[...p.turns.pending.values()].some(t=>t.until>performance.now()))blockers.push('turn');
+  if([...p.internal.tickets.values()].some(t=>!t.collectedAt&&t.until>now))blockers.push('consult');
+}
 
 // A single authority for ALL membership changes. The web API has no message
 // operation, and /call never accepts a pairing ID as a routing instruction.
@@ -37,6 +49,23 @@ export class Desk{
     for(const g of this.registry.groups)this.pairs.set(g.id,this.make(g));
   }
   get busy(){return [...this.pairs.values()].some(p=>p.busy||p.pumping)}
+  reloadBlockers(){
+    const {groups,dir}=this.registry,now=Date.now(),blocked=[];
+    const delegated=new Set(pendingDelegates(dir,now).flatMap(j=>[j.fromGroupId,j.toGroupId]));
+    for(const g of groups){
+      const p=this.pairs.get(g.id),kinds=[];
+      if(p.active){
+        if(p.queueFailure||pendingJobs(dir,g.key))kinds.push('tasks');
+        pendingSession(p,kinds,now,true);
+        if(p.files.hasLive(now))kinds.push('files');
+        if(p.images.hasLive(now))kinds.push('images');
+        if(p.preview.busy||(p.preview.current&&!p.preview.current.closed))kinds.push('preview');
+      }
+      if(delegated.has(g.id))kinds.push('delegate');
+      if(kinds.length)blocked.push({groupId:g.id,groupName:g.name,kinds});
+    }
+    return blocked;
+  }
   close(){
     const closing=[...this.pairs.values()].map(p=>p.preview.close());
     this.listeners.clear();
@@ -135,16 +164,7 @@ export class Desk{
     // expire() can record events and wake the queue. Preview only observes deadlines.
     if(!result.dryRun)p.reverse.expire();
     if(p.busy||p.pumping||p.reverse.pumping||p.preview.busy||p.pendingWake)blockers.push('BUSY');
-    const now=Date.now();
-    const reviews=[p.reverse.pending,...p.reverse.backlog].filter(Boolean);
-    const expired=t=>!t.writing&&t.expires<=now;
-    // Expiry also closes a matching unanswered receipt, never an arrived reply.
-    const closesOnExpiry=r=>result.dryRun&&!r.arrived&&reviews.some(t=>
-      expired(t)&&t.room&&t.room===r.room&&(t.round??1)===r.sent);
-    if([...p.receipts.entries.values()].some(t=>!t.job&&!t.closed&&!t.collectedAt&&t.expires>now&&!closesOnExpiry(t)))blockers.push('late');
-    if(reviews.some(t=>!expired(t)))blockers.push('reverse');
-    if(p.turns.slot||p.turns.waiters.size||[...p.turns.pending.values()].some(t=>t.until>performance.now()))blockers.push('turn');
-    if([...p.internal.tickets.values()].some(t=>!t.collectedAt&&t.until>Date.now()))blockers.push('consult');
+    pendingSession(p,blockers,Date.now(),result.dryRun);
     if(blockers.length)return {...result,error:blockers.includes('BUSY')?'BUSY':'UNFINISHED_TASKS'};
     if(result.dryRun)return result;
 

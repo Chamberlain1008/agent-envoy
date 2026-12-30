@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.5.0`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.5.1`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-30)
+
+### v0.5.1
+- Supervised reload returns RELOAD_BLOCKED with group IDs, names and kinds only for active tasks, receipts, reviews, turns, consults, snapshots, previews or outstanding delegations. Upgrade preserves installed files and backup on deferral. Retry manually when idle. Both force flags bypass this guard, rotating pair codes and losing snapshots. Busy writes remain protected.
+- For queued wakes, claim with the latest pair code on explicit user inquiry or failed wake. Otherwise leave the receipt for the scheduled wake.
 
 ### v0.5.0
 - Optional directed delegates in registry v1 enable one Codex-only tool. Receiving groups cannot forward. Queue only a locator, keep material private in delegates.sqlite, bind both main IDs and keys, invalidate on pause, replacement, removal or revoke.
@@ -68,7 +72,7 @@
 - Only panel startup checks GitHub Releases asynchronously. No user identity, redirects, automatic downloads or execution. The private cache lasts 12 hours. Set `ENVOY_NO_UPDATE_CHECK=1` to opt out. The badge, desktop status and doctor surface validated newer releases only. Keep MCP offline and use injected fetchers in tests.
 
 ### v0.2.9
-- After upgrading from an older version, restart the Envoy automation in Antigravity once. Subsequent in-place updates use `agent-envoy desktop reload [--json]`. The CLI waits up to ten seconds for a different online PID and reports the active group count.
+- After upgrading from an older version, restart the Envoy automation in Antigravity once. Subsequent in-place updates use `agent-envoy desktop reload [--force] [--json]`. The CLI waits up to ten seconds for a different online PID and reports the active group count.
 - Only the private Unix socket accepts `POST /admin` with `op: "reload"`. Keep PID and supervision flags off the web and MCP interfaces. Reject busy writes, finish the response, close sockets and release the registry lock without editing recent groups.
 - The original launch command starts a supervisor that forwards termination signals and preserves the host environment. Only exit 75 reloads the worker from disk. A sixth reload in 30 seconds stops the supervisor. Session attachments expire on restart.
 - Isolated stdio checks measured 9 Codex tools (2,042 tokens) and 7 Antigravity tools (1,700 tokens) with o200k_base.

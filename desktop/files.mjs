@@ -164,6 +164,7 @@ export class Files{
     this.#items.set(id,{ref,bytes:file.bytes,timer});
     result.attachments=[{...ref}];
   }
+  hasLive(now){return [...this.#items.values()].some(x=>x.ref.expires>now)}
   list(uri){
     return [...this.#items.values()].map(x=>({...x.ref})).filter(r=>r.room_uri===uri&&r.expires>Date.now());
   }

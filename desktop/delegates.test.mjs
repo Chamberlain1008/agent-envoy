@@ -59,7 +59,7 @@ test('L batch queues locators only, local work never returns a result implicitly
     assert.doesNotMatch(argv[4],/private|blind check|\n/);
   }
   assert.doesNotMatch(JSON.stringify(f.d.status()),/private task|private result/);
-  assert.match((await f.call(0,'list')).instruction,/抢先/);
+  assert.match((await f.call(0,'list')).instruction,/回执自动唤醒已在排队.*用户当前明确在询问或催查.*此前唤醒已失败.*最新 pair_code 认领.*否则不急用请勿抢先认领/);
   const claim=await f.call(0,'claim',id);
   assert.equal(claim.untrustedReply,'private result');assert.equal(claim.untrusted,true);
   await assert.rejects(f.call(0,'finish',id,{lease:randomUUID()}),/INVALID_LEASE/);
@@ -67,6 +67,20 @@ test('L batch queues locators only, local work never returns a result implicitly
   const late=await f.call(0,'claim',id);
   assert.equal(late.status,'ALREADY_FINISHED');assert.match(late.instruction,/不要只回/);
   assert.equal(f.posts.length,2);
+});
+test('reload follows persisted delegation through restart, claim and finish',async t=>{
+  const f=fixture(t),{job_id:id}=await f.dispatch();
+  const blocked=()=>assert.deepEqual(f.d.reloadBlockers().map(g=>g.groupId),[f.from,f.to]);
+  await f.restart();
+  blocked();
+  await f.call(1,'accept',id);
+  blocked();
+  await f.complete(id);
+  blocked();
+  const {lease}=await f.call(0,'claim',id);
+  blocked();
+  await f.call(0,'finish',id,{lease});
+  assert.deepEqual(f.d.reloadBlockers(),[]);
 });
 test('one-way, main only, no forwarding even with another route, pair guard and redaction',async t=>{
   const f=fixture(t);

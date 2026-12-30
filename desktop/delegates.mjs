@@ -13,7 +13,7 @@ const allowed=(edges,a,b)=>edges.some(e=>e.from===a&&e.to===b);
 function clean(value,max=MAIN){
   check(fits(value,max)&&value.trim()&&!/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}]/u.test(value)&&safe(value),'CHECK_CONTENT');
 }
-function store(dir,create,fn){
+function store(dir,create,fn,readOnly=false){
   const parent=fs.lstatSync(dir);
   check(parent.isDirectory()&&parent.uid===process.getuid()&&!(parent.mode&0o077),'UNSAFE_DIRECTORY');
   const path=join(dir,'delegates.sqlite');
@@ -23,9 +23,10 @@ function store(dir,create,fn){
   const s=fs.lstatSync(path,{throwIfNoEntry:false});
   if(!s)return;
   check(s.isFile()&&s.nlink===1&&s.uid===process.getuid()&&(s.mode&0o777)===0o600,'UNSAFE_DELEGATES');
-  const db=new DatabaseSync(path,{allowExtension:false});
+  const db=new DatabaseSync(path,{allowExtension:false,readOnly});
   try{
-    db.exec(`PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=400; PRAGMA synchronous=FULL;
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=400');
+    if(!readOnly)db.exec(`PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS jobs(
         id TEXT PRIMARY KEY, fromGroupId TEXT, toGroupId TEXT, fromMain TEXT, toMain TEXT,
         fromKey TEXT, toKey TEXT, state TEXT, created INTEGER, accepted INTEGER, completed INTEGER,
@@ -56,6 +57,13 @@ function jobs(db,group){
   const filter=group?'WHERE fromGroupId=? OR toGroupId=?':'';
   const fields=group?summary+',notified':summary;
   return db.prepare(`SELECT ${fields} FROM jobs ${filter} ORDER BY created DESC`).all(...(group?[group,group]:[]));
+}
+// Observe the same deadlines as sweep without updating the journal.
+export function pendingDelegates(dir,now){
+  return store(dir,false,db=>db.prepare(`SELECT DISTINCT fromGroupId,toGroupId FROM jobs WHERE
+    (state IN ('queued_to_peer','accepted') AND created>?) OR
+    (state='reply_queued' AND completed>?) OR (state='claimed' AND claimed>?)`)
+    .all(now-execution,now-review,now-review),true)??[];
 }
 export function delegationJobs(dir){
   return store(dir,false,db=>{sweep(db,Date.now());return jobs(db)})??[];
@@ -88,8 +96,9 @@ export async function delegate(desk,group,a,target,enqueue){
     if(action==='list'){
       const rows=jobs(db,group.id);
       const waiting=rows.filter(j=>j.fromGroupId===group.id&&j.state==='reply_queued');
-      return {status:'LIST',jobs:rows,...(waiting.length?{instruction:waiting.some(j=>!j.notified)?
-        '有回执尚未确认唤醒，可核对任务后手动认领，不要重发。':'回执自动唤醒已在排队，不急用请勿抢先认领。'}:{})};
+      let instruction=waiting.some(j=>!j.notified)?'有回执尚未确认唤醒，可核对任务后手动认领，不要重发。':'';
+      if(waiting.some(j=>j.notified))instruction+='回执自动唤醒已在排队；若用户当前明确在询问或催查，或此前唤醒已失败，请直接用最新 pair_code 认领，否则不急用请勿抢先认领。';
+      return {status:'LIST',jobs:rows,...(instruction?{instruction}:{})};
     }
     if(action==='dispatch'){
       check(!delegates.some(e=>e.to===group.id)&&!db.prepare("SELECT 1 FROM jobs WHERE toGroupId=? AND state='accepted'").get(group.id),'DELEGATE_HOP_LIMIT');

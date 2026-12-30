@@ -116,8 +116,9 @@ Subcommands:
       Recover an incomplete managed v1 installation transaction.
   upgrade [--yes] [--no-reload] [--force] [--json]
       Back up and update an installed runtime from this package. Reload a supervised panel unless deferred.
-  reload [--json]
+  reload [--force] [--json]
       Restart the supervised panel from disk and wait for group restoration.
+      On reload or upgrade, --force bypasses pending work protection. Reload rotates pair_code and clears in-memory attachments.
   status [--json]
       Show live panel status (or offline staged groups if panel is offline).
   chats [--limit <1..50>] [--json]
@@ -191,7 +192,7 @@ const FLAG_SPECS = {
   uninstall: { bool: ['--yes', '--json'], value: [] },
   recover: { bool: ['--yes', '--json'], value: [] },
   upgrade: { bool: ['--yes', '--no-reload', '--force', '--json'], value: [] },
-  reload: { bool: ['--json'], value: [] },
+  reload: { bool: ['--force', '--json'], value: [] },
   status: { bool: ['--json'], value: [] },
   chats: { bool: ['--json'], value: ['--limit'] },
   pair: {
@@ -1607,12 +1608,14 @@ async function cmdUpgrade(home, flags) {
     nextSteps.push('Run agent-envoy desktop reload when ready.');
   } else {
     try {
-      const worker = await reloadWorker(info, before, targetVersion);
+      const worker = await reloadWorker(info, before, flags['--force'], targetVersion);
       Object.assign(result, { reloaded: true, activeGroups: worker.activeGroups, pid: worker.pid });
     } catch (error) {
       result.reloadRequired = true;
       result.reloadError = errCode(error);
-      nextSteps.push('Reload unconfirmed. Check desktop status and restart the Envoy automation in Antigravity if needed.');
+      if (result.reloadError === 'RELOAD_BLOCKED') {
+        nextSteps.push('Files upgraded on disk. Panel reload deferred due to pending work or live session data. ' + reloadAdvice);
+      } else nextSteps.push('Reload unconfirmed. Check desktop status and restart the Envoy automation in Antigravity if needed.');
     }
   }
   emit({ ...result, nextSteps }, json, [
@@ -1621,17 +1624,19 @@ async function cmdUpgrade(home, flags) {
   ]);
 }
 
+const reloadAdvice = 'Run agent-envoy desktop reload when idle, or use --force to reload now. This rotates pair_code and clears in-memory attachments.';
+
 async function cmdReload(home, flags) {
   const info = await discoverInstall(home);
   if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED', 'Run recover first.');
   const before = await callAdmin(info, 'status');
-  const worker = await reloadWorker(info, before);
+  const worker = await reloadWorker(info, before, flags['--force']);
   const { previousVersion, version, activeGroups, pid } = worker;
   emit({ ok: true, status: 'RELOADED', ...worker }, flags['--json'],
     [`RELOADED ${previousVersion} → ${version} · PID ${pid} · ${activeGroups} active group(s)`]);
 }
 
-async function reloadWorker(info, before, targetVersion) {
+async function reloadWorker(info, before, force, targetVersion) {
   if (!before.online) throw new CliError('OFFLINE', 'Start the Envoy automation in Antigravity first.');
   if (before.error) throw new CliError(before.status);
   const restart = 'Restart the Envoy automation in Antigravity once to enable reload.';
@@ -1641,9 +1646,10 @@ async function reloadWorker(info, before, targetVersion) {
   if (!before.adminSupported || !Number.isInteger(previousPid)) throw new CliError('NOT_SUPERVISED', restart);
 
   const auth = info.generation ? { generation: info.generation } : {};
-  const reply = await socketPost(info.socketPath, '/admin', { op: 'reload', ...auth });
+  const reply = await socketPost(info.socketPath, '/admin', { op: 'reload', ...auth, force: Boolean(force) });
   if (reply.statusCode !== 200 || reply.data?.status !== 'RELOADING') {
     const status = reply.data?.status || 'PANEL_UNREACHABLE';
+    if (status === 'RELOAD_BLOCKED') throw new CliError(status, 'Pending work or live session data. ' + reloadAdvice);
     throw new CliError(status, status === 'NOT_SUPERVISED' ? restart : status);
   }
 

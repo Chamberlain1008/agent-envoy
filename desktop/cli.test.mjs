@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Tasks } from './tasks.mjs';
 import { Desk } from './desk.mjs';
 import { servers, startupAutoRestore } from './panel.mjs';
 
@@ -653,6 +654,14 @@ test('panel lock before listen, socket timeout and connection reset all forbid o
   assert.equal(fs.readFileSync(file, 'utf8'), original);
 });
 
+function seedHeldTask(dir, registry) {
+  const { key } = JSON.parse(registry).groups[0];
+  new Tasks(dir, key).use(db => {
+    db.prepare("INSERT INTO jobs(id,room,sent,followup,state,created,changed) VALUES(?,?,1,0,'held',?,?)")
+      .run(C3, A3, Date.now(), Date.now());
+  });
+}
+
 test('desktop reload switches real workers, preserving host environment and active groups', async (t) => {
   const home = makeHome(t);
   const dir = join(home, 'isolated');
@@ -702,6 +711,14 @@ test('desktop reload switches real workers, preserving host environment and acti
     for (const { pid } of [before, after]) {
       assert.deepEqual(JSON.parse(fs.readFileSync(join(home, String(pid)))), ['synthetic.invalid', 'fixture']);
     }
+    seedHeldTask(dir, saved);
+    const blocked = await reload();
+    assert.equal(blocked.json.status, 'RELOAD_BLOCKED');
+    assert.match(blocked.json.message, /--force.*pair_code.*attachments/);
+    assert.equal((await status()).pid, after.pid);
+    const forced = await runCli(home, ['reload', '--force', '--json'], env);
+    assert.equal(forced.json.status, 'RELOADED', forced.stdout);
+    assert.notEqual(forced.json.pid, after.pid);
   } finally {
     panel.kill('SIGTERM');
     await exited;
@@ -815,10 +832,20 @@ test('managed upgrade reloads actual installed worker, retains generation and ac
       await new Promise(resolve => setTimeout(resolve, 40));
     const previous = await status();
     assert.equal(previous.appVersion, '0.2.9');
-    const result = await upgrade(home);
+    seedHeldTask(state, saved);
+    const blocked = await upgrade(home);
+    assert.equal(blocked.json.status, 'UPGRADED', blocked.stdout);
+    assert.equal(blocked.json.reloadError, 'RELOAD_BLOCKED');
+    assert.equal(blocked.json.reloadRequired, true);
+    assert.equal(blocked.json.reloaded, false);
+    assert.match(blocked.json.nextSteps.join(' '), /Files upgraded.*deferred.*desktop reload.*--force/);
+    assert.ok(fs.existsSync(blocked.json.backup));
+    assert.equal(JSON.parse(fs.readFileSync(join(runtime, 'package.json'))).version, target);
+    assert.equal((await status()).pid, previous.pid);
+    const result = await upgrade(home, '--force');
     assert.equal(result.json.status, 'UPGRADED', result.stdout);
     assert.equal(result.json.reloaded, true, result.stdout);
-    assert.equal(result.json.previousVersion, previous.appVersion);
+    assert.equal(result.json.previousVersion, target);
     assert.equal(result.json.version, target);
     assert.equal(result.json.activeGroups, 1);
     const live = await status();
