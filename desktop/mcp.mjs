@@ -121,8 +121,8 @@ function registerHelpers(){
 let delegateTool;
 function setDelegate(enabled){
   if(delegateTool)return enabled?delegateTool.enable():delegateTool.disable();
-  if(enabled)delegateTool=tool('delegate','Codex Main only. One-hop read-only review. Dispatch with pair_code, allowed group ID/name, topic and scope in content. End turn. Peer must explicitly complete once. No commands, edits or releases.',{
-    action:z.enum(['dispatch','accept','complete','claim','finish','hold','cancel','list']),
+  if(enabled)delegateTool=tool('delegate','Codex Main only. Dispatch read-only review, end turn. Peer must complete once. Or deliver a receipt back along an allowed route only. Both use pair_code, to_group (ID/name), topic, content. No reverse delegation, commands, edits, merges or releases.',{
+    action:z.enum(['dispatch','accept','complete','deliver','claim','finish','hold','cancel','list']),
     pair_code:guard,to_group:text.max(48).optional(),topic:text.max(100).optional(),content:field.optional(),
     checkpoint:text.regex(/^[a-f0-9]{7,64}$/i).optional(),allow_peer_agy:flag,
     job_id:text.uuid().optional(),lease:text.uuid().optional(),recheck:flag,

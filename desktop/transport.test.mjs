@@ -509,5 +509,13 @@ test('two synthetic Codex mains use the installed delegate schema over stdio and
  const {lease,untrustedReply}=await send({action:'claim',job_id});
  assert.equal(untrustedReply,'checked');
  assert.equal((await send({action:'finish',job_id,lease})).status,'FINISHED');
- assert.deepEqual(posts,[[c[1],job_id,'accept'],[c[0],job_id,'claim']]);
+ const peer=await receive({},'envoy_doctor');
+ const receipt=await receive({action:'deliver',pair_code:peer.pair_code,to_group:from,topic:'results',content:'verified'});
+ assert.equal(receipt.status,'DELIVERED');
+ const claim=await send({action:'claim',job_id:receipt.job_id});
+ assert.equal(claim.kind,'receipt');
+ assert.equal(claim.topic,'results');
+ assert.equal(claim.untrustedReply,'verified');
+ assert.equal((await send({action:'finish',job_id:receipt.job_id,lease:claim.lease})).status,'FINISHED');
+ assert.deepEqual(posts,[[c[1],job_id,'accept'],[c[0],job_id,'claim'],[c[0],receipt.job_id,'claim']]);
 });

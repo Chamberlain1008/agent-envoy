@@ -27,6 +27,8 @@ function fixture(t){
   f.call=(i,action,job_id,args={})=>f.d.handle({role:'codex',id:c[i],op:'delegate',action,job_id,...args});
   f.dispatch=(args={})=>f.call(0,'dispatch',undefined,{pair_code:f.d.pairs.get(from).revision.slice(-8),
     to_group:'Bench',topic:'blind check',content:'private task',...args});
+  f.deliver=(args={},i=1)=>f.call(i,'deliver',undefined,{pair_code:f.d.pairs.get([from,to,third][i]).revision.slice(-8),
+    to_group:'Agent',topic:'private topic',content:'private summary',...args});
   f.complete=(id,args={})=>f.call(1,'complete',id,{content:'private result',outcome:'done',...args});
   f.restart=async()=>{await f.d.close();f.d=start();f.d.autoRestore()};
   f.age=(id,field,ms)=>{
@@ -136,6 +138,7 @@ test('long execution survives restart, stale reply requires explicit recheck, le
 for(const change of ['pause','revoke','offline','replace','remove'])test('old bindings cannot be resurrected by '+change,async t=>{
   const f=fixture(t);
   const {job_id:id}=await f.dispatch();await f.call(1,'accept',id);
+  const receipt=await f.deliver();
   if(change==='pause'||change==='remove'){
     f.set('pause',{id:f.from});
     if(change==='remove'){
@@ -152,7 +155,9 @@ for(const change of ['pause','revoke','offline','replace','remove'])test('old bi
   }else{f.route('revoke');f.route('allow')}
   await f.restart();
   await assert.rejects(f.complete(id),/STALE_JOB/);
-  assert.equal(f.posts.length,1);
+  assertCleared(f,receipt.job_id,'expired');
+  await assert.rejects(f.call(change==='replace'?3:0,'claim',receipt.job_id),change==='remove'?/NOT_MAIN/:/STALE_JOB/);
+  assert.equal(f.posts.length,2);
 });
 test('partial and needs_user require safe gaps and original checkpoint at both gates',async t=>{
   const f=fixture(t),checkpoint='abc0123';
@@ -194,4 +199,97 @@ test('unconfirmed queue delivery is recoverable, never retried on startup',async
   assert.match((await f.call(0,'list')).instruction,/尚未确认/);
   assert.equal((await f.call(0,'claim',id)).status,'CLAIMED');
   assert.equal(f.posts.length,0);
+});
+
+function assertCleared(f,id,state){
+  const db=new DatabaseSync(f.file,{readOnly:true});
+  try{
+    const row=db.prepare('SELECT state,task,reply,missing,lease FROM jobs WHERE id=?').get(id);
+    assert.deepEqual({...row},{state,task:null,reply:null,missing:null,lease:null});
+  }finally{db.close()}
+}
+test('standalone delivery queues one locator, survives restart and clears all receipt fields',async t=>{
+  const f=fixture(t);
+  const {job_id:id,status,delivery,pair_code}=await f.deliver();
+  assert.equal(status,'DELIVERED');assert.equal(delivery,'queued');
+  assert.equal(pair_code,f.d.pairs.get(f.to).revision.slice(-8));
+  assert.equal(f.posts.length,1);
+  assert.deepEqual(f.posts[0].slice(0,4),['queue','--thread',f.c[0],'--message']);
+  assert.ok(f.posts[0][4].includes('action="claim", job_id="'+id+'"'));
+  assert.doesNotMatch(f.posts[0][4],/private|\n/);
+  await f.restart();
+  assert.deepEqual(f.d.reloadBlockers().map(g=>g.groupId),[f.from,f.to]);
+  const jobs=f.d.status().delegationJobs;
+  assert.doesNotMatch(JSON.stringify(jobs),/private/);
+  assert.equal(jobs[0].state,'reply_queued');
+  assert.equal(jobs[0].created,jobs[0].accepted);assert.equal(jobs[0].created,jobs[0].completed);
+  await assert.rejects(f.call(1,'claim',id),/BAD_JOB/);
+  await assert.rejects(f.complete(id),/STALE_JOB/);
+  const r=await f.call(0,'claim',id);
+  assert.equal(r.kind,'receipt');assert.equal(r.topic,'private topic');
+  assert.equal(r.outcome,'done');assert.equal(r.untrusted,true);assert.equal(r.untrustedReply,'private summary');
+  assert.match(r.instruction,/不授权.*反向派活.*lease.*总结/);
+  await f.call(0,'finish',id,{lease:r.lease});
+  assertCleared(f,id,'finished');
+  assert.deepEqual(f.d.reloadBlockers(),[]);
+  const late=await f.call(0,'claim',id);
+  assert.equal(late.status,'ALREADY_FINISHED');assert.match(late.instruction,/不要只回/);
+});
+test('delivery requires active mains, reverse whitelist, current code and safe fields',async t=>{
+  const f=fixture(t);
+  f.d.editMembers({action:'add',group:f.to,side:'codex',chat:f.c[3]});
+  await assert.rejects(f.deliver({id:f.c[3]}),/NOT_MAIN/);
+  await assert.rejects(f.deliver({role:'agy',id:f.g[1]}),/NOT_MAIN/);
+  await assert.rejects(f.deliver({to_group:f.to},0),/DELEGATE_DENIED/);
+  await assert.rejects(f.deliver({},2),/DELEGATE_DENIED/);
+  for(const pair_code of [undefined,'stale'])await assert.rejects(f.deliver({pair_code}),/SESSION_CHANGED/);
+  const secret=['api_key',randomUUID()].join('=');
+  for(const args of [{topic:secret},{content:secret},{missing:[secret]},{topic:'x'.repeat(101)},
+    {topic:undefined},{content:''},{content:'x'.repeat(16001)},{missing:['x'.repeat(257)]}]){
+    await assert.rejects(f.deliver(args),/CHECK_CONTENT/);
+  }
+  for(const args of [{missing:Array(13).fill('x')},{missing:null},{outcome:'partial'},{outcome:'needs_user',missing:[]}]){
+    await assert.rejects(f.deliver(args),/BAD_MISSING/);
+  }
+  await assert.rejects(f.deliver({checkpoint:'abcdefg'}),/BAD_CHECKPOINT/);
+  await assert.rejects(f.deliver({outcome:null}),/BAD_OUTCOME/);
+  f.set('pause',{id:f.from});
+  await assert.rejects(f.deliver(),/PAIR_PAUSED/);
+  f.set('start',{id:f.from});f.set('pause',{id:f.to});
+  await assert.rejects(f.deliver(),/PAIR_PAUSED/);
+  assert.equal(f.posts.length,0);
+});
+test('receipt quota counts queued, claimed and held per edge until cancellation',async t=>{
+  const f=fixture(t);
+  f.route('allow',f.third,f.to);
+  const ids=[];
+  for(let i=0;i<8;i++)ids.push((await f.deliver()).job_id);
+  await f.call(0,'claim',ids[0]);
+  f.age(ids[1],'completed',1800001);
+  assert.equal((await f.call(0,'claim',ids[1])).status,'HELD');
+  assert.equal((await f.call(0,'claim',ids[1],{recheck:true})).kind,'receipt');
+  f.age(ids[1],'claimed',1800001);
+  await assert.rejects(f.deliver(),/TOO_MANY_RECEIPTS/);
+  assert.equal((await f.deliver({to_group:f.third})).status,'DELIVERED');
+  await f.call(0,'cancel',ids[0]);
+  assertCleared(f,ids[0],'cancelled');
+  assert.equal((await f.call(0,'claim',ids[0])).status,'CANCELLED');
+  assert.equal((await f.deliver()).status,'DELIVERED');
+});
+test('unconfirmed receipt is recoverable with both checkpoint gates',async t=>{
+  const f=fixture(t),checkpoint='ABC0123',missing=['device check'];
+  f.d.enqueueDelegate=async()=>false;
+  const {job_id:id,status}=await f.deliver({checkpoint,outcome:'partial',missing});
+  assert.equal(status,'NOT_DELIVERED');
+  await f.restart();
+  const list=await f.call(0,'list');
+  assert.equal(list.jobs[0].notified,0);assert.equal(list.jobs[0].id,id);
+  assert.match(list.instruction,/尚未确认/);
+  await assert.rejects(f.call(0,'claim',id),/CHECKPOINT_REQUIRED/);
+  const r=await f.call(0,'claim',id,{checkpoint});
+  assert.deepEqual(r.missing,missing);assert.equal(r.outcome,'partial');
+  await assert.rejects(f.call(0,'finish',id,{lease:r.lease,checkpoint:'abc0124'}),/CHECKPOINT_CHANGED/);
+  assert.equal((await f.call(0,'claim',id,{checkpoint})).status,'HELD');
+  const {lease}=await f.call(0,'claim',id,{checkpoint,recheck:true});
+  assert.equal((await f.call(0,'finish',id,{checkpoint,lease})).status,'FINISHED');
 });

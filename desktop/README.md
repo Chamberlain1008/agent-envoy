@@ -1,5 +1,9 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
+**v0.5.3** · 已允许 A → B 且两组在线时，即使没有先派单，B 的 Codex 主对话也可调用 `envoy_delegate(action="deliver", pair_code, to_group="A", topic, content)`，向 A 交回摘要、核验结果或本地预览链接。回执不授予反向派活、执行命令、改码、合并或发布权限。A 忙时唤醒排队，空闲后用 `claim` 核对不可信内容，再凭 lease 调用 `finish` 或 `hold`。投递未确认时由 A 用 `list` 和 `claim` 找回，勿重发。已接单的任务仍用 `complete`。
+
+每条单向关系最多保留 8 条未结束的独立回执。outcome 默认 done，partial 或 needs_user 必须附 missing 缺项列表。若指定 checkpoint（7–64 位十六进制），claim 和 finish 均需带原值。超过 30 分钟未认领，须经用户确认后带 recheck=true 认领。
+
 **v0.5.2** · `desktop install` 与 `status` 新增 `panelUrl` 字段（默认 `http://127.0.0.1:48773/`，跟随 `ENVOY_PANEL_PORT`），并在文本输出与 `nextSteps` 中补充看板打开指引。Web 看板复用现有 `status.delegates` 与 `status.delegationJobs` 实现侧栏跨组轻缩进收拢（遇环或多父组平铺保底，无委派时保持 v0.5.1 原样）、主面板顶部可点击「可委派 → / 接收自 ←」关系胶囊，以及任务区顶部在途跨组委派一行状态显形（仅展示方向、状态徽章与已耗时，不含任何正文；兼容旧版自定义 `index.html`）。
 
 **v0.5.1** · 面板遇到未结任务、待收回执、跨组委派、未过期附件或预览会话时，默认拒绝 `agent-envoy desktop reload`。从旧版升级时，建议用 `upgrade --no-reload` 延后重载。升级后若重载被拦截，新文件和备份已落盘，空闲后再执行重载即可。`reload --force` 和 `upgrade --force` 会跳过这项保护。重载会轮换 `pair_code` 并清空内存附件。用户明确催查回执或此前唤醒失败时，用最新 `pair_code` 直接认领。其余情况等自动唤醒。

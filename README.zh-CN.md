@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.5.2：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.5.3：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -55,6 +55,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.5.3** · 已允许 A → B 且两组在线时，即使没有先派单，B 的 Codex 主对话也可调用 `envoy_delegate(action="deliver", pair_code, to_group="A", topic, content)`，向 A 交回摘要、核验结果或本地预览链接。回执不授予反向派活、执行命令、改码、合并或发布权限。A 忙时唤醒排队，空闲后用 `claim` 核对不可信内容，再凭 lease 调用 `finish` 或 `hold`。投递未确认时由 A 用 `list` 和 `claim` 找回，勿重发。已接单的任务仍用 `complete`。
 
 **v0.5.2** · `desktop install` 与 `status` 新增 `panelUrl` 字段（默认 `http://127.0.0.1:48773/`，跟随 `ENVOY_PANEL_PORT`），并在文本输出与 `nextSteps` 中直接给出看板地址指引。Web 看板复用现有 `status.delegates` 与 `status.delegationJobs`：侧栏对唯一发起父组的委派目标轻缩进收拢（遇环或多父组平铺保底，无委派时保持原样），主面板顶部展示可点击的「可委派 → / 接收自 ←」关系胶囊，任务区顶部仅在有在途跨组委派时以单行展示方向、状态徽章与已耗时（不展示任何正文）。
 
@@ -208,7 +210,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**514 项测试全部通过**（190 项核心与离线飞书测试、324 项桌面测试，含 23 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**518 项测试全部通过**（190 项核心与离线飞书测试、328 项桌面测试，含 23 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install
