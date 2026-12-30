@@ -1,3 +1,4 @@
+import {invalidateDelegates} from './delegates.mjs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -96,6 +97,7 @@ export function assertOffline(dir){
 // intact for rollback. An empty registry must never resurrect that old selection.
 export class Registry{
   recent=[];
+  delegates=[];
   constructor(dir,{panel=false,existingOnly=false}={}){
     if(!existingOnly)fs.mkdirSync(dir,{recursive:true,mode:0o700});
     const st=fs.lstatSync(dir);
@@ -116,6 +118,8 @@ export class Registry{
       validateProfiles(saved.groups);
       const recent=saved.recent??[];
       ensure(Array.isArray(recent)&&recent.every(id=>saved.groups.some(p=>p.id===id))&&unique(recent),'INVALID_PROFILES');
+      this.delegates=saved.delegates===undefined?[]:saved.delegates;
+      validateDelegates(saved.groups,this.delegates);
       this.groups=saved.groups;this.generation=saved.generation;this.recent=recent;
     }else{
       ensure(!existingOnly,'PROFILES_CHANGED');
@@ -128,21 +132,25 @@ export class Registry{
       if(this.groups.length)this.commit(this.groups);
     }
   }
-  commit(groups,recent=[]){
+  commit(groups,recent=[],delegates=this.delegates.filter(e=>groups.some(g=>g.id===e.from)&&groups.some(g=>g.id===e.to))){
     const lock=this.lock??lockRegistry(this.dir);
-    try{this.#write(groups,recent)}finally{if(!this.lock)lock.close()}
+    try{this.#write(groups,recent,delegates)}finally{if(!this.lock)lock.close()}
   }
-  #write(groups,recent){
+  #write(groups,recent,delegates){
     validateProfiles(groups);
     ensure(Array.isArray(recent)&&recent.every(id=>groups.some(p=>p.id===id))&&unique(recent),'INVALID_PROFILES');
     ensure(load(this.file)?.generation===this.generation,'PROFILES_CHANGED');
+    validateDelegates(groups,delegates);
     const generation=randomUUID(),tmp=this.file+'.'+generation;
+    const data=JSON.stringify({version:1,generation,groups,recent,delegates});
+    ensure(Buffer.byteLength(data)<=512*1024,'PROFILE_LIMIT');
     const fd=fs.openSync(tmp,'wx',0o600);
     try{
-      fs.writeFileSync(fd,JSON.stringify({version:1,generation,groups,recent}));
-      fs.fsyncSync(fd);
-    }finally{fs.closeSync(fd)}
-    fs.renameSync(tmp,this.file);
+      try{fs.writeFileSync(fd,data);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+      invalidateDelegates(this.dir,groups,recent,delegates);
+      fs.renameSync(tmp,this.file);
+    }finally{fs.rmSync(tmp,{force:true})}
+    this.delegates=delegates;
     this.generation=generation;this.groups=groups;this.recent=recent;
     const root=fs.openSync(this.dir,'r');
     try{fs.fsyncSync(root)}finally{fs.closeSync(root)}
@@ -221,4 +229,32 @@ export function planMembers(registry,a,list,active=false,lookup){
     autoRestoreBefore:queued,autoRestoreAfter:remember.includes(g.id),
     configuredBefore:configured(groups),configuredAfter:configured(next),blockers:[]
   }};
+}
+
+function validateDelegates(groups,edges){
+  const ids=new Set(groups.map(g=>g.id)),seen=new Set();
+  ensure(Array.isArray(edges),'INVALID_DELEGATES');
+  for(const edge of edges){
+    ensure(edge&&Object.keys(edge).length===2&&ids.has(edge.from)&&ids.has(edge.to)&&edge.from!==edge.to,'INVALID_DELEGATES');
+    const key=edge.from+edge.to;
+    ensure(!seen.has(key),'INVALID_DELEGATES');
+    seen.add(key);
+  }
+}
+export function editDelegates(registry,{action,group,from,to,dryRun=false}){
+  const {groups,recent,delegates=[]}=registry;
+  ensure(typeof dryRun==='boolean'&&['allow','revoke','list'].includes(action),'BAD_ACTION');
+  let next=delegates;
+  if(action!=='list'){
+    const edge={from:memberGroup(groups,from).id,to:memberGroup(groups,to).id};
+    ensure(edge.from!==edge.to,'BAD_GROUP');
+    const match=e=>e.from===edge.from&&e.to===edge.to;
+    if(action==='allow'&&!delegates.some(match))next=[...delegates,edge];
+    if(action==='revoke'&&delegates.some(match))next=delegates.filter(e=>!match(e));
+  }
+  const changed=next!==delegates;
+  const id=group===undefined?null:memberGroup(groups,group).id;
+  if(changed&&!dryRun)registry.commit(groups,recent,next);
+  return {changed,noop:!changed,dryRun,applied:changed&&!dryRun,configured:!!(dryRun?delegates:next).length,
+    delegates:id?next.filter(e=>e.from===id||e.to===id):next};
 }

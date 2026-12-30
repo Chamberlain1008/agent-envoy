@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.4.0:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.5.0:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -56,7 +56,9 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
 
-**v0.4.0** · Manage same-app helpers with `agent-envoy desktop helper list|add|remove`. Use `desktop pair replace` to change one main chat. Specify `--group` and, for edits, `--side codex|agy --chat <uuid>`. Preview with `--dry-run --json`. Only an idle target group can restart. Replacement isolates old rooms and resets preview on and repo off. Use `--old-main-as-helper` to keep the previous main as a read-only adviser.
+**v0.5.0** · For a one-way read-only check between two active Codex mains, use `agent-envoy desktop delegate allow --from A --to B` with group IDs or unique names. Preview with `--dry-run --json`, inspect with `delegate list [--group A]` and remove with `delegate revoke --from A --to B`. Run `envoy_doctor` in both Codex chats to load `envoy_delegate`. Dispatch with pair_code, to_group, topic and content, then end the turn. The receiver accepts and explicitly completes once after gathering results. Claim and verify the summary before finish or hold. No forwarding, commands, edits, merges or releases. Execution expires after 24 hours. Unclaimed replies need user confirmation after 30 minutes.
+
+Manage same-app helpers with `agent-envoy desktop helper list|add|remove`. Use `desktop pair replace` to change one main chat. Specify `--group` and, for edits, `--side codex|agy --chat <uuid>`. Preview with `--dry-run --json`. Only an idle target group can restart. Replacement isolates old rooms and resets preview on and repo off. Use `--old-main-as-helper` to keep the previous main as a read-only adviser.
 
 **v0.3.3** · For Codex tasks marked `queued` or `posting`, wait for the automatic wake after this turn unless you need the reply now. Claiming early can cause a second notification. If a late claim returns `ALREADY_FINISHED`, tell the user in one sentence that the wake was a duplicate and the reply has already been handled.
 

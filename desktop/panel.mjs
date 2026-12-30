@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { enqueue,enqueueConsult,enqueueReview } from './codex-queue.mjs';
+import { enqueue,enqueueConsult,enqueueReview,enqueueDelegate } from './codex-queue.mjs';
 import { desktopNotify } from './stall.mjs';
 import {checkForUpdate,updateNotice} from './update-check.mjs';
 import {createAnalytics} from './analytics.mjs';
@@ -255,6 +255,7 @@ export function servers(pair,port=48773,options={}){
       if(admin){
         if(!data||typeof data!=='object'||Array.isArray(data))throw Error('BAD_ACTION');
         if(data.op==='status')return json(res,{status:'ONLINE',...pair.status(),pid:process.pid,supervised});
+        if(data.op==='delegates')return json(res,{status:'ONLINE',edit:pair.editDelegates(data)});
         if(data.op==='members'){
           const edit=pair.editMembers(data);
           return json(res,{status:'ONLINE',edit});
@@ -350,7 +351,7 @@ function startPanel(){
   fs.mkdirSync(base,{recursive:true,mode:0o700});
   const st=fs.lstatSync(base);
   if(!st.isDirectory()||st.uid!==process.getuid()||st.mode&0o077)throw Error('PRIVATE_DIRECTORY_REQUIRED');
-  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview,desktopNotify,{panel:true});
+  const desk=new Desk(base,catalog,send,enqueue,enqueueConsult,available,enqueueReview,desktopNotify,{panel:true,enqueueDelegate});
   const raw=process.env.ENVOY_PANEL_PORT||'48773';
   if(!/^\d+$/.test(raw)||Number(raw)>65535)throw Error('INVALID_PORT');
   const port=Number(raw);

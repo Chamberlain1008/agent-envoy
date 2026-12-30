@@ -27,3 +27,8 @@ function submit(id,message,run){
     {timeout:10000,maxBuffer:16384,encoding:'utf8',env:{HOME:process.env.HOME,PATH:'/usr/bin:/bin:/usr/sbin:/sbin'}},
     (err,out)=>resolve(!err&&typeof out==='string'&&out.includes('Queued message ')&&out.includes('for thread '+id+'.'))));
 }
+export function enqueueDelegate(id,job,action,run=execFile){
+  if(!committed()||!uuid.test(id)||!uuid.test(job)||!['accept','claim'].includes(action))throw Error('INVALID_WAKE');
+  const [event,verb]=action==='accept'?['跨组委派任务','接单']:['跨组回执已到','认领'];
+  return submit(id,`Envoy ${event}，请用 agent_envoy_local 的 envoy_delegate(action="${action}", job_id="${job}") ${verb}并按返回指引处理（用户新任务优先）。`,run);
+}

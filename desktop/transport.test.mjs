@@ -447,3 +447,67 @@ test('disabled helper tools report the saved config and client-specific recovery
  assert.ok(!state.clientToolsLoaded&&!state.dynamicRefreshAttempted&&!state.listChangedSent);
  assert.match(state.nextStep,/ENVOY_MCP_HELPERS=0.*agent_envoy_local.*Codex/);
 });
+
+for(const role of ['codex','agy'])test(role+' delegate menu follows routes and coalesces with helpers',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'envoy-menu-'));
+ t.after(()=>rmSync(home,{recursive:true,force:true}));
+ const client=new Client({name:'menu',version:'1'});
+ await client.connect(new StdioClientTransport({command:process.execPath,
+   args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],env:{HOME:home,CODEX_THREAD_ID:''}}));
+ t.after(()=>client.close());
+ const doctor=async()=>JSON.parse((await client.callTool({name:'envoy_doctor',arguments:{}})).content[0].text);
+ let count=0;
+ client.setNotificationHandler(ToolListChangedNotificationSchema,()=>count++);
+ const c=[randomUUID(),randomUUID(),randomUUID()],g=[randomUUID(),randomUUID()];
+ const desk=new Desk(join(home,'.local/state/envoy-pair'),()=>({codex:c.map(id=>({id})),agy:g.map(id=>({id}))}));
+ t.after(()=>desk.close());
+ const [from,to]=g.map((agy,i)=>desk.set({action:'create',name:'group'+i,agy,codex:c[i],revision:desk.revision}).selected);
+ const route=action=>desk.editDelegates({action,from,to});
+ assert.equal((await doctor()).delegateReadiness.configured,false);
+ route('allow');
+ await Promise.all([doctor(),doctor()]);
+ const codex=role==='codex';
+ assert.equal(count,+codex);
+ const tools=(await client.listTools()).tools;
+ assert.equal(tools.length,codex?11:8);
+ assert.equal(tools.some(t=>t.name==='envoy_delegate'),codex);
+ assert.equal((await doctor()).delegateReadiness.clientToolsLoaded,codex);
+ route('revoke');await doctor();
+ assert.equal((await client.listTools()).tools.length,codex?10:8);
+ assert.equal(count,codex?2:0);
+ route('allow');desk.editMembers({action:'add',group:from,side:'codex',chat:c[2]});
+ const both=await doctor();
+ assert.equal(both.delegateReadiness.listChangedSent,codex);
+ assert.equal(both.helperReadiness.listChangedSent,true);
+ assert.equal(count,codex?3:1);
+ assert.equal((await client.listTools()).tools.length,codex?14:11);
+});
+
+test('two synthetic Codex mains use the installed delegate schema over stdio and the private bridge',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'ed-')),dir=join(home,'.local/state/envoy-pair');
+ const c=[randomUUID(),randomUUID()],g=[randomUUID(),randomUUID()],posts=[];
+ const desk=new Desk(dir,()=>({codex:c.map(id=>({id})),agy:g.map(id=>({id}))}),
+   undefined,undefined,undefined,undefined,undefined,undefined,{panel:true,enqueueDelegate:async(...args)=>!!posts.push(args)});
+ const {rpc}=servers(desk,0);
+ t.after(async()=>{rpc.close();await desk.close();rmSync(home,{recursive:true,force:true})});
+ rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+ const [from,to]=c.map((codex,i)=>desk.set({action:'create',name:'main'+i,codex,agy:g[i],start:true,revision:desk.revision}).selected);
+ desk.editDelegates({action:'allow',from,to});
+ const [send,receive]=await Promise.all(c.map(async id=>{
+   const client=new Client({name:'envoy-delegate',version:'1'});
+   await client.connect(new StdioClientTransport({command:process.execPath,
+     args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),'codex'],env:{HOME:home,CODEX_THREAD_ID:id}}));
+   t.after(()=>client.close());
+   return async(args,name='envoy_delegate')=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
+ }));
+ const {pair_code,delegateReadiness}=await send({},'envoy_doctor');
+ assert.equal(delegateReadiness.clientToolsLoaded,true);
+ const {job_id}=await send({action:'dispatch',pair_code,to_group:to,topic:'scope',content:'review'});
+ assert.equal((await send({action:'accept',job_id})).status,'BAD_JOB');
+ assert.equal((await receive({action:'accept',job_id})).untrustedTask.content,'review');
+ assert.equal((await receive({action:'complete',job_id,outcome:'done',content:'checked'})).status,'COMPLETED');
+ const {lease,untrustedReply}=await send({action:'claim',job_id});
+ assert.equal(untrustedReply,'checked');
+ assert.equal((await send({action:'finish',job_id,lease})).status,'FINISHED');
+ assert.deepEqual(posts,[[c[1],job_id,'accept'],[c[0],job_id,'claim']]);
+});

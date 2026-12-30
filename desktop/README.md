@@ -1,6 +1,8 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
-**v0.4.0** · 用 `agent-envoy desktop helper list|add|remove` 管理同端助手，用 `desktop pair replace` 换主对话。指定 `--group`，编辑时另传 `--side codex|agy --chat <uuid>`。先用 `--dry-run --json` 预演。只暂停并恢复空闲的目标组。换绑后旧房间不迁移，默认开启预览、关闭代码访问。`--old-main-as-helper` 可让原主对话留作只读助手。
+**v0.5.0** · 两个在线组的 Codex 主对话可单向委派只读验收。用组 ID 或唯一名称运行 `agent-envoy desktop delegate allow --from A --to B`，加 `--dry-run --json` 预演。用 `delegate list [--group A]` 查看，`delegate revoke --from A --to B` 撤销。两端运行 `envoy_doctor` 加载 `envoy_delegate`。发起方带 pair_code、to_group、topic 和 content 派单后结束本轮。接单方汇总后显式 complete，发起方 claim 核对后 finish 或 hold。禁止继续跨组转派、执行命令、改码、合并或发布。执行期 24 小时，回执超过 30 分钟未认领需用户确认。
+
+用 `agent-envoy desktop helper list|add|remove` 管理同端助手，用 `desktop pair replace` 换主对话。指定 `--group`，编辑时另传 `--side codex|agy --chat <uuid>`。先用 `--dry-run --json` 预演。只暂停并恢复空闲的目标组。换绑后旧房间不迁移，默认开启预览、关闭代码访问。`--old-main-as-helper` 可让原主对话留作只读助手。
 
 **v0.3.2** · 新组合首次快问超时也会自动创建后台队列。收到 `job_id` 后结束本轮，等 Envoy 唤醒 Codex。建队失败时，仍可用 `receipt_id` 和原 `pair_code` 手动取回。面板支持历史 Codex 日志，文件名不以会话 ID 加 `.jsonl` 结尾时，首行会话信息必须匹配。
 

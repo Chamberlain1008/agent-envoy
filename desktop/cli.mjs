@@ -19,6 +19,7 @@ const RUNTIME_DESKTOP_FILES = [
   'codex-queue.mjs',
   'codex.mjs',
   'consult.mjs',
+  'delegates.mjs',
   'context-cost.mjs',
   'deployment.mjs',
   'desk.mjs',
@@ -125,6 +126,9 @@ Subcommands:
       Pair two chats online (via Unix socket /admin) or stage offline for auto-restore.
       --auto and omitted selectors use host IDs when present. Unknown IDs stop pairing.
       --no-reverse also disables reverse notifications for an existing pair.
+  delegate list [--group <id-or-name>] [--json]
+  delegate allow|revoke --from <id-or-name> --to <id-or-name> [--dry-run] [--json]
+      One-way read-only Codex Main delegation. Run envoy_doctor in Codex after allowing.
   helper list --group <id-or-name> [--dry-run] [--json]
   helper add|remove --group <id-or-name> --side <codex|agy> --chat <uuid> [--dry-run] [--no-start] [--json]
   pair replace --group <id-or-name> --side <codex|agy> --chat <uuid> [--old-main-as-helper] [--preview <on|off>|--no-preview] [--repo <on|off>] [--no-reverse] [--no-start] [--dry-run] [--json]
@@ -168,6 +172,9 @@ function fail(code, message, asJson, extra = {}) {
 
 const memberFlags = { bool: ['--json', '--dry-run', '--no-start'], value: ['--group', '--side', '--chat'] };
 const FLAG_SPECS = {
+  'delegate list': { bool: ['--json'], value: ['--group'] },
+  'delegate allow': { bool: ['--json','--dry-run'], value: ['--from','--to'] },
+  'delegate revoke': { bool: ['--json','--dry-run'], value: ['--from','--to'] },
   'helper list': { bool: ['--json', '--dry-run'], value: ['--group'] },
   'helper add': memberFlags,
   'helper remove': memberFlags,
@@ -567,7 +574,7 @@ async function readRegistryReadOnly(pairDir) {
   if (statSafe(groupsFile)) {
     const { Registry } = await import('./profiles.mjs');
     const reg = new Registry(pairDir, { existingOnly: true });
-    return { groups: reg.groups, recent: reg.recent, generation: reg.generation, exists: true, hasGroupsFile: true };
+    return { delegates:reg.delegates, groups: reg.groups, recent: reg.recent, generation: reg.generation, exists: true, hasGroupsFile: true };
   }
   const selectionFile = join(pairDir, 'selection.json');
   if (statSafe(selectionFile)) {
@@ -1215,6 +1222,12 @@ async function emitStatus(info, live, payload, asJson, lines) {
     try { rows = Array.isArray(payload.groups) ? payload.groups : (await readRegistryReadOnly(info.pairDir)).groups; }
     catch { /* Preserve the registry error reported by doctor. */ }
   }
+  let edges = live?.delegates;
+  if (!edges && payload.panel === 'OFFLINE') {
+    try { edges = (await readRegistryReadOnly(info.pairDir)).delegates ?? []; } catch {}
+  }
+  payload.delegateReadiness = delegateReadiness(edges ? !!edges.length : 'unknown');
+  if (edges?.length) lines.push(payload.delegateReadiness.nextStep);
   payload.helperReadiness = helperReadiness(rows?.some(g => g.helpers?.codex?.length || g.helpers?.agy?.length) ?? 'unknown');
   if (process.env.ENVOY_NO_UPDATE_CHECK !== '1') {
     const current = live?.appVersion ?? installedVersion(info) ?? PACKAGE_VERSION;
@@ -1902,6 +1915,44 @@ async function cmdAccess(home, target, flags) {
   );
 }
 
+function delegateReadiness(configured) {
+  return { configured, clientToolsLoaded:'unknown', dynamicRefreshAttempted:false, listChangedSent:false,
+    reloadRequired:'unknown', roundTripVerified:'unverified',
+    nextStep:'Run envoy_doctor in Codex. If envoy_delegate is missing after allowing, refresh only agent_envoy_local in Codex.' };
+}
+async function cmdDelegate(home, action, flags) {
+  const info = await discoverInstall(home);
+  if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED');
+  const request = { action, group:flags['--group'], from:flags['--from'], to:flags['--to'], dryRun:!!flags['--dry-run'] };
+  const probe = await callAdmin(info, 'delegates', request);
+  let edit;
+  if (probe.online) {
+    if (!probe.adminSupported || probe.status === 'BAD_ACTION') throw new CliError('RELOAD_REQUIRED');
+    if (probe.error) throw new CliError(probe.status);
+    edit = probe.data.edit;
+    if (!edit) throw new CliError('RELOAD_REQUIRED');
+  } else {
+    const { Registry, editDelegates } = await import('./profiles.mjs');
+    try {
+      const ro = await readRegistryReadOnly(info.pairDir);
+      if (!ro.hasGroupsFile && action !== 'list') throw new CliError('BAD_GROUP');
+      if (request.dryRun || action === 'list') edit = editDelegates(ro, request);
+      else {
+        const registry = new Registry(info.pairDir, { panel:true, existingOnly:true });
+        try { edit = editDelegates(registry, request); } finally { registry.releasePanelLock(); }
+      }
+    } catch (error) {
+      if (error.message === 'NAME_IN_USE') throw new CliError('AMBIGUOUS_GROUP');
+      throw error;
+    }
+  }
+  const panel = probe.online ? 'ONLINE' : 'OFFLINE';
+  const status = edit.dryRun ? 'DRY_RUN' : edit.applied ? 'UPDATED_' + panel : action === 'list' ? 'LIST' : 'NOOP';
+  const readiness = delegateReadiness(edit.configured);
+  emit({ok:true,status,panel,...edit,delegateReadiness:readiness}, !!flags['--json'],
+    [status,...edit.delegates.map(e=>e.from+' -> '+e.to),...(edit.configured?[readiness.nextStep]:[])]);
+}
+
 async function cmdMembers(home, cmd, flags) {
   const action = cmd.split(' ')[1];
   const { '--group': group, '--chat': chat, '--side': side, '--repo': repo } = flags;
@@ -1972,7 +2023,7 @@ async function cmdMembers(home, cmd, flags) {
 
 export async function runDesktopCli(args = []) {
   const asJson = args.includes('--json');
-  const nested = args[0] === 'helper' || (args[0] === 'pair' && args[1] === 'replace');
+  const nested = args[0] === 'delegate' || args[0] === 'helper' || (args[0] === 'pair' && args[1] === 'replace');
   const cmd = nested ? args.slice(0, 2).join(' ') : args[0];
   if (!cmd || cmd === 'help' || cmd === '-h' || cmd === '--help') {
     process.stdout.write(helpText());
@@ -1982,6 +2033,7 @@ export async function runDesktopCli(args = []) {
     const { flags, positionals } = parseCommandArgs(cmd, args.slice(nested ? 2 : 1));
     process.umask(0o077);
     const home = checkRuntimeAndHome();
+    if (args[0] === 'delegate') return await cmdDelegate(home, args[1], flags);
     if (nested) return await cmdMembers(home, cmd, flags);
     switch (cmd) {
       case 'doctor':

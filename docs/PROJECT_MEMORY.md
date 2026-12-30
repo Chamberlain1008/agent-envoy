@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.4.0`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.5.0`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-30)
+
+### v0.5.0
+- Optional directed delegates in registry v1 enable one Codex-only tool. Receiving groups cannot forward. Queue only a locator, keep material private in delegates.sqlite, bind both main IDs and keys, invalidate on pause, replacement, removal or revoke.
+- Execution lasts up to 24 hours. Explicit complete queues a single wake. Hold after 30 minutes without claim. Require user confirmation for recheck and the original checkpoint at claim and finish. No write or command authority.
 
 ### v0.4.0
 - Desktop `helper list/add/remove` and `pair replace` require explicit group selection and UUIDs for edits. Use the private admin socket online and registry lock offline. Block outstanding work before pausing only the selected group. Replacement rotates the key, keeps old rooms isolated and restores default access unless explicitly overridden.

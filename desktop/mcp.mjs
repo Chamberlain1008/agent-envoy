@@ -50,17 +50,17 @@ function dispatch(op,id,args){
 }
 const readOnly={readOnlyHint:true,openWorldHint:false};
 function tool(op,help,params,annotations){
-  app.registerTool('envoy_'+op,{description:help,inputSchema:params,...(annotations?{annotations}:{})},async(args,extra)=>{
+  return app.registerTool('envoy_'+op,{description:help,inputSchema:params,...(annotations?{annotations}:{})},async(args,extra)=>{
     let out;
     try{
       const id=caller(role,extra._meta);
       out=await dispatch(op,id,args);
       if(role==='codex'&&!id&&out.status==='NO_THREAD_ID'){
-        out.instruction='Missing, invalid or conflicting MCP thread ID. Do not guess a conversation. Use the local Codex terminal with its original CODEX_THREAD_ID. Pipe a JSON object with op (doctor/selftest/handoff/open/read/send/wait/tasks/contacts/consult/note/review) and the same arguments to '+terminal+'. Use op=selftest without the selftest flag for a test, op=wait for a timed or after_round read. Do not set or override IDs.';
+        out.instruction='Missing, invalid or conflicting MCP thread ID. Do not guess a conversation. Use the local Codex terminal with its original CODEX_THREAD_ID. Pipe a JSON object with op (doctor/selftest/handoff/open/read/send/wait/tasks/contacts/consult/note/review/delegate) and the same arguments to '+terminal+'. Use op=selftest without the selftest flag for a test, op=wait for a timed or after_round read. Do not set or override IDs.';
       }
       if(op==='doctor'&&!id)out.metaKeys=Object.keys(extra._meta||{}).filter(k=>/thread|conversation|codex|antigravity/i.test(k)&&k.length<60);
     }catch{out={status:'PANEL_OFFLINE',isError:true}}
-    if(op==='doctor'&&!args.selftest)out.helperReadiness=await helperReadiness();
+    if(op==='doctor'&&!args.selftest)Object.assign(out,await readiness());
     if(op==='preview'&&out.image){
       const {image,...metadata}=out;
       return {content:[{type:'text',text:JSON.stringify(metadata)},{type:'image',...image}]};
@@ -118,14 +118,31 @@ function registerHelpers(){
   tool('note','Helper: read and answer once with ticket. Main: wait by ticket, or retrieve by receipt_id and pair_code instead. Never forward automatically.',{ticket:text.uuid().optional(),receipt_id:text.uuid().optional(),pair_code:guard,content:text.max(HELPER).optional(),timeout_sec:round.max(90).optional()});
   helperToolsLoaded=true;
 }
-async function helperReadiness(){
+let delegateTool;
+function setDelegate(enabled){
+  if(delegateTool)return enabled?delegateTool.enable():delegateTool.disable();
+  if(enabled)delegateTool=tool('delegate','Codex Main only. One-hop read-only review. Dispatch with pair_code, allowed group ID/name, topic and scope in content. End turn. Peer must explicitly complete once. No commands, edits or releases.',{
+    action:z.enum(['dispatch','accept','complete','claim','finish','hold','cancel','list']),
+    pair_code:guard,to_group:text.max(48).optional(),topic:text.max(100).optional(),content:field.optional(),
+    checkpoint:text.regex(/^[a-f0-9]{7,64}$/i).optional(),allow_peer_agy:flag,
+    job_id:text.uuid().optional(),lease:text.uuid().optional(),recheck:flag,
+    outcome:z.enum(['done','partial','needs_user']).optional(),missing:z.array(text.max(256)).max(12).optional()
+  });
+}
+async function readiness(){
   const config=helperConfiguration();
   const disabled=process.env.ENVOY_MCP_HELPERS==='0';
   const dynamicRefreshAttempted=config.configured&&!helperToolsLoaded&&!disabled;
   let listChangedSent=false;
-  if(dynamicRefreshAttempted){
+  const configured=!!config.delegates;
+  const wanted=role==='codex'&&configured;
+  const refresh=wanted!==!!delegateTool?.enabled;
+  if(dynamicRefreshAttempted||refresh){
     app.batching=true;
-    try{registerHelpers()}finally{app.batching=false}
+    try{
+      if(dynamicRefreshAttempted)registerHelpers();
+      if(refresh)setDelegate(wanted);
+    }finally{app.batching=false}
     try{
       await app.server.sendToolListChanged();
       listChangedSent=true;
@@ -133,13 +150,20 @@ async function helperReadiness(){
   }
   const reloadRequired=config.configured&&!helperToolsLoaded;
   const client=role==='agy'?'Antigravity':'Codex';
-  return {
+  const helperReadiness={
     configured:config.configured,configuredOnSide:config[role],side:role,
-    clientToolsLoaded:helperToolsLoaded,dynamicRefreshAttempted,listChangedSent,
+    clientToolsLoaded:helperToolsLoaded,dynamicRefreshAttempted,listChangedSent:dynamicRefreshAttempted&&listChangedSent,
     roundTripVerified:'unverified',reloadRequired,
     ...(config.configured?{nextStep:(disabled?'Remove ENVOY_MCP_HELPERS=0 to enable helpers. ':'')+
       'If tools are missing, refresh agent_envoy_local in '+client+' only. No panel restart or change to other groups.'}:{})
   };
+  return {helperReadiness,delegateReadiness:{
+    configured,clientToolsLoaded:!!delegateTool?.enabled,dynamicRefreshAttempted:refresh,
+    listChangedSent:refresh&&listChangedSent,reloadRequired:wanted&&!delegateTool?.enabled,
+    roundTripVerified:'unverified',nextStep:role==='agy'?'Only Codex Main can delegate.':
+      configured?'If envoy_delegate is missing, refresh only agent_envoy_local in Codex.':'Ask the owner to allow a one-way route before delegation.'
+  }};
 }
+if(role==='codex'&&helperConfiguration().delegates)setDelegate(true);
 if(hasConfiguredHelpers())registerHelpers();
 await app.connect(new StdioServerTransport());

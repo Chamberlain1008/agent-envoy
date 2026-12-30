@@ -1,6 +1,6 @@
 {
   "name": "agent-envoy",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Stop being a meat proxy. Zero-server MCP connecting your native desktop agents (Codex & Antigravity) with built-in sandboxed preview — no extra ADE — or across people via Feishu & GitHub Issues, with hard redaction & human gates.",
   "type": "module",
   "license": "MIT",
@@ -55,6 +55,7 @@
     "desktop/codex-queue.mjs",
     "desktop/codex.mjs",
     "desktop/consult.mjs",
+    "desktop/delegates.mjs",
     "desktop/context-cost.mjs",
     "desktop/deployment.mjs",
     "desktop/desk.mjs",

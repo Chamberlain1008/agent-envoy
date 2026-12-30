@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {DatabaseSync} from 'node:sqlite';
+import {Desk} from './desk.mjs';
+import {enqueueDelegate} from './codex-queue.mjs';
+import {Registry,editDelegates} from './profiles.mjs';
+
+function fixture(t){
+  const dir=fs.mkdtempSync(join(tmpdir(),'delegate-'));
+  const c=Array.from({length:5},()=>randomUUID()),g=c.map(()=>randomUUID()),posts=[];
+  const list=()=>({codex:c.map(id=>({id,busy:true})),agy:g.map(id=>({id}))});
+  const enqueue=(...args)=>enqueueDelegate(...args,(_,argv,opts,done)=>{
+    posts.push(argv);done(null,'Queued message test for thread '+argv[2]+'.');
+  });
+  const start=()=>new Desk(dir,list,async()=>true,undefined,undefined,undefined,undefined,undefined,{panel:true,enqueueDelegate:enqueue});
+  const f={dir,c,g,posts,d:start(),file:join(dir,'delegates.sqlite')};
+  t.after(async()=>{await f.d.close();fs.rmSync(dir,{recursive:true,force:true})});
+  f.set=(action,args)=>f.d.set({action,revision:f.d.revision,...args});
+  const [from,to,third]=['Agent','Bench','Other'].map((name,i)=>f.set('create',{name,codex:c[i],agy:g[i],start:true}).selected);
+  Object.assign(f,{from,to,third});
+  f.route=(action,a=from,b=to)=>f.d.editDelegates({action,from:a,to:b});
+  f.route('allow');
+  f.call=(i,action,job_id,args={})=>f.d.handle({role:'codex',id:c[i],op:'delegate',action,job_id,...args});
+  f.dispatch=(args={})=>f.call(0,'dispatch',undefined,{pair_code:f.d.pairs.get(from).revision.slice(-8),
+    to_group:'Bench',topic:'blind check',content:'private task',...args});
+  f.complete=(id,args={})=>f.call(1,'complete',id,{content:'private result',outcome:'done',...args});
+  f.restart=async()=>{await f.d.close();f.d=start();f.d.autoRestore()};
+  f.age=(id,field,ms)=>{
+    const db=new DatabaseSync(f.file);
+    try{db.prepare('UPDATE jobs SET '+field+'=? WHERE id=?').run(Date.now()-ms,id)}finally{db.close()}
+  };
+  return f;
+}
+test('L batch queues locators only, local work never returns a result implicitly',async t=>{
+  const f=fixture(t);
+  const {job_id:id,status,instruction}=await f.dispatch();
+  assert.equal(status,'DELEGATED');assert.match(instruction,/结束本轮/);
+  assert.equal(fs.statSync(f.file).mode&0o777,0o600);
+  assert.equal(f.d.status().delegationJobs[0].state,'queued_to_peer');
+  await assert.rejects(f.complete(id),/STALE_JOB/);
+  const a=await f.call(1,'accept',id);
+  assert.equal(a.untrustedTask.content,'private task');assert.equal(a.untrusted,true);
+  assert.deepEqual(await f.call(1,'accept',id),a);
+  const room=await f.d.handle({id:f.c[1],role:'codex',op:'open',topic:'local',content:'independent review'});
+  await f.d.handle({id:f.g[1],role:'agy',op:'send',room_uri:room.roomUri,expected_round:1,content:'checked',mode:'done',next_turn:'done'});
+  assert.equal(f.posts.length,1);assert.equal(f.d.status().delegationJobs[0].state,'accepted');
+  const done=f.complete(id);
+  await assert.rejects(f.complete(id),/STALE_JOB/);
+  assert.equal((await done).status,'COMPLETED');
+  assert.equal(f.posts.length,2);
+  for(const [i,action] of ['accept','claim'].entries()){
+    const argv=f.posts[i];
+    assert.deepEqual(argv.slice(0,4),['queue','--thread',f.c[1-i],'--message']);
+    assert.ok(argv[4].includes('action="'+action+'", job_id="'+id+'"'));
+    assert.doesNotMatch(argv[4],/private|blind check|\n/);
+  }
+  assert.doesNotMatch(JSON.stringify(f.d.status()),/private task|private result/);
+  assert.match((await f.call(0,'list')).instruction,/抢先/);
+  const claim=await f.call(0,'claim',id);
+  assert.equal(claim.untrustedReply,'private result');assert.equal(claim.untrusted,true);
+  await assert.rejects(f.call(0,'finish',id,{lease:randomUUID()}),/INVALID_LEASE/);
+  assert.equal((await f.call(0,'finish',id,{lease:claim.lease})).status,'FINISHED');
+  const late=await f.call(0,'claim',id);
+  assert.equal(late.status,'ALREADY_FINISHED');assert.match(late.instruction,/不要只回/);
+  assert.equal(f.posts.length,2);
+});
+test('one-way, main only, no forwarding even with another route, pair guard and redaction',async t=>{
+  const f=fixture(t);
+  await assert.rejects(f.dispatch({pair_code:undefined}),/SESSION_CHANGED/);
+  await assert.rejects(f.dispatch({to_group:f.third}),/DELEGATE_DENIED/);
+  await assert.rejects(f.call(0,'list',null,{role:'agy',id:f.g[0]}),/NOT_MAIN/);
+  const credential=['api_key',randomUUID()].join('='),localPath=join(tmpdir(),'fixture.txt');
+  for(const value of [credential,localPath,'a\x00b','a'.repeat(16001)]){
+    await assert.rejects(f.dispatch({content:value}),/CHECK_CONTENT/);
+    await assert.rejects(f.dispatch({topic:value}),/CHECK_CONTENT/);
+  }
+  const {job_id:id}=await f.dispatch({allow_peer_agy:false});
+  await assert.rejects(f.call(2,'accept',id),/BAD_JOB/);
+  assert.match((await f.call(1,'accept',id)).instruction,/禁止转交/);
+  f.route('allow',f.to,f.third);
+  const pair_code=f.d.pairs.get(f.to).revision.slice(-8);
+  for(const to_group of [f.from,f.third])await assert.rejects(f.call(1,'dispatch',null,{to_group,pair_code}),/DELEGATE_HOP_LIMIT/);
+  await assert.rejects(f.complete(id,{content:credential}),/CHECK_CONTENT/);
+  await assert.rejects(f.complete(id,{missing:[localPath]}),/CHECK_CONTENT/);
+  assert.equal(f.posts.length,1);
+});
+test('cancellation stops late accepts, completions and claims at each phase',async t=>{
+  const f=fixture(t);
+  for(let i=0;i<3;i++){
+    const {job_id:id}=await f.dispatch();
+    if(i)await f.call(1,'accept',id);
+    if(i===2)await f.complete(id);
+    await f.call(0,'cancel',id);
+    for(const result of [await f.call(1,'accept',id),await f.complete(id),await f.call(0,'claim',id)]){
+      assert.equal(result.status,'CANCELLED');assert.ok(!result.isError);
+    }
+  }
+  assert.equal(f.posts.length,4);
+});
+test('long execution survives restart, stale reply requires explicit recheck, lease cannot be reused',async t=>{
+  const f=fixture(t);
+  const {job_id:id}=await f.dispatch();
+  await f.call(1,'accept',id);
+  f.age(id,'created',3600000);
+  await f.restart();await f.complete(id);
+  f.age(id,'completed',1800001);
+  await f.restart();
+  assert.equal((await f.call(0,'claim',id)).status,'HELD');
+  const {lease}=await f.call(0,'claim',id,{recheck:true});
+  assert.equal((await f.call(0,'hold',id,{lease})).status,'HELD');
+  await f.call(0,'claim',id,{recheck:true});
+  await assert.rejects(f.call(0,'finish',id,{lease}),/INVALID_LEASE/);
+  const next=await f.dispatch();
+  f.age(next.job_id,'created',86400001);
+  await assert.rejects(f.call(1,'accept',next.job_id),/STALE_JOB/);
+  assert.equal(f.posts.length,3);
+});
+for(const change of ['pause','revoke','offline','replace','remove'])test('old bindings cannot be resurrected by '+change,async t=>{
+  const f=fixture(t);
+  const {job_id:id}=await f.dispatch();await f.call(1,'accept',id);
+  if(change==='pause'||change==='remove'){
+    f.set('pause',{id:f.from});
+    if(change==='remove'){
+      f.set('remove',{id:f.from});
+      assert.deepEqual(f.d.registry.delegates,[]);
+    }else f.set('start',{id:f.from});
+  }else if(change==='replace'){
+    f.d.editMembers({action:'replace',group:f.from,side:'codex',chat:f.c[3]});
+  }else if(change==='offline'){
+    await f.d.close();
+    const reg=new Registry(f.dir,{panel:true});
+    try{for(const action of ['revoke','allow'])editDelegates(reg,{action,from:f.from,to:f.to})}
+    finally{reg.releasePanelLock()}
+  }else{f.route('revoke');f.route('allow')}
+  await f.restart();
+  await assert.rejects(f.complete(id),/STALE_JOB/);
+  assert.equal(f.posts.length,1);
+});
+test('partial and needs_user require safe gaps and original checkpoint at both gates',async t=>{
+  const f=fixture(t),checkpoint='abc0123';
+  for(const outcome of ['partial','needs_user']){
+    const {job_id:id}=await f.dispatch({checkpoint});
+    await f.call(1,'accept',id);
+    await assert.rejects(f.complete(id,{outcome}),/BAD_MISSING/);
+    await f.complete(id,{outcome,missing:['second device']});
+    await assert.rejects(f.call(0,'claim',id),/CHECKPOINT_REQUIRED/);
+    await assert.rejects(f.call(0,'claim',id,{checkpoint:'abc0124'}),/CHECKPOINT_CHANGED/);
+    assert.equal((await f.call(0,'claim',id,{checkpoint})).status,'HELD');
+    const r=await f.call(0,'claim',id,{checkpoint,recheck:true});
+    assert.deepEqual(r.missing,['second device']);assert.equal(r.outcome,outcome);
+    await assert.rejects(f.call(0,'finish',id,{lease:r.lease}),/CHECKPOINT_REQUIRED/);
+    await assert.rejects(f.call(0,'finish',id,{lease:r.lease,checkpoint:'abcdef0'}),/CHECKPOINT_CHANGED/);
+    const {lease}=await f.call(0,'claim',id,{checkpoint,recheck:true});
+    assert.equal((await f.call(0,'finish',id,{lease,checkpoint})).status,'FINISHED');
+  }
+});
+test('reject unsafe store and invalid routes',async t=>{
+  const f=fixture(t),reg=f.d.registry;
+  for(const edges of [[...reg.delegates,...reg.delegates],[{from:f.from,to:f.from}],[{from:f.from,to:randomUUID()}]]){
+    assert.throws(()=>reg.commit(reg.groups,reg.recent,edges),/INVALID_DELEGATES/);
+  }
+  await f.dispatch();
+  fs.chmodSync(f.file,0o644);
+  await assert.rejects(f.dispatch(),/UNSAFE_DELEGATES/);
+  fs.chmodSync(f.file,0o600);fs.linkSync(f.file,f.file+'.link');
+  await assert.rejects(f.dispatch(),/UNSAFE_DELEGATES/);
+});
+test('unconfirmed queue delivery is recoverable, never retried on startup',async t=>{
+  const f=fixture(t);
+  f.d.enqueueDelegate=async()=>false;
+  const {job_id:id,status}=await f.dispatch();
+  assert.equal(status,'NOT_DELIVERED');
+  await f.call(1,'accept',id);
+  assert.equal((await f.complete(id)).delivery,'unconfirmed');
+  await f.restart();
+  assert.match((await f.call(0,'list')).instruction,/尚未确认/);
+  assert.equal((await f.call(0,'claim',id)).status,'CLAIMED');
+  assert.equal(f.posts.length,0);
+});

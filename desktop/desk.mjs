@@ -1,9 +1,10 @@
+import {delegate,delegationJobs,invalidateDelegates} from './delegates.mjs';
 import {randomUUID} from 'node:crypto';
 import {PACKAGE_VERSION} from '../dist/server.js';
 import {normalizePeerAccess} from './access.mjs';
 import {Pair} from './pair.mjs';
 import {pendingJobs} from './tasks.mjs';
-import {Registry,memberGroup,planMembers,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
+import {Registry,editDelegates,memberGroup,planMembers,configuration,ensure,membership,roles,validateProfiles,validateSelection,validId} from './profiles.mjs';
 
 const absent=(profile,list)=>roles.filter(role=>!list[role]?.some(x=>x.id===profile[role]));
 const ready=(profile,list)=>ensure(!absent(profile,list).length,'STALE_CHAT');
@@ -21,6 +22,10 @@ export class Desk{
   pairs=new Map();
   constructor(dir,list,notify,enqueue,queueConsult,available,queueReview,alert,options){
     this.registry=new Registry(dir,options);
+    this.enqueueDelegate=options?.enqueueDelegate;
+    try{
+      if(options?.panel)invalidateDelegates(dir,this.registry.groups,this.registry.recent,this.registry.delegates);
+    }catch(e){this.registry.releasePanelLock();throw e}
     this.list=list;
     this.make=binding=>{
       const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview,alert});
@@ -51,7 +56,7 @@ export class Desk{
       verified:active.length>0&&verified===active.length,hosts:[...new Set(active.flatMap(p=>[...p.hosts]))]};
   }
   status({labels=true}={}){
-    return {version:2,appVersion:PACKAGE_VERSION,update:this.update??null,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
+    return {delegates:this.registry.delegates,delegationJobs:delegationJobs(this.registry.dir),version:2,appVersion:PACKAGE_VERSION,update:this.update??null,revision:this.revision,restorable:this.restorable,groups:this.registry.groups.map(g=>{
       const p=this.pairs.get(g.id);
       let queue=[],queueError=!!p.queueFailure;
       try{queue=p.tasks?.snapshot({summaries:labels})??[]}catch{queueError=true}
@@ -114,6 +119,11 @@ export class Desk{
   }
   // Synchronous from selection through activation. No client can interleave a
   // handoff or a second edit between the idle check and the registry rename.
+  editDelegates(a){
+    const result=editDelegates(this.registry,a);
+    if(result.applied){this.revision=randomUUID();this.changed()}
+    return result;
+  }
   editMembers(a){
     const {groups,recent,dir}=this.registry;
     const g=memberGroup(groups,a.group),p=this.pairs.get(g.id);
@@ -323,6 +333,10 @@ export class Desk{
       throw Error(op==='note'?'INVALID_TICKET':'NOT_MAIN');
     }
     const rev=pair.revision;
+    if(op==='delegate'){
+      try{return await delegate(this,group,request,name=>memberGroup(this.registry.groups,name),this.enqueueDelegate)}
+      finally{if(request.action!=='list')this.changed()}
+    }
     const result=await pair.handle(request,signal);
     if(pair.active&&pair.revision===rev&&id===group[role]&&!result.isError)pair.hosts.add(role);
     return result;

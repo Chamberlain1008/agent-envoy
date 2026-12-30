@@ -25,11 +25,11 @@ export function helperConfiguration(dir=base){
     try{
       const st=fstatSync(fd);
       if(!st.isFile()||st.nlink!==1||st.uid!==process.getuid()||(st.mode&0o077)||st.size>512*1024)return empty;
-      const {groups}=JSON.parse(readFileSync(fd,'utf8'));
+      const {groups,delegates}=JSON.parse(readFileSync(fd,'utf8'));
       if(!Array.isArray(groups))return empty;
       const has=role=>groups.some(g=>Array.isArray(g?.helpers?.[role])&&g.helpers[role].length>0);
       const codex=has('codex'),agy=has('agy');
-      return {configured:codex||agy,codex,agy};
+      return {configured:codex||agy,codex,agy,delegates:Array.isArray(delegates)&&delegates.length>0};
     }finally{closeSync(fd)}
   }catch{return empty}
 }
@@ -50,7 +50,7 @@ export function panelHealth(path=socketPath){
   return rpc('diagnostic',undefined,{op:'health'},path);
 }
 export async function call(role,id,args,path=socketPath){
-  const wake=args.op==='review'||args.op==='note'||args.op==='tasks'&&args.action==='claim';
+  const wake=args.op==='delegate'&&['accept','claim'].includes(args.action)||args.op==='review'||args.op==='note'||args.op==='tasks'&&args.action==='claim';
   if(!wake)return invoke(role,id,args,path);
   // Include bridge refusals (expired tickets, stale claims, busy pairs).
   const out=await invoke(role,id,args,path).catch(()=>({status:'PANEL_OFFLINE',isError:true}));

@@ -1011,3 +1011,40 @@ for (const online of [true, false]) test(`remove stale helpers and repeat safely
     assert.equal(read(),saved);
   }
 });
+
+for(const online of [true,false])test('delegate CLI one-way, scoped and non-disruptive '+(online?'online':'offline'),async t=>{
+  const home=makeHome(t),dir=join(home,'.local/state/envoy-pair');
+  const {catalog}=await import('./catalog.mjs');
+  const desk=new Desk(dir,()=>catalog(home),undefined,undefined,undefined,undefined,undefined,undefined,{panel:true});
+  const create=(name,codex,agy)=>desk.set({action:'create',revision:desk.revision,name,codex,agy,start:true,localRepo:true}).selected;
+  const a=create('Alpha',C1,A1),b=create('Beta',C2,A2);
+  const cli=async(...args)=>(await runCli(home,[...args,'--json'])).json;
+  const edit=(action,...args)=>cli('delegate',action,'--from','Alpha','--to',b,...args);
+  const original=fs.readFileSync(desk.registry.file,'utf8');
+  assert.equal((await edit('allow')).status,'REGISTRY_BUSY');
+  const before=desk.status().groups.map(g=>g.pairCode);
+  if(online){
+    const {rpc}=servers(desk,0);
+    rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+    t.after(async()=>{rpc.close();await desk.close()});
+    desk.pairs.get(b).pair.name='ALPHA';
+    assert.equal((await edit('allow')).status,'AMBIGUOUS_GROUP');
+    desk.pairs.get(b).pair.name='Beta';
+  }else await desk.close();
+  assert.equal((await cli('delegate','allow','--from',a,'--to','Alpha')).status,'BAD_GROUP');
+  assert.equal((await cli('delegate','allow','--from',a,'--to','missing')).status,'BAD_GROUP');
+  assert.equal((await edit('allow','--dry-run')).applied,false);
+  assert.equal(fs.readFileSync(desk.registry.file,'utf8'),original);
+  const result=await edit('allow');
+  assert.equal(result.applied,true);
+  assert.equal(result.delegateReadiness.clientToolsLoaded,'unknown');
+  assert.equal((await edit('allow')).noop,true);
+  for(const command of ['status','doctor'])assert.equal((await cli(command)).delegateReadiness.configured,true);
+  assert.deepEqual((await cli('delegate','list','--group','Beta')).delegates,[{from:a,to:b}]);
+  assert.equal((await edit('revoke','--dry-run')).applied,false);
+  assert.equal((await edit('revoke')).applied,true);
+  assert.equal((await edit('revoke')).noop,true);
+  assert.deepEqual((await cli('delegate','list')).delegates,[]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(desk.registry.file)).groups,JSON.parse(original).groups);
+  if(online)assert.deepEqual(desk.status().groups.map(g=>g.pairCode),before);
+});
