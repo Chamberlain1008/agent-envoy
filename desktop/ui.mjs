@@ -46,6 +46,122 @@ export function partitionSidebarGroups(groups){
   }
   return {primary,paused,collapsible:paused.length>0};
 }
+export function groupSidebarEntries(sectionGroups,delegates=[]){
+  if(!Array.isArray(sectionGroups)||!sectionGroups.length)return [];
+  if(!Array.isArray(delegates)||!delegates.length)
+    return sectionGroups.map(group=>({group,indented:false,parentId:null}));
+  const byId=new Map(sectionGroups.map(g=>[g.id,g]));
+  const parents=new Map();
+  for(const edge of delegates){
+    const from=edge?.from,to=edge?.to;
+    if(typeof from!=='string'||typeof to!=='string'||from===to)continue;
+    if(!byId.has(from)||!byId.has(to))continue;
+    let set=parents.get(to);
+    if(!set){set=new Set();parents.set(to,set)}
+    set.add(from);
+  }
+  const parentOf=new Map();
+  for(const [to,fromSet] of parents){
+    if(fromSet.size===1)parentOf.set(to,[...fromSet][0]);
+  }
+  const cycleNodes=new Set();
+  for(const start of parentOf.keys()){
+    const seen=new Map();
+    const path=[];
+    let cur=start;
+    while(cur&&parentOf.has(cur)){
+      if(seen.has(cur)){
+        for(let i=seen.get(cur);i<path.length;i++)cycleNodes.add(path[i]);
+        break;
+      }
+      seen.set(cur,path.length);
+      path.push(cur);
+      cur=parentOf.get(cur);
+    }
+  }
+  for(const id of cycleNodes)parentOf.delete(id);
+  for(const [to,from] of [...parentOf.entries()]){
+    if(parentOf.has(from))parentOf.delete(to);
+  }
+  const childrenOf=new Map();
+  for(const g of sectionGroups){
+    const parentId=parentOf.get(g.id);
+    if(!parentId)continue;
+    let list=childrenOf.get(parentId);
+    if(!list){list=[];childrenOf.set(parentId,list)}
+    list.push(g);
+  }
+  const out=[],placed=new Set();
+  for(const g of sectionGroups){
+    if(parentOf.has(g.id)||placed.has(g.id))continue;
+    placed.add(g.id);
+    out.push({group:g,indented:false,parentId:null});
+    for(const child of childrenOf.get(g.id)??[]){
+      if(placed.has(child.id))continue;
+      placed.add(child.id);
+      out.push({group:child,indented:true,parentId:g.id});
+    }
+  }
+  for(const g of sectionGroups){
+    if(!placed.has(g.id)){
+      placed.add(g.id);
+      out.push({group:g,indented:false,parentId:null});
+    }
+  }
+  return out;
+}
+export function groupDelegationRelations(groupId,groups,delegates=[]){
+  if(typeof groupId!=='string'||!Array.isArray(groups)||!Array.isArray(delegates)||!delegates.length)return [];
+  const byId=new Map(groups.map(g=>[g.id,g]));
+  if(!byId.has(groupId))return [];
+  const outgoing=[],incoming=[],seenOut=new Set(),seenIn=new Set();
+  for(const edge of delegates){
+    const from=edge?.from,to=edge?.to;
+    if(typeof from!=='string'||typeof to!=='string'||from===to)continue;
+    if(from===groupId&&byId.has(to)&&!seenOut.has(to)){
+      seenOut.add(to);
+      outgoing.push({direction:'out',id:to,name:byId.get(to).name||('组合 '+short(to))});
+    }else if(to===groupId&&byId.has(from)&&!seenIn.has(from)){
+      seenIn.add(from);
+      incoming.push({direction:'in',id:from,name:byId.get(from).name||('组合 '+short(from))});
+    }
+  }
+  return [...outgoing,...incoming];
+}
+export const delegationStates={
+  queued_to_peer:'跨组已投递',
+  accepted:'对方已接手',
+  reply_queued:'跨组回执待认领',
+  claimed:'跨组认领中',
+  held:'跨组已挂起待复核'
+};
+export function activeDelegationJobs(groupId,groups,delegationJobs=[],now=Date.now()){
+  if(typeof groupId!=='string'||!Array.isArray(delegationJobs)||!delegationJobs.length)return [];
+  const byId=new Map((Array.isArray(groups)?groups:[]).map(g=>[g.id,g]));
+  return delegationJobs
+    .filter(j=>j&&typeof j.state==='string'&&Object.hasOwn(delegationStates,j.state)&&
+      typeof j.fromGroupId==='string'&&typeof j.toGroupId==='string'&&
+      j.fromGroupId!==j.toGroupId&&(j.fromGroupId===groupId||j.toGroupId===groupId))
+    .slice()
+    .sort((a,b)=>(Number.isFinite(b.created)?b.created:0)-(Number.isFinite(a.created)?a.created:0))
+    .map(j=>{
+      const outgoing=j.fromGroupId===groupId;
+      const peerId=outgoing?j.toGroupId:j.fromGroupId;
+      const peerGroup=byId.get(peerId);
+      return {
+        id:typeof j.id==='string'?j.id:'',
+        direction:outgoing?'out':'in',
+        arrow:outgoing?'→':'←',
+        peerId,
+        peerName:peerGroup?.name||('组合 '+(short(peerId)||'')),
+        peerExists:!!peerGroup,
+        state:j.state,
+        stateLabel:delegationStates[j.state],
+        tone:j.state==='held'?'warn':'progress',
+        elapsedLabel:Number.isFinite(j.created)?'已耗时 '+duration(Math.max(0,now-j.created)):''
+      };
+    });
+}
 export function restoreSignature(ids){
   return Array.isArray(ids)&&ids.length?ids.slice().sort().join(','):'';
 }

@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.5.1:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.5.2:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -21,7 +21,7 @@
 
 > **One-Prompt AI Setup:** Paste this into Codex, Antigravity, or Claude Code to install and pair the macOS Desktop edition without clicking through Web UI dropdowns:
 >
-> `Install and pair Agent Envoy Desktop on this Mac by running: npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json. Summarize installMode, pairing status, and only the manual steps left for me. Do not send test messages.`
+> `Install and pair Agent Envoy Desktop on this Mac by running: npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json. Summarize installMode, pairing status, the local visual dashboard URL (http://127.0.0.1:48773/), and only the manual steps left for me. Do not send test messages.`
 >
 > - **Two one-time manual steps**: enable **Envoy · 本机协作** under Antigravity Automations (first install) and reload MCP once in both apps.
 > - **One-command future binds**: install links `envoy-pair` (and `agent-envoy`) into `~/.local/bin`. Run `envoy-pair` on ONE side to bind the current window (via host session ID; fails closed on unknown IDs) to the latest unpaired peer. Rerun `envoy-pair --no-reverse` to disable reverse notices on an existing pair; panel timeouts reject offline writes.
@@ -55,6 +55,8 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.5.2** · Desktop `install` and `status` now surface `panelUrl` (default `http://127.0.0.1:48773/`, respecting `ENVOY_PANEL_PORT`) in JSON, text output, and `nextSteps`. The Web dashboard reuses existing `status.delegates` and `status.delegationJobs` to gently indent single-parent delegation targets in the sidebar (flat fallback on cycles or multiple parents), show clickable `可委派 →` / `接收自 ←` relation pills in the group header, and display a single-line status row for non-terminal cross-group delegations with zero body text.
 
 **v0.5.1** · The panel rejects `agent-envoy desktop reload` while work, receipts or delegations are pending, previews are open or attachments are live. When upgrading an older panel, use `upgrade --no-reload` until idle. If reload is blocked after an upgrade, the new files and backup stay on disk. Run reload again when idle. Both `reload --force` and `upgrade --force` bypass this check. Reload rotates `pair_code` and clears in-memory attachments. Claim queued replies with the latest `pair_code` when the user explicitly asks or a wake failed. Otherwise let the automatic wake arrive.
 
@@ -206,7 +208,7 @@ Observed in anonymized local long-running sessions (separate from the synthetic 
 
 ## Verification &amp; Architecture
 
-Current offline baseline: **479 tests passing** (190 core + offline Feishu, 289 desktop including 16 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
+Current offline baseline: **514 tests passing** (190 core + offline Feishu, 324 desktop including 23 CLI tests), **20/20** installer tests with `ENVOY_TEST_BUNDLE`, and **12/12** continuation replay.
 
 ```bash
 npm install

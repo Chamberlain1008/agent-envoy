@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.5.1：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.5.2：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -21,7 +21,7 @@
 
 > **AI 一句话安装与配对：** 直接把下面这段话发给 Codex、Antigravity 或 Claude Code，就能一键完成 macOS 桌面版安装与配对，不用自己点网页下拉框：
 >
-> `请帮我在这台 Mac 上安装并配对 Agent Envoy 桌面版：执行 npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json。结束后简短告诉我 installMode、配对结果和仅剩需要我手动确认的步骤，先别发测试消息。`
+> `请帮我在这台 Mac 上安装并配对 Agent Envoy 桌面版：执行 npx -y github:Chamberlain1008/agent-envoy desktop install --yes --pair-latest --json。结束后简短告诉我 installMode、配对结果、本地可视化看板地址（http://127.0.0.1:48773/）和仅剩需要我手动确认的步骤，先别发测试消息。`
 >
 > - **仅剩两步一次性确认**：首次安装后在 Antigravity 启用 **Envoy · 本机协作** 自动化，以及在两端各重载一次 MCP。
 > - **后续一条命令直绑**：安装会在 `~/.local/bin` 放好 `envoy-pair`（与 `agent-envoy`）；以后新开窗口，在任意一端执行一条 `envoy-pair` 即可自动把当前会话（优先读宿主会话 ID，找不到则拒绑不乱配）绑到另一端最新空闲窗。对已有组重跑 `envoy-pair --no-reverse` 也会关闭反向通知；面板超时或通信异常时拒绝离线写入。
@@ -55,6 +55,8 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.5.2** · `desktop install` 与 `status` 新增 `panelUrl` 字段（默认 `http://127.0.0.1:48773/`，跟随 `ENVOY_PANEL_PORT`），并在文本输出与 `nextSteps` 中直接给出看板地址指引。Web 看板复用现有 `status.delegates` 与 `status.delegationJobs`：侧栏对唯一发起父组的委派目标轻缩进收拢（遇环或多父组平铺保底，无委派时保持原样），主面板顶部展示可点击的「可委派 → / 接收自 ←」关系胶囊，任务区顶部仅在有在途跨组委派时以单行展示方向、状态徽章与已耗时（不展示任何正文）。
 
 **v0.5.1** · 面板遇到未结任务、待收回执、跨组委派、未过期附件或预览会话时，默认拒绝 `agent-envoy desktop reload`。从旧版升级时，建议用 `upgrade --no-reload` 延后重载。升级后若重载被拦截，新文件和备份已落盘，空闲后再执行重载即可。`reload --force` 和 `upgrade --force` 会跳过这项保护。重载会轮换 `pair_code` 并清空内存附件。用户明确催查回执或此前唤醒失败时，用最新 `pair_code` 直接认领。其余情况等自动唤醒。
 
@@ -206,7 +208,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 ## 验证与架构
 
-当前离线基线：**479 项测试全部通过**（190 项核心与离线飞书测试、289 项桌面测试，含 16 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
+当前离线基线：**514 项测试全部通过**（190 项核心与离线飞书测试、324 项桌面测试，含 23 项 CLI 测试）、**20/20** 安装器回归（`ENVOY_TEST_BUNDLE`）+ **12/12** 续接回放。
 
 ```bash
 npm install

@@ -472,6 +472,7 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   const st = await runCli(home, ['status', '--json']);
   assert.equal(st.code, 0, st.stdout + st.stderr);
   assert.equal(st.json.panel, 'ONLINE');
+  assert.equal(st.json.panelUrl, 'http://127.0.0.1:48773/');
   assert.equal(st.json.groups.length, 0);
 
   const paired = await runCli(home, ['pair', '--latest', '--json']);
@@ -1074,4 +1075,62 @@ for(const online of [true,false])test('delegate CLI one-way, scoped and non-disr
   assert.deepEqual((await cli('delegate','list')).delegates,[]);
   assert.deepEqual(JSON.parse(fs.readFileSync(desk.registry.file)).groups,JSON.parse(original).groups);
   if(online)assert.deepEqual(desk.status().groups.map(g=>g.pairCode),before);
+});
+
+test('install and status surface panelUrl in JSON, text output and nextSteps', async (t) => {
+  const home = makeHome(t);
+  const offlineJson = await runCli(home, ['status', '--json']);
+  assert.equal(offlineJson.code, 0, offlineJson.stdout + offlineJson.stderr);
+  assert.equal(offlineJson.json.panelUrl, 'http://127.0.0.1:48773/');
+
+  const offlineText = await runCli(home, ['status']);
+  assert.equal(offlineText.code, 0, offlineText.stdout + offlineText.stderr);
+  assert.match(offlineText.stdout, /^Panel URL: http:\/\/127\.0\.0\.1:48773\/$/m);
+
+  const customJson = await runCli(home, ['status', '--json'], { ENVOY_PANEL_PORT: '49123' });
+  assert.equal(customJson.code, 0, customJson.stdout + customJson.stderr);
+  assert.equal(customJson.json.panelUrl, 'http://127.0.0.1:49123/');
+
+  const customText = await runCli(home, ['status'], { ENVOY_PANEL_PORT: '49123' });
+  assert.equal(customText.code, 0, customText.stdout + customText.stderr);
+  assert.match(customText.stdout, /^Panel URL: http:\/\/127\.0\.0\.1:49123\/$/m);
+
+  const inst = await runCli(home, ['install', '--yes', '--json']);
+  assert.equal(inst.code, 0, inst.stdout + inst.stderr);
+  assert.equal(inst.json.panelUrl, 'http://127.0.0.1:48773/');
+  assert.ok(inst.json.nextSteps.some((s) => s.includes('http://127.0.0.1:48773/')));
+
+  const instText = await runCli(home, ['install', '--yes']);
+  assert.equal(instText.code, 0, instText.stdout + instText.stderr);
+  assert.match(instText.stdout, /^Panel URL: http:\/\/127\.0\.0\.1:48773\/$/m);
+  assert.match(instText.stdout, /http:\/\/127\.0\.0\.1:48773\/.*task queues/);
+
+  // Manual install path also returns panelUrl and dashboard guidance.
+  const manualHome = makeHome(t);
+  const manualPanel = join(manualHome, '.local/share/envoy-desktop/desktop/panel.mjs');
+  fs.mkdirSync(join(manualPanel, '..'), { recursive: true });
+  fs.writeFileSync(manualPanel, '// simulated manual panel\n');
+  fs.writeFileSync(
+    join(manualHome, '.codex/config.toml'),
+    `${CODEX_CFG}\n[mcp_servers.agent_envoy_local]\ncommand = "node"\nargs = ["/opt/envoy/mcp.mjs", "codex"]\n`,
+    { mode: 0o600 }
+  );
+  fs.writeFileSync(
+    join(manualHome, '.gemini/config/mcp_config.json'),
+    JSON.stringify({ mcpServers: { agent_envoy_local: { command: 'node', args: ['/opt/envoy/mcp.mjs', 'agy'] } } }),
+    { mode: 0o600 }
+  );
+  const sidecarPath = join(manualHome, '.gemini/config/sidecars/envoy-pair/sidecar.json');
+  fs.mkdirSync(join(sidecarPath, '..'), { recursive: true });
+  fs.writeFileSync(sidecarPath, JSON.stringify({ command: 'node', args: [manualPanel] }), { mode: 0o600 });
+
+  const manualInst = await runCli(manualHome, ['install', '--yes', '--json']);
+  assert.equal(manualInst.code, 0, manualInst.stdout + manualInst.stderr);
+  assert.equal(manualInst.json.status, 'ALREADY_CONFIGURED');
+  assert.equal(manualInst.json.panelUrl, 'http://127.0.0.1:48773/');
+  assert.ok(manualInst.json.nextSteps.some((s) => s.includes('http://127.0.0.1:48773/')));
+
+  const manualText = await runCli(manualHome, ['install', '--yes']);
+  assert.equal(manualText.code, 0, manualText.stdout + manualText.stderr);
+  assert.match(manualText.stdout, /^Panel URL: http:\/\/127\.0\.0\.1:48773\/$/m);
 });

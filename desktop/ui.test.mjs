@@ -528,3 +528,197 @@ test('group settings explain defaults and the access badge opens them',()=>{
   assert.match(app,/本地代码只读默认关闭/);
   assert.match(fs.readFileSync(new URL('./view.mjs',import.meta.url),'utf8'),/button\.accessbadge.*'data-do':'options'/);
 });
+
+test('groupSidebarEntries indents unique single-parent children and falls back flat on empty, multi-parent, cycles, chains and subsets',async()=>{
+  const {groupSidebarEntries}=await import('./ui.mjs');
+  const mk=name=>({id:uid(),name,active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]}});
+  const a=mk('Payment Core'),b=mk('Checkout UI'),c=mk('Search Ranking'),d=mk('Order API'),e=mk('Edge Node');
+
+  assert.deepEqual(groupSidebarEntries([]),[]);
+  assert.deepEqual(groupSidebarEntries([a,b,c],[]),[
+    {group:a,indented:false,parentId:null},
+    {group:b,indented:false,parentId:null},
+    {group:c,indented:false,parentId:null}
+  ]);
+
+  // Unique single-parent child moves directly after parent; multiple children preserve ranked order.
+  const nested=groupSidebarEntries([c,b,d,a],[{from:a.id,to:b.id},{from:a.id,to:d.id}]);
+  assert.deepEqual(nested.map(x=>[x.group.name,x.indented,x.parentId]),[
+    ['Search Ranking',false,null],
+    ['Payment Core',false,null],
+    ['Checkout UI',true,a.id],
+    ['Order API',true,a.id]
+  ]);
+
+  // Duplicate edge and self-loop are harmless.
+  const dup=groupSidebarEntries([a,b],[{from:a.id,to:b.id},{from:a.id,to:b.id},{from:a.id,to:a.id}]);
+  assert.deepEqual(dup.map(x=>[x.group.id,x.indented]),[[a.id,false],[b.id,true]]);
+
+  // Multi-parent target stays flat with no duplication.
+  const diamond=groupSidebarEntries([a,b,c],[{from:a.id,to:c.id},{from:b.id,to:c.id}]);
+  assert.deepEqual(diamond.map(x=>[x.group.id,x.indented]),[[a.id,false],[b.id,false],[c.id,false]]);
+
+  // 2-cycle and 3-cycle fall back flat with zero dropped or duplicated items.
+  const cycle2=groupSidebarEntries([a,b,c],[{from:a.id,to:b.id},{from:b.id,to:a.id}]);
+  assert.deepEqual(cycle2.map(x=>[x.group.id,x.indented]),[[a.id,false],[b.id,false],[c.id,false]]);
+  const cycle3=groupSidebarEntries([a,b,c],[{from:a.id,to:b.id},{from:b.id,to:c.id},{from:c.id,to:a.id}]);
+  assert.deepEqual(cycle3.map(x=>[x.group.id,x.indented]),[[a.id,false],[b.id,false],[c.id,false]]);
+
+  // 2-hop chain caps nesting strictly at level 1.
+  const chain=groupSidebarEntries([a,b,c,d],[{from:a.id,to:b.id},{from:b.id,to:c.id}]);
+  assert.deepEqual(chain.map(x=>[x.group.id,x.indented,x.parentId]),[
+    [a.id,false,null],
+    [b.id,true,a.id],
+    [c.id,false,null],
+    [d.id,false,null]
+  ]);
+
+  // Filtered subsets never lose or duplicate matched entries.
+  const onlyChild=groupSidebarEntries([b],[{from:a.id,to:b.id}]);
+  assert.deepEqual(onlyChild,[{group:b,indented:false,parentId:null}]);
+  const onlyParent=groupSidebarEntries([a,e],[{from:a.id,to:b.id}]);
+  assert.deepEqual(onlyParent.map(x=>[x.group.id,x.indented]),[[a.id,false],[e.id,false]]);
+});
+
+test('groupDelegationRelations and activeDelegationJobs map non-terminal states safely and strip extra fields',async()=>{
+  const {groupDelegationRelations,delegationStates,activeDelegationJobs}=await import('./ui.mjs');
+  const a={id:uid(),name:'Payment Core'},b={id:uid(),name:'Checkout UI'},c={id:uid(),name:'Risk Audit'};
+  const groups=[a,b,c];
+  const edges=[
+    {from:a.id,to:b.id},
+    {from:a.id,to:b.id},
+    {from:c.id,to:a.id},
+    {from:a.id,to:a.id},
+    {from:a.id,to:uid()}
+  ];
+  assert.deepEqual(groupDelegationRelations(a.id,groups,edges),[
+    {direction:'out',id:b.id,name:'Checkout UI'},
+    {direction:'in',id:c.id,name:'Risk Audit'}
+  ]);
+  assert.deepEqual(groupDelegationRelations(b.id,groups,edges),[
+    {direction:'in',id:a.id,name:'Payment Core'}
+  ]);
+  assert.deepEqual(groupDelegationRelations(uid(),groups,edges),[]);
+
+  assert.deepEqual(delegationStates,{
+    queued_to_peer:'跨组已投递',
+    accepted:'对方已接手',
+    reply_queued:'跨组回执待认领',
+    claimed:'跨组认领中',
+    held:'跨组已挂起待复核'
+  });
+
+  const now=1_000_000;
+  const jobs=[
+    {id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'queued_to_peer',created:now-15_000,task:'SECRET_TASK',reply:'SECRET_REPLY',lease:'SECRET_LEASE'},
+    {id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'accepted',created:now-125_000,topic:'SECRET_TOPIC'},
+    {id:uid(),fromGroupId:c.id,toGroupId:a.id,state:'reply_queued',created:now-30_000,content:'SECRET_BODY'},
+    {id:uid(),fromGroupId:c.id,toGroupId:a.id,state:'claimed',created:now-40_000},
+    {id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'held',created:now-190_000},
+    {id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'finished',created:now-10_000},
+    {id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'cancelled',created:now-5_000},
+    {id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'expired',created:now-2_000},
+    {id:uid(),fromGroupId:b.id,toGroupId:c.id,state:'accepted',created:now-1_000}
+  ];
+  const rows=activeDelegationJobs(a.id,groups,jobs,now);
+  assert.equal(rows.length,5);
+  assert.deepEqual(rows.map(r=>[r.direction,r.arrow,r.peerName,r.stateLabel,r.tone,r.elapsedLabel]),[
+    ['out','→','Checkout UI','跨组已投递','progress','已耗时 15 秒'],
+    ['in','←','Risk Audit','跨组回执待认领','progress','已耗时 30 秒'],
+    ['in','←','Risk Audit','跨组认领中','progress','已耗时 40 秒'],
+    ['out','→','Checkout UI','对方已接手','progress','已耗时 2 分 5 秒'],
+    ['out','→','Checkout UI','跨组已挂起待复核','warn','已耗时 3 分 10 秒']
+  ]);
+  assert.doesNotMatch(JSON.stringify(rows),/SECRET_/);
+  const missingPeer=activeDelegationJobs(a.id,[a],[{id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'accepted',created:now-5_000}],now);
+  assert.equal(missingPeer[0].peerExists,false);
+  assert.equal(missingPeer[0].peerName,'组合 '+b.id.slice(-8));
+});
+
+test('delegation DOM rendering keeps XSS payloads strictly as text with zero innerHTML',async t=>{
+  const old={document:globalThis.document,Node:globalThis.Node};
+  t.after(()=>Object.assign(globalThis,old));
+  class FakeNode{}
+  const makeClassList=(node)=>({
+    _set(){return new Set((node.className||'').split(/\s+/).filter(Boolean))},
+    toggle(name,force){
+      const set=this._set();
+      const on=force===undefined?!set.has(name):!!force;
+      if(on)set.add(name);else set.delete(name);
+      node.className=[...set].join(' ');
+      return on;
+    },
+    remove(...names){
+      const set=this._set();
+      for(const n of names)set.delete(n);
+      node.className=[...set].join(' ');
+    },
+    contains(name){return this._set().has(name)}
+  });
+  const makeEl=tag=>{
+    const node=new FakeNode();
+    node.tagName=tag.toUpperCase();
+    node.className='';
+    node.attrs={};
+    node.children=[];
+    node.hidden=false;
+    node.setAttribute=(k,v)=>{node.attrs[k]=String(v);if(k==='class')node.className=String(v)};
+    node.append=(...items)=>{for(const x of items)if(x!=null&&x!==false)node.children.push(x)};
+    node.replaceChildren=(...items)=>{node.children=[];node.append(...items)};
+    Object.defineProperty(node,'firstElementChild',{get:()=>node.children.find(c=>c instanceof FakeNode)||null});
+    Object.defineProperty(node,'textContent',{get:()=>node.children.map(c=>c instanceof FakeNode?c.textContent:String(c)).join('')});
+    node.classList=makeClassList(node);
+    return node;
+  };
+  const header=makeEl('div');
+  header.attrs.id='header';
+  const local=makeEl('section');
+  globalThis.Node=FakeNode;
+  globalThis.document={
+    body:makeEl('body'),
+    createElement:makeEl,
+    createElementNS:(_ns,tag)=>makeEl(tag),
+    querySelector:s=>s==='#header'?header:s==='#local'?local:null
+  };
+
+  const {navItem,relationPill,delegationJobRow,top,timeline}=await import('./view.mjs');
+  const xss='<img src=x onerror=alert(1)>';
+  const a={id:uid(),name:'Core',active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};
+  const b={id:uid(),name:xss,active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};
+  const nav=navItem(b,false,{indented:true});
+  assert.ok(nav.classList.contains('is-delegate-child'));
+  assert.equal(nav.textContent,xss);
+
+  const pill=relationPill({direction:'out',id:b.id,name:xss});
+  assert.equal(pill.attrs['data-do'],'group');
+  assert.equal(pill.attrs['data-id'],b.id);
+  assert.equal(pill.textContent,'可委派 →'+xss);
+  assert.ok(!pill.children.some(c=>c instanceof FakeNode&&c.tagName==='IMG'));
+
+  top(a,null,[a,b],[{from:a.id,to:b.id}]);
+  assert.ok(header.classList.contains('has-relations'));
+  assert.ok(header.textContent.includes('可委派 →'+xss));
+
+  const row=delegationJobRow({
+    id:uid(),direction:'out',arrow:'→',peerId:b.id,peerName:xss,peerExists:true,
+    state:'accepted',stateLabel:'对方已接手',tone:'progress',elapsedLabel:'已耗时 2 分 5 秒'
+  });
+  assert.equal(row.attrs['data-do'],'group');
+  assert.equal(row.attrs['data-id'],b.id);
+  assert.ok(row.textContent.includes('→'+xss+'对方已接手已耗时 2 分 5 秒'));
+
+  const jobs=[{id:uid(),fromGroupId:a.id,toGroupId:b.id,state:'accepted',created:Date.now()-125_000,task:'HIDDEN'}];
+  const withJob=timeline(a,{codex:[],agy:[]},'tasks',false,{groups:[a,b],delegationJobs:jobs});
+  assert.ok(withJob.textContent.includes('对方已接手'));
+  assert.ok(!withJob.textContent.includes('暂无后台任务'));
+  assert.ok(!withJob.textContent.includes('HIDDEN'));
+
+  const withoutJob=timeline(a,{codex:[],agy:[]},'tasks',false,{groups:[a,b],delegationJobs:[]});
+  assert.ok(!withoutJob.textContent.includes('对方已接手'));
+  assert.ok(withoutJob.textContent.includes('暂无后台任务'));
+
+  for(const file of ['./ui.mjs','./view.mjs','./app.js']){
+    const src=fs.readFileSync(new URL(file,import.meta.url),'utf8');
+    assert.doesNotMatch(src,/innerHTML|insertAdjacentHTML/);
+  }
+});

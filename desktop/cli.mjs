@@ -841,7 +841,12 @@ function formatGroupOffline(g, recentSet) {
   };
 }
 
-function buildNextSteps(panelOnline, installedOrUpdated) {
+function panelUrlFor(port) {
+  const displayPort = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 48773;
+  return `http://127.0.0.1:${displayPort}/`;
+}
+
+function buildNextSteps(panelOnline, installedOrUpdated, panelUrl = 'http://127.0.0.1:48773/') {
   const steps = [];
   if (!panelOnline) {
     steps.push('In Antigravity, enable Automations -> Envoy · 本机协作 so the local panel starts.');
@@ -852,6 +857,11 @@ function buildNextSteps(panelOnline, installedOrUpdated) {
   if (!panelOnline) {
     steps.push('Once the panel starts, any staged group auto-restores with a fresh pair_code.');
   }
+  steps.push(
+    panelOnline
+      ? `Open the local visual dashboard in your browser at ${panelUrl} to view live task queues, read-only reply previews, analytics, and group access settings.`
+      : `Once the panel starts, open the local visual dashboard in your browser at ${panelUrl} to view live task queues, read-only reply previews, analytics, and group access settings.`
+  );
   steps.push(
     'Optional tip: choose "Always allow" once in Codex/Antigravity for envoy-pair and agent_envoy_local to avoid unattended approval stalls.'
   );
@@ -1456,21 +1466,25 @@ async function cmdInstall(home, flags) {
         noStart: false,
       });
     }
+    const { panelPort } = await import('./installer/manage.mjs');
+    const panelUrl = panelUrlFor(panelPort());
     const shims = installBinShims(home, info.runtimeDir && statSafe(join(info.runtimeDir, 'dist', 'cli.js'))?.isFile() ? info.runtimeDir : pkgRoot);
     const panelAfter = pairing?.panel ?? panel;
-    const nextSteps = buildNextSteps(panelAfter === 'ONLINE', false);
+    const nextSteps = buildNextSteps(panelAfter === 'ONLINE', false, panelUrl);
     const payload = {
       ok: true,
       status: 'ALREADY_CONFIGURED',
       installResult: 'MANUAL_EXISTING',
       installMode: 'manual',
       panel: panelAfter,
+      panelUrl,
       shims,
       ...(pairing ? { pairing } : {}),
       nextSteps,
     };
     emit(payload, asJson, [
       `ALREADY_CONFIGURED (manual install preserved)`,
+      `Panel URL: ${panelUrl}`,
       ...(pairing ? [`Pairing: ${pairing.status} · ${pairing.group.name}`] : []),
       ...nextSteps.map((s) => `- ${s}`),
     ]);
@@ -1526,20 +1540,23 @@ async function cmdInstall(home, flags) {
       noStart: false,
     });
   }
+  const panelUrl = panelUrlFor(port);
   const panelAfter = pairing?.panel ?? panel;
-  const nextSteps = buildNextSteps(panelAfter === 'ONLINE', installResult === 'INSTALLED');
+  const nextSteps = buildNextSteps(panelAfter === 'ONLINE', installResult === 'INSTALLED', panelUrl);
   const payload = {
     ok: true,
     status: installResult,
     installResult,
     installMode: afterInfo.installMode,
     panel: panelAfter,
+    panelUrl,
     shims,
     ...(pairing ? { pairing } : {}),
     nextSteps,
   };
   emit(payload, asJson, [
     `${installResult} (${afterInfo.installMode})`,
+    `Panel URL: ${panelUrl}`,
     ...(pairing ? [`Pairing: ${pairing.status} · ${pairing.group.name}`] : []),
     ...nextSteps.map((s) => `- ${s}`),
   ]);
@@ -1681,11 +1698,14 @@ async function cmdStatus(home, flags) {
   if (info.installMode === 'recovery_required') {
     throw new CliError('RECOVERY_REQUIRED', 'Incomplete managed transaction found; run recover first.');
   }
+  const { panelPort } = await import('./installer/manage.mjs');
+  const panelUrl = panelUrlFor(panelPort());
   const probe = await callAdmin(info, 'status');
   if (probe.online) {
     if (probe.reloadRequired) {
-      await emitStatus(info, probe.data, { ok: false, status: 'RELOAD_REQUIRED', panel: 'RELOAD_REQUIRED', installMode: info.installMode }, asJson, [
+      await emitStatus(info, probe.data, { ok: false, status: 'RELOAD_REQUIRED', panel: 'RELOAD_REQUIRED', panelUrl, installMode: info.installMode }, asJson, [
         'Panel: RELOAD_REQUIRED',
+        `Panel URL: ${panelUrl}`,
       ]);
       process.exitCode = 1;
       return;
@@ -1696,21 +1716,23 @@ async function cmdStatus(home, flags) {
           ok: true,
           status: 'ONLINE',
           panel: 'ONLINE',
+          panelUrl,
           adminSupported: false,
           installMode: info.installMode,
           health: probe.health ?? null,
           nextStep: 'Reload Envoy panel to enable CLI pairing via /admin.',
         },
         asJson,
-        [`Panel: ONLINE (${info.installMode})`, 'Admin route unavailable; reload Envoy panel to pair via CLI.']
+        [`Panel: ONLINE (${info.installMode})`, `Panel URL: ${panelUrl}`, 'Admin route unavailable; reload Envoy panel to pair via CLI.']
       );
     }
     if (probe.error) throw new CliError(probe.status || 'UNAVAILABLE');
     const restorableSet = new Set(probe.data.restorable ?? []);
     const groups = (probe.data.groups ?? []).map((g) => formatGroupOnline(g, restorableSet));
-    const payload = { ok: true, status: 'ONLINE', panel: 'ONLINE', installMode: info.installMode, groups };
+    const payload = { ok: true, status: 'ONLINE', panel: 'ONLINE', panelUrl, installMode: info.installMode, groups };
     return emitStatus(info, probe.data, payload, asJson, [
       `Panel: ONLINE (${info.installMode}) · groups=${groups.length}`,
+      `Panel URL: ${panelUrl}`,
       ...groups.map((g) => `- ${g.name} [${g.active ? 'ACTIVE' : 'PAUSED'}]${g.pairCode ? ` #${g.pairCode}` : ''} (${g.id})`),
     ]);
   }
@@ -1718,10 +1740,11 @@ async function cmdStatus(home, flags) {
   const ro = await readRegistryReadOnly(info.pairDir);
   const recentSet = new Set(ro.recent);
   const groups = ro.groups.map((g) => formatGroupOffline(g, recentSet));
-  const nextStep = buildNextSteps(false, false)[0];
-  const payload = { ok: true, status: 'OFFLINE', panel: 'OFFLINE', installMode: info.installMode, groups, nextStep };
+  const nextStep = buildNextSteps(false, false, panelUrl)[0];
+  const payload = { ok: true, status: 'OFFLINE', panel: 'OFFLINE', panelUrl, installMode: info.installMode, groups, nextStep };
   return emitStatus(info, probe.data, payload, asJson, [
     `Panel: OFFLINE (${info.installMode}) · groups=${groups.length}`,
+    `Panel URL: ${panelUrl}`,
     ...groups.map((g) => `- ${g.name} [${g.autoRestoreQueued ? 'STAGED' : 'PAUSED'}] (${g.id})`),
     `Next: ${nextStep}`,
   ]);

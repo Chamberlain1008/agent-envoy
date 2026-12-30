@@ -24,7 +24,7 @@ const contentNode=()=>ensureNode('#content',()=>el('div',{id:'content','aria-liv
   else ($('#local')||$('#canvas')||document.body).append(node);
 });
 const tiny=matchMedia('(max-width: 760px)');
-let state={groups:[],restorable:[]},list={codex:[],agy:[]},selected=sessionStorage.getItem('envoy.selected'),
+let state={groups:[],restorable:[],delegates:[],delegationJobs:[]},list={codex:[],agy:[]},selected=sessionStorage.getItem('envoy.selected'),
   draft,promptScope,refreshPrompt,tab='tasks',filter=false,busy=false,noticeTimer,watcher,reconnect,tag,epoch=0,online=false,
   pausedOpen=false,lastAutoExpanded=null,dismissedRestore='',historyExpanded=false,analyticsExpanded=false,
   analyticsCache=new Map(),analyticsSeq=0,analyticsAbort=null,knownSummaries=new Set();
@@ -250,7 +250,15 @@ function use(data){
     knownSummaries=new Set([...knownSummaries].filter(id=>activeIds.has(id)));
   }
   const prevKey=analyticsKey(current());
-  state={version:data.version,appVersion:data.appVersion,revision:data.revision,restorable:data.restorable,groups:data.groups};
+  state={
+    version:data.version,
+    appVersion:data.appVersion,
+    revision:data.revision,
+    restorable:data.restorable,
+    groups:data.groups,
+    delegates:Array.isArray(data.delegates)?data.delegates:[],
+    delegationJobs:Array.isArray(data.delegationJobs)?data.delegationJobs:[]
+  };
   const sig=restoreSignature(state.restorable);
   if(dismissedRestore&&dismissedRestore!==sig)dismissedRestore='';
   const liveIds=new Set(data.groups.map(g=>g.id));
@@ -342,8 +350,8 @@ function render(){
   const now=Date.now();
   if(g)sessionStorage.setItem('envoy.selected',g.id);
   const restoreDismissed=!!dismissedRestore&&dismissedRestore===restoreSignature(state.restorable);
-  sidebar(state.groups,draft?null:selected,draft?[]:state.restorable,{pausedOpen,restoreDismissed});
-  top(g,draft);
+  sidebar(state.groups,draft?null:selected,draft?[]:state.restorable,{pausedOpen,restoreDismissed,delegates:state.delegates});
+  top(g,draft,state.groups,state.delegates);
   const content=contentNode();
   const panel=members(row,list,!!draft,now);
   if(promptScope&&!promptTargetMatches(promptScope,draft?null:g))expirePrompt();
@@ -351,7 +359,7 @@ function render(){
   else if(promptScope&&(promptScope.deferReturns!==g.deferReturns||
     !!promptScope.peerAccess?.localPreview!==!!g.peerAccess?.localPreview||
     !!promptScope.peerAccess?.localRepo!==!!g.peerAccess?.localRepo)){refreshPrompt(g);promptScope=g}
-  historyNode().replaceChildren(...(draft?[]:[timeline(g,list,tab,filter,{historyExpanded,analyticsExpanded,analytics:g?analyticsStateFor(g):null,now})]));
+  historyNode().replaceChildren(...(draft?[]:[timeline(g,list,tab,filter,{historyExpanded,analyticsExpanded,analytics:g?analyticsStateFor(g):null,now,groups:state.groups,delegationJobs:state.delegationJobs})]));
   if(draft){
     const stale=draft.id&&draft.revision!==state.revision;
     const input=el('input',{id:'groupName',autocomplete:'off',maxlength:48,placeholder:generatedName(draft,list,state.groups)});

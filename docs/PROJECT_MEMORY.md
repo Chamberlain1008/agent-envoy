@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.5.1`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.5.2`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2026-12-30)
+
+### v0.5.2
+- Desktop CLI `install` (managed and manual paths) and `status` (online, reload-required, no-admin, and offline paths) now expose `panelUrl` (derived via `panelPort()`, mapping `0` to `48773`) in JSON, human output (`Panel URL: ...`), and `nextSteps`. Both README one-prompt AI setup snippets ask the installer agent to report `http://127.0.0.1:48773/`.
+- Web dashboard reuses existing `status.delegates` and `status.delegationJobs` with zero backend/MCP changes: single-parent delegation children nest 1 level under their parent within the same sidebar partition (`groupSidebarEntries`, flat fallback on cycles, multi-parent, 2-hop chains, or empty delegates); group headers show clickable `可委派 →` / `接收自 ←` relation pills (`groupDelegationRelations` / `relationPill`); and the tasks tab prepends a single-line in-flight delegation strip (`activeDelegationJobs` / `delegationJobRow`) with direction, status badge, and elapsed duration only (no body text). Preserves legacy custom `index.html` dynamic mounting, strict CSP, and `textContent`-only rendering.
 
 ### v0.5.1
 - Supervised reload returns RELOAD_BLOCKED with group IDs, names and kinds only for active tasks, receipts, reviews, turns, consults, snapshots, previews or outstanding delegations. Upgrade preserves installed files and backup on deferral. Retry manually when idle. Both force flags bypass this guard, rotating pair codes and losing snapshots. Busy writes remain protected.
@@ -103,7 +107,7 @@
 - **Desktop Web panel & unified cross-device view**:
   - Light frost and dark night crisp-card Web UI preserving Envoy, Codex, Antigravity, Feishu, and GitHub icons, consolidated single `?` help trigger, merged primary copy CTA with inline custom task toggle, and quiet C1 waterline badges.
   - Same-port `跨端通道` view providing on-demand read-only `POST /cross-device/doctor` and 100% offline zero-echo `POST /cross-device/preview`, protected by the same localhost `Host`, `Origin`, `Sec-Fetch-Site`, CSRF header, body-size, and strict CSP invariants.
-- **Verified offline baseline**: **454 tests passing** (190 core + offline Feishu, 264 desktop including 16 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
+- **Verified offline baseline**: **514 tests passing** (190 core + offline Feishu, 324 desktop including 23 CLI tests) and **12/12** offline continuation replay. The separate installer suite passed 20/20 with `ENVOY_TEST_BUNDLE`.
 - **Live cross-device verification status**:
   - **GitHub Issues**: single-account CLI contract checks passed on a private test repository (0-comment pagination, public-repo fail-closed guard, redaction, open idempotency, human gate, platform-closed guard). Two-account round-trip, bystander block, and collaborator revocation remain pending.
   - **Feishu (`lark-cli`)**: read-only `doctor()` check verified locally with zero outbound messages. Two-account live topic-group verification remains pending.

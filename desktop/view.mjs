@@ -1,4 +1,4 @@
-import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,subagentLabel,isTaskStalled,ENDED_PREVIEW_LIMIT,formatInteger,analyticsMetrics,formatAnalyticsRoom,analyticsFootnote} from './ui.mjs';
+import {roles,brand,short,states,eventNames,outstanding,pending,attention,issues,partitionSidebarGroups,groupSidebarEntries,groupDelegationRelations,activeDelegationJobs,duration,unread,needsCollection,consultation,reviewAttention,reviewTiming,countOpen,lateOpen,sanitizeSummary,formatTime,formatSentTime,taskTiming,splitEndedItems,memberStatus,subagentLabel,isTaskStalled,ENDED_PREVIEW_LIMIT,formatInteger,analyticsMetrics,formatAnalyticsRoom,analyticsFootnote} from './ui.mjs';
 
 export const $=s=>document.querySelector(s);
 export function ensureNode(selector,create,mount){
@@ -77,23 +77,24 @@ function badge(role){
   const node=tpl?.content?.cloneNode(true);
   return el('span.badge.'+role,{'data-logo':role},node?.querySelector?.('img')?node:el('b',role==='codex'?'C':'A'));
 }
-export function navItem(g,selected){
+export function navItem(g,selected,{indented=false}={}){
   const n=countOpen(g);
-  return el('button.group'+(selected?'.selected':''),{'data-do':'group','data-id':g.id,
+  return el('button.group'+(selected?'.selected':'')+(indented?'.is-delegate-child':''),{'data-do':'group','data-id':g.id,
     'aria-current':selected?'page':false,title:g.name+' · '+(g.active?'协作中':'已暂停')},
     issues(g)?icon('alert'):dot(g.active),el('span.truncate',g.name),n?el('span.counter',String(n)):null);
 }
-export function sidebar(groups,selected,restore,{pausedOpen=false,restoreDismissed=false}={}){
+export function sidebar(groups,selected,restore,{pausedOpen=false,restoreDismissed=false,delegates=[]}={}){
   const countNode=$('#count');
   if(countNode)countNode.textContent=groups.length||'';
   const nav=$('#groups');
   if(nav){
     const {primary,paused,collapsible}=partitionSidebarGroups(groups);
-    const nodes=primary.map(g=>navItem(g,g.id===selected));
+    const nodes=groupSidebarEntries(primary,delegates).map(({group,indented})=>navItem(group,group.id===selected,{indented}));
     if(collapsible){
       const toggle=el('button.paused-toggle',{type:'button','data-do':'toggle-paused','aria-expanded':String(pausedOpen)},
         icon('chevron'),el('span','已暂停'),el('span.paused-count',String(paused.length)));
-      const list=el('div.paused-list',{hidden:!pausedOpen},...paused.map(g=>navItem(g,g.id===selected)));
+      const list=el('div.paused-list',{hidden:!pausedOpen},
+        ...groupSidebarEntries(paused,delegates).map(({group,indented})=>navItem(group,group.id===selected,{indented})));
       nodes.push(el('div.paused-section'+(pausedOpen?'.open':''),toggle,list));
     }
     nav.replaceChildren(...nodes);
@@ -117,21 +118,31 @@ export function accessLabel(peerAccess){
   if(repo)return '本地代码只读';
   return '';
 }
-export function top(g,draft){
+export function relationPill(rel){
+  const prefix=rel.direction==='out'?'可委派 →':'接收自 ←';
+  return el('button.delegate-pill.'+(rel.direction==='out'?'is-out':'is-in'),
+    {type:'button','data-do':'group','data-id':rel.id,title:'切换到「'+rel.name+'」','aria-label':prefix+' '+rel.name},
+    el('span.delegate-pill-prefix',prefix),
+    el('span.delegate-pill-name.truncate',rel.name));
+}
+export function top(g,draft,groups=[],delegates=[]){
   const head=ensureNode('#header',()=>el('div',{id:'header'}),node=>{
     ($('#local')||$('#canvas')||document.body).prepend(node);
   });
-  if(draft){head.hidden=true;head.replaceChildren();return}
+  if(draft){head.hidden=true;head.classList.remove('has-relations');head.replaceChildren();return}
   const title=g.name;
   const access=accessLabel(g.peerAccess);
+  const relations=groupDelegationRelations(g.id,groups,delegates);
   head.hidden=false;
+  head.classList.toggle('has-relations',relations.length>0);
   head.replaceChildren(
     el('div.heading',el('h1.truncate',{title},title),
       el('span.state',dot(g.active),g.active?'协作中':'已暂停'),
       access?el('button.accessbadge',{type:'button','data-do':'options',title:'点击调整本组对端只读权限'},access):null),
     el('div.actions',
       btn(g.active?'pause':'start',g.active?'暂停协作':'开始协作',g.active?'pause':'play',g.active?'secondary':'primary'),
-      minor('options','组合设置','more',{'aria-haspopup':'dialog'}))
+      minor('options','组合设置','more',{'aria-haspopup':'dialog'})),
+    ...(relations.length?[el('div.delegate-relations',...relations.map(relationPill))]:[])
   );
 }
 function helper(role,row,id,list,editing){
@@ -259,11 +270,23 @@ function analyticsView(analytics,{analyticsExpanded=false,now=Date.now()}={}){
   out.push(el('p.analytics-footnote',analyticsFootnote(report)));
   return out;
 }
-export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpanded=false,analytics=null,now=Date.now()}={}){
+export function delegationJobRow(item){
+  const attrs=item.peerExists
+    ?{type:'button','data-do':'group','data-id':item.peerId,title:'切换到「'+item.peerName+'」','aria-label':item.arrow+' '+item.peerName+' · '+item.stateLabel}
+    :{type:'button',disabled:true};
+  return el('button.delegation-row'+(item.tone==='warn'?'.is-warn':''),attrs,
+    el('span.delegation-dir',
+      el('span.delegation-arrow.'+(item.direction==='out'?'is-out':'is-in'),{'aria-hidden':'true'},item.arrow),
+      el('span.delegation-peer.truncate',item.peerName)),
+    el('span.job-phase.'+item.tone,item.stateLabel),
+    item.elapsedLabel?el('span.delegation-elapsed',item.elapsedLabel):null);
+}
+export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpanded=false,analytics=null,now=Date.now(),groups=[],delegationJobs=[]}={}){
   const current=outstanding(g);
   const review=g.reverse?.pending,lastReview=g.reverse?.last;
   const open=countOpen(g),late=filter?lateOpen(g):g.late??[];
   const isTasks=tab==='tasks',isEvents=tab==='events',isAnalytics=tab==='analytics';
+  const activeDelegations=isTasks?activeDelegationJobs(g.id,groups,delegationJobs,now):[];
   const tabs=el('div.tabs',
     btn('tasks','任务队列',null,'tab',{'aria-pressed':String(isTasks)}),
     btn('events','活动记录',null,'tab',{'aria-pressed':String(isEvents)}),
@@ -291,6 +314,9 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpan
     region.append(...events.map(e=>eventRow(e,now)));
     if(!events.length)region.append(el('p.quiet','本次启动还没有活动。'));
     return region;
+  }
+  if(activeDelegations.length){
+    region.append(el('div.delegation-strip',{'aria-label':'在途跨组委派'},...activeDelegations.map(delegationJobRow)));
   }
   if(g.queueError)region.append(el('p.warning','暂时无法读取队列，请不要重复发送。'));
   const jobs=filter?current:g.queue;
@@ -341,7 +367,7 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpan
           {'aria-expanded':String(historyExpanded)})));
     }
   }
-  if(!jobs.length&&!consults.length&&!late.length&&!g.queueError&&!review&&(!lastReview||filter)){
+  if(!jobs.length&&!consults.length&&!late.length&&!g.queueError&&!review&&!activeDelegations.length&&(!lastReview||filter)){
     const empty=el('div.empty',icon(filter?'check':'inbox'),el('strong',filter?'任务已处理完':'暂无后台任务'));
     if(!filter)empty.append(el('p',g.active?'在 Codex 主对话发起后台评审，回信进度会显示在这里。':'开始协作后，在 Codex 主对话发起后台评审。'));
     region.append(empty);
