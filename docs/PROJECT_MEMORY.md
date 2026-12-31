@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.6.0`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.7.0`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2026-12-31)
+## Current Engineering Baseline (2027-01-01)
+
+### v0.7.0
+- Owner-only desktop approve and same-origin panel confirmation queue a content-free notice. Keep grants exclusively in panel memory, bound to group key, Codex Main, local room and exact round. Recheck identity and history before consuming once via envoy_review. Never grant via read or remote transports.
+- Pending grants block normal reload. Expiry, revocation, pause, replacement and completion erase scope. Local edits and tests only. No push, merge, release, secrets or external actions. The host remains responsible for enforcing its shell sandbox.
 
 ### v0.6.0
 - Codex helpers deliver to their own Main and list only their open receipts. Same-group jobs bind both keys, Main and helper ID. Eight outstanding per helper. Expire and clear at 30 minutes per review stage or on revocation. No schema change.

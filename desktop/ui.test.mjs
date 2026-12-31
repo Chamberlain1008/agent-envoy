@@ -681,7 +681,19 @@ test('delegation DOM rendering keeps XSS payloads strictly as text with zero inn
     querySelector:s=>s==='#header'?header:s==='#local'?local:null
   };
 
-  const {navItem,relationPill,delegationJobRow,top,timeline}=await import('./view.mjs');
+  const {navItem,relationPill,delegationJobRow,top,timeline,approvalRows}=await import('./view.mjs');
+  const group={active:true,recentRoom:{roomId:'rm_12345678',round:3}};
+  assert.equal(approvalRows(group)[0].textContent,'放行本次本地开发');
+  const confirmationRow=approvalRows(group,{scope:''})[0];
+  assert.match(confirmationRow.textContent,/#12345678 · 第 3 轮.*push.*merge.*publish.*30 分钟.*确认放行/);
+  for(const state of ['pending','claimed']){
+    const id=uid();
+    group.localApprovals=[{id,state,roomId:group.recentRoom.roomId,approvedRound:3}];
+    const [bar]=approvalRows(group);
+    assert.match(bar.textContent,state==='pending'?/等待认领/:/开发中/);
+    assert.equal(bar.children.at(-1).attrs['data-do'],'approval-revoke');
+    assert.equal(bar.children.at(-1).attrs['data-id'],id);
+  }
   const xss='<img src=x onerror=alert(1)>';
   const a={id:uid(),name:'Core',active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};
   const b={id:uid(),name:xss,active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};

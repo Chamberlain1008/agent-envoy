@@ -1158,3 +1158,29 @@ test('Codex helper opens an own-main receipt route with redacted counts',async t
     assert.match((await runCli(home,command)).stdout,/helper #.* → Alpha Main · online · pending receipts 1/);
   }
 });
+
+test('approve only via online admin, dry run, URI, locked round, list and revoke',async t=>{
+  const home=makeHome(t),dir=join(home,'.local/state/envoy-pair');
+  const cli=async(...args)=>(await runCli(home,['approve',...args,'--json'])).json;
+  assert.equal((await cli('list')).status,'PANEL_OFFLINE');
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const wakes=[],fake=async()=>true;
+  const desk=new Desk(dir,()=>({codex:[{id:C1}],agy:[{id:A1}]}),fake,fake,fake,undefined,fake,undefined,
+    {enqueueApproval:async(...args)=>{wakes.push(args);return true}});
+  desk.set({action:'create',revision:desk.revision,name:'demo',codex:C1,agy:A1,start:true});
+  const {rpc}=servers(desk,0);
+  rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+  t.after(()=>{rpc.close();return desk.close()});
+  const {roomUri}=await desk.handle({role:'agy',id:A1,op:'open',topic:'example',content:'private body'});
+  assert.equal((await cli(roomUri,'--round','2')).status,'ROUND_MISMATCH');
+  assert.equal((await cli(roomUri,'--dry-run','--group','demo')).status,'DRY_RUN');
+  assert.equal(wakes.length,0);
+  const grant=await cli(roomUri,'--round','1','--scope','limited scope');
+  assert.equal(grant.status,'APPROVED');
+  assert.deepEqual(wakes,[[C1,grant.id]]);
+  const list=await cli('list');
+  assert.equal(list.rooms[0].approvalState,'pending');
+  assert.doesNotMatch(JSON.stringify(list),/private body|limited scope/);
+  assert.equal((await cli('revoke',list.rooms[0].roomId)).status,'REVOKED');
+  assert.equal((await cli('list')).approvals.length,0);
+});

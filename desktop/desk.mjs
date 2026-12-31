@@ -1,3 +1,4 @@
+import {Approvals} from './approvals.mjs';
 import {delegate,deliverTargets,delegationJobs,invalidateDelegates,pendingDelegates} from './delegates.mjs';
 import {randomUUID} from 'node:crypto';
 import {PACKAGE_VERSION} from '../dist/server.js';
@@ -38,10 +39,12 @@ export class Desk{
     try{
       if(options?.panel)invalidateDelegates(dir,this.registry.groups,this.registry.recent,this.registry.delegates);
     }catch(e){this.registry.releasePanelLock();throw e}
+    this.approvals=new Approvals(this,options?.enqueueApproval);
     this.list=list;
     this.make=binding=>{
       const pair=new Pair(dir,list,notify,enqueue,{binding,queueConsult,queueReview,alert});
       pair.panelPort=()=>this.panelPort?.();
+      pair.approvals=this.approvals;
       pair.available=available;
       pair.onChange=()=>this.changed();
       return pair;
@@ -58,6 +61,7 @@ export class Desk{
       const p=this.pairs.get(g.id),kinds=[];
       if(p.active){
         if(p.queueFailure||pendingJobs(dir,g.key))kinds.push('tasks');
+        if(this.approvals.active(g.id).some(a=>a.state==='pending'))kinds.push('local_dev_approval');
         pendingSession(p,kinds,now,true);
         if(p.files.hasLive(now))kinds.push('files');
         if(p.images.hasLive(now))kinds.push('images');
@@ -105,6 +109,7 @@ export class Desk{
         if(publicKey)peerStalled={role:rawStall.role,key:publicKey,stalledSec:rawStall.stalledSec};
       }
       return {id:g.id,...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
+        ...(p.active?{recentRoom:p.recentRoom(),localApprovals:this.approvals.summaries(g.id)}:{}),
         events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late,reverse:p.reverse.status(),verified:!!p.probe?.verified,
         ...(peerActivity?{peerActivity}:{}),...(peerStalled?{peerStalled}:{})};
     })};
@@ -351,6 +356,7 @@ export class Desk{
     const {id,role,op}=request;
     const group=membership(this.registry.groups,role,id);
     const pair=this.pairs.get(group?.id);
+    if(op==='review'&&this.approvals.tickets.has(request.ticket))return this.approvals.claim(pair,request);
     if(!pair){
       if(op==='doctor')return {status:!validId(id)?'NO_THREAD_ID':'NOT_MAIN',role};
       throw Error(op==='note'?'INVALID_TICKET':'NOT_MAIN');

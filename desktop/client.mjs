@@ -51,11 +51,12 @@ export function panelHealth(path=socketPath){
 }
 export async function call(role,id,args,path=socketPath){
   const wake=args.op==='delegate'&&['accept','claim'].includes(args.action)||args.op==='review'||args.op==='note'||args.op==='tasks'&&args.action==='claim';
+  if(['read','wait'].includes(args.op))return {...await invoke(role,id,args,path),writesAllowed:false};
   if(!wake)return invoke(role,id,args,path);
   // Include bridge refusals (expired tickets, stale claims, busy pairs).
   const out=await invoke(role,id,args,path).catch(()=>({status:'PANEL_OFFLINE',isError:true}));
   if(!out.isError)return out;
-  return {...out,instruction:'Stop. Do not resend.'+(out.instruction?' '+out.instruction:'')};
+  return {...out,...(args.op==='review'?{writesAllowed:false}:{}),instruction:'Stop. Do not resend.'+(out.instruction?' '+out.instruction:'')};
 }
 async function invoke(role,id,args,path){
   if(typeof id!=='string'||!uuid.test(id))return {status:'NO_THREAD_ID',role,isError:true};

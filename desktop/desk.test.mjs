@@ -8,7 +8,7 @@ import {Desk} from './desk.mjs';
 import {Pair} from './pair.mjs';
 import {handoff,deltaBrief} from './handoff.mjs';
 import {pump} from './tasks.mjs';
-import {enqueueConsult,enqueueReview} from './codex-queue.mjs';
+import {enqueueApproval,enqueueConsult,enqueueReview} from './codex-queue.mjs';
 
 function fixture(t,legacy){
   const root=mkdtempSync(join(tmpdir(),'envoy-groups-'));
@@ -1484,4 +1484,104 @@ test('expired reverse work does not block edits or mutate a preview',t=>{
   assert.equal(p.reverse.pending,null);
   assert.equal(receipt.closed,'review_expired');
   assert.equal(p.reverse.backlog.length,0);
+});
+
+test('one-shot approval supersedes only this reverse review and ends on Codex send',async t=>{
+  const f=reverseTest(t),wakes=[];
+  f.d.approvals.wake=async(...args)=>{wakes.push(args);return true};
+  simulateEndOfWait(f.p);
+  const ask=args=>handoff({...args,wait_reply_sec:5},a=>f.exec(f.g[0],a.op,a),'agy');
+  const {roomUri:room_uri}=await ask({topic:'local',content:'implement',max_rounds:4});
+  const {lease}=await f.reply();
+  await f.reply({lease,content:'risk, waiting for approval'});
+  assert.equal((await ask({room_uri,expected_round:2,content:'confirmed'})).round,3);
+  const grant={action:'grant',target:room_uri,round:3,scope:'only tests'};
+  const {id:ticket}=await f.d.approvals.admin(grant);
+  assert.deepEqual(wakes,[[f.c[0],ticket]]);
+  await assert.rejects(f.d.approvals.admin(grant),/ALREADY_APPROVED/);
+  assert.equal((await f.exec(f.c[0],'read',{room_uri})).writesAllowed,false);
+  for(const id of [f.c[2],f.g[0],f.c[1],f.c[5]]){
+    const r=await f.exec(id,'review',{ticket});
+    assert.equal(r.status,'APPROVAL_DENIED');assert.equal(r.writesAllowed,false);
+  }
+  assert.ok(f.d.reloadBlockers()[0].kinds.includes('local_dev_approval'));
+  assert.ok(!JSON.stringify(f.d.status()).includes(grant.scope));
+  assert.ok(!readFileSync(join(f.root,'groups.json'),'utf8').includes(ticket));
+  const [r,collision]=await Promise.all([f.reply({ticket}),f.reply({ticket})]);
+  assert.equal(collision.status,'APPROVAL_USED');assert.equal(collision.writesAllowed,false);
+  assert.equal(r.status,'APPROVED_LOCAL_DEV');assert.equal(r.writesAllowed,'local_dev_only');
+  assert.equal(r.room.messages.length,3);assert.equal(r.approval.scope,grant.scope);
+  assert.deepEqual(r.approval.forbidden,['git_push','merge_to_main','publish_or_release','out_of_workspace_edits','secrets_or_config_exfiltration','external_side_effects']);
+  assert.ok(!f.d.reloadBlockers().some(x=>x.kinds.includes('local_dev_approval')));
+  const replay=await f.reply({ticket});
+  assert.equal(replay.status,'APPROVAL_USED');assert.equal(replay.writesAllowed,false);
+  const done=await f.exec(f.c[0],'send',{room_uri,expected_round:3,content:'tests passed',mode:'done',next_turn:'done'});
+  assert.equal(done.status,'SENT');
+  const a=f.d.approvals.tickets.get(ticket);
+  assert.equal(a.state,'completed');assert.equal(a.scope,undefined);
+  assert.equal((await f.reply({ticket})).status,'APPROVAL_USED');
+  await assert.rejects(f.d.approvals.admin({...grant,round:4}),/ROOM_CLOSED/);
+});
+
+test('approval locks round including later closure, rejects unsafe scope and expires without delivery',async t=>{
+  const f=reverseTest(t);
+  f.d.approvals.wake=async()=>false;
+  const {roomUri:room_uri}=await ping(f,0);
+  const grant={action:'grant',target:room_uri,scope:'test only',ttl:5};
+  for(const scope of ['a\nb','password=hidden','a'.repeat(201),'a@example.com'])
+    await assert.rejects(f.d.approvals.admin({...grant,scope}),/^Error: CHECK_CONTENT$/);
+  await assert.rejects(f.d.approvals.admin({...grant,ttl:4}),/BAD_TTL/);
+  await assert.rejects(f.d.approvals.admin({...grant,target:'envoy://github/abc'}),/ROOM_NOT_FOUND/);
+  const issue=async()=>{
+    const out=await f.d.approvals.admin(grant);
+    assert.equal(out.wakeStatus,'NOT_DELIVERED');
+    return f.d.approvals.tickets.get(out.id);
+  };
+  const expired=await issue();expired.expiresAt=0;
+  assert.equal((await f.reply({ticket:expired.id})).status,'APPROVAL_EXPIRED');
+  assert.equal(expired.scope,undefined);
+  const old=await issue();
+  await f.exec(f.g[0],'send',{room_uri,expected_round:1,content:'review'});
+  const next=await issue();
+  assert.equal(old.state,'revoked');assert.equal(old.scope,undefined);
+  await f.exec(f.c[0],'send',{room_uri,expected_round:2,content:'next'});
+  const locked=await issue();
+  assert.equal(locked.approvedRound,3);assert.equal(next.state,'revoked');
+  await f.exec(f.g[0],'send',{room_uri,expected_round:3,content:'extra',mode:'done',next_turn:'done'});
+  const r=await f.reply({ticket:locked.id});
+  assert.equal(r.status,'APPROVAL_STALE_ROUND');assert.equal(r.writesAllowed,false);
+  assert.equal(locked.state,'revoked');assert.equal(locked.scope,undefined);
+  assert.deepEqual(f.d.approvals.active(),[]);
+});
+
+for(const action of ['pause','replace','remove','revoke','restart'])test('approval erased on '+action,async t=>{
+  const f=fixture(t),group=f.create(0),p=f.d.pairs.get(group);
+  p.schedule=()=>{};clearTimeout(p.timer);
+  f.d.approvals.wake=async()=>true;
+  const {roomUri:target}=await ping(f,0);
+  const grant={action:'grant',target,group,scope:'scoped'};
+  const {id:ticket}=await f.d.approvals.admin(grant);
+  const a=f.d.approvals.tickets.get(ticket);
+  if(action==='replace')assert.equal(f.d.editMembers({group,action:'replace',side:'agy',chat:f.g[1]}).changed,true);
+  else if(action==='revoke')await f.d.approvals.admin({action,target:ticket});
+  else if(action==='restart'){await f.d.close();f.restart()}
+  else{
+    f.set('pause',{id:group});
+    await assert.rejects(f.d.approvals.admin(grant),/PAIR_PAUSED/);
+    if(action==='remove')f.set('remove',{id:group});
+  }
+  assert.equal(a.state,'revoked');assert.equal(a.scope,undefined);
+  assert.deepEqual(f.d.approvals.active(),[]);
+  assert.ok(!f.d.reloadBlockers().some(x=>x.kinds.includes('local_dev_approval')));
+  if(action==='revoke')assert.equal((await f.exec(f.c[0],'review',{ticket})).status,'APPROVAL_REVOKED');
+});
+
+test('approval queue is a fixed locator only',async()=>{
+  const id=randomUUID(),ticket=randomUUID();
+  assert.equal(await enqueueApproval(id,ticket,(_file,args,_options,cb)=>{
+    assert.deepEqual(args,['queue','--thread',id,'--message',
+      `Envoy 本机开发单次授权已放行，请用 agent_envoy_local 的 envoy_review(ticket="${ticket}") 读取授权范围与房间内容并按约束开工（用户新任务优先）。`]);
+    cb(null,'Queued message for thread '+id+'.');
+  }),true);
+  assert.throws(()=>enqueueApproval(id,'invalid'),/INVALID_WAKE/);
 });

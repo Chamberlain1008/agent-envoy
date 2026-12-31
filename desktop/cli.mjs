@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const RUNTIME_DESKTOP_FILES = [
   'access.mjs',
+  'approvals.mjs',
   'analytics.mjs',
   'app.js',
   'catalog.mjs',
@@ -104,6 +105,10 @@ macOS Desktop dual-window edition (Codex <-> Antigravity).
 Requires macOS, non-root user, default HOME, and Node.js >= 22.13.
 
 Subcommands:
+  approve <room_id|envoy://local/...> [--group <id|name>] [--round <n>] [--scope <text>] [--ttl <5..60>] [--dry-run] [--json]
+  approve list [--group <id|name>] [--json]
+  approve revoke <room_id|approval_id> [--json]
+      Owner only. One local development turn, 30 minutes by default. Never push, merge or publish.
   doctor [--json]
       Check SQLite catalog counts, agentapi, disk, socket length, install mode, and panel status.
   install [--yes] [--pair-latest] [--name <name>] [--no-reverse] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
@@ -200,6 +205,7 @@ const FLAG_SPECS = {
     bool: ['--auto', '--latest', '--no-reverse', '--no-start', '--allow-local-repo', '--repo', '--json'],
     value: ['--codex', '--agy', '--name'],
   },
+  approve: { bool: ['--dry-run','--json'], value: ['--group','--round','--scope','--ttl'] },
   access: { bool: ['--json'], value: ['--repo'] },
   start: { bool: ['--json'], value: [] },
   pause: { bool: ['--json'], value: [] },
@@ -245,7 +251,7 @@ function parseCommandArgs(cmd, rest) {
         if (val === undefined || (eq < 0 && val.startsWith('--'))) {
           throw new CliError('USAGE', `Missing value for ${name}.`);
         }
-        if (cmd.includes(' ') && flags[name] !== undefined) throw new CliError('USAGE', 'Duplicate option.');
+        if ((cmd.includes(' ') || cmd === 'approve') && flags[name] !== undefined) throw new CliError('USAGE', 'Duplicate option.');
         flags[name] = val;
         continue;
       }
@@ -270,7 +276,7 @@ function parseCommandArgs(cmd, rest) {
   if (['start', 'pause', 'access'].includes(cmd) && positionals.length !== 1) {
     throw new CliError('USAGE', `${cmd} requires exactly one <id-or-name> argument.`);
   }
-  if (!['start', 'pause', 'access'].includes(cmd) && positionals.length > 0) {
+  if (!['start', 'pause', 'access', 'approve'].includes(cmd) && positionals.length > 0) {
     throw new CliError('USAGE', `Unexpected argument: ${positionals[0]}`);
   }
   if (cmd === 'access') {
@@ -507,11 +513,12 @@ async function callAdmin(info, op, extra = {}) {
   const payload = { op, ...(info.generation ? { generation: info.generation } : {}), ...extra };
   let resp;
   try {
-    resp = await socketPost(info.socketPath, '/admin', payload);
+    resp = await socketPost(info.socketPath, '/admin', payload, op === 'approve' ? 15000 : 4000);
   } catch (e) {
     if (['ENOENT', 'ECONNREFUSED'].includes(e?.code)) {
       const socket = statSafe(info.socketPath);
       if (socket && !socket.isSocket()) throw new CliError('PANEL_UNREACHABLE');
+      if (op === 'approve') return { online:false };
       if (statSafe(join(info.pairDir, 'registry-lock.sqlite'))) {
         checkPrivateDir(info.pairDir);
         const { assertOffline } = await import('./profiles.mjs');
@@ -1980,6 +1987,32 @@ function delegateReadiness(configured) {
     reloadRequired:'unknown', roundTripVerified:'unverified',
     nextStep:'Run envoy_doctor in Codex. If envoy_delegate is missing, refresh only agent_envoy_local in Codex.' };
 }
+async function cmdApprove(home, flags, args) {
+  const action = args[0] === 'list' ? 'list' : args[0] === 'revoke' ? 'revoke' : 'grant';
+  if (args.length !== (action === 'revoke' ? 2 : 1) ||
+      (action !== 'grant' && Object.keys(flags).some(k => k !== '--json' && !(action === 'list' && k === '--group'))))
+    throw new CliError('USAGE');
+  const number = key => {
+    if (flags[key] === undefined) return;
+    if (!/^\d+$/.test(flags[key])) throw new CliError('USAGE');
+    return Number(flags[key]);
+  };
+  const probe = await callAdmin(await discoverInstall(home), 'approve', {
+    action, target:args.at(-1), group:flags['--group'], dryRun:!!flags['--dry-run'],
+    scope:flags['--scope'], round:number('--round'), ttl:number('--ttl')
+  });
+  if (!probe.online) throw new CliError('PANEL_OFFLINE');
+  if (!probe.adminSupported || probe.status === 'BAD_ACTION') throw new CliError('RELOAD_REQUIRED');
+  if (probe.error) throw new CliError(probe.status);
+  const edit = probe.data.edit;
+  const lines = action === 'list' ? [
+    ...edit.rooms.map(r => [r.groupName,r.roomId,'R'+r.round,r.approvalState ?? 'open'].join(' · ')),
+    ...edit.approvals.map(a => [a.id,a.roomId,'R'+a.approvedRound,a.state,new Date(a.expiresAt).toISOString()].join(' · '))
+  ] : [edit.status+' · #'+edit.roomId.slice(3,11)+' · R'+edit.approvedRound+' · '+new Date(edit.expiresAt).toISOString(),
+    edit.id || '', 'Local edits and tests only. No push, merge or publish.'];
+  emit({ok:true,...edit},!!flags['--json'],lines);
+}
+
 async function cmdDelegate(home, action, flags) {
   const info = await discoverInstall(home);
   if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED');
@@ -2108,6 +2141,7 @@ export async function runDesktopCli(args = []) {
     if (args[0] === 'delegate') return await cmdDelegate(home, args[1], flags);
     if (nested) return await cmdMembers(home, cmd, flags);
     switch (cmd) {
+      case 'approve': return await cmdApprove(home, flags, positionals);
       case 'doctor':
         await cmdDoctor(home, flags);
         return;

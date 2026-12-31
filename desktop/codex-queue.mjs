@@ -32,3 +32,7 @@ export function enqueueDelegate(id,job,action,run=execFile){
   const [event,verb]=action==='accept'?['跨组委派任务','接单']:['跨组回执已到','认领'];
   return submit(id,`Envoy ${event}，请用 agent_envoy_local 的 envoy_delegate(action="${action}", job_id="${job}") ${verb}并按返回指引处理（用户新任务优先）。`,run);
 }
+export function enqueueApproval(id,ticket,run=execFile){
+  if(!committed()||!uuid.test(id)||!uuid.test(ticket))throw Error('INVALID_WAKE');
+  return submit(id,`Envoy 本机开发单次授权已放行，请用 agent_envoy_local 的 envoy_review(ticket="${ticket}") 读取授权范围与房间内容并按约束开工（用户新任务优先）。`,run);
+}

@@ -178,14 +178,50 @@ export class Pair {
       engine:new EnvoyEngine({transports:{local:new LocalTransport(join(this.dir,this.pair.key))}})};
   }
   activate({tasks,engine}){
-    this.latestUri=undefined;this.counts=new ReadCounts();
+    this.roomSummaries=null;this.latestUri=undefined;this.counts=new ReadCounts();
     this.tasks=tasks;this.engine=engine;this.nextRecovery=0;this.deferred=false;this.retryHead=null;
     this.revision=randomUUID();this.active=true;this.hosts.clear();this.stall.clear();this.childActivity=null;
     this.reverse.arm();
     this.record('start');this.schedule();
   }
+  locate(id){
+    try{
+      const base=join(this.dir,this.pair.key),root=join(base,'rooms');
+      privateDir(base);privateDir(root);
+      return roomLocator(root,id);
+    }catch{}
+  }
+  // Status polling reuses summaries. Issuance and claims always reread the room.
+  recentRoom(){
+    this.roomSummaries??=this.openRooms();
+    return this.roomSummaries[0]??null;
+  }
+  roomWritten(result,role){
+    this.roomStats.wrote(result,role);
+    this.roomSummaries=null;
+  }
+  openRooms(){
+    const rows=[];
+    try{
+      const base=join(this.dir,this.pair.key),root=join(base,'rooms');
+      privateDir(base);privateDir(root);
+      const dir=opendirSync(root);
+      try{
+        for(let e;e=dir.readSync();){
+          if(!e.isDirectory()||!/^rm_[a-f0-9]{24}$/.test(e.name))continue;
+          try{
+            const r=roomLocator(root,e.name);
+            if(r&&r.latestMode!=='done'&&r.currentRound<r.maxRounds)
+              rows.push({roomId:e.name,round:r.currentRound,updatedAt:privateDir(join(root,e.name,'messages')).mtimeMs});
+          }catch{}
+        }
+      }finally{dir.closeSync()}
+    }catch{}
+    return rows.sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,20);
+  }
   pause(){
     check(!this.busy,'BUSY');
+    this.approvals?.pause(this.pair.id);
     this.pendingWake?.abort();this.pendingWake=null;
     const cleanup=this.preview.close();
     this.latestUri=undefined;this.active=false;this.deferReturns=false;this.revision=randomUUID();
@@ -480,6 +516,7 @@ export class Pair {
     let result;
     try{result=await this.dispatch(request,signal)}
     catch(e){if(observe())meter.note(uri,'failedCalls');throw e}
+    if(request.op==='read'||request.op==='wait')result.writesAllowed=false;
     const view=result.room??result;
     if(meter===this.roomStats&&this.active&&!result.isError&&room.test(view.roomUri)&&
        view.currentRound&&!view.anomalies?.length)this.latestUri=view.roomUri;
@@ -737,7 +774,8 @@ export class Pair {
       }
       if(!['SENT','OPENED'].includes(result.status))return {status:result.status,isError:true};
       this.latestUri=result.roomUri;
-      this.roomStats.wrote(result,role);
+      if(op==='send'&&role==='codex')this.approvals?.complete(this.pair.id,result.roomUri);
+      this.roomWritten(result,role);
       this.files.bind(file,result,role);
       this.images.bind(image,result,role);
       const parsed=parseHandoffV2(a.content);

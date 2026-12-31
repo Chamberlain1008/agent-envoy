@@ -533,3 +533,19 @@ test('analytics uses preview security gates, strict input and read-only group sc
   assert.doesNotMatch(await (await get()).text(),/analytics-topic|envoyTotalTokens/);
   assert.doesNotMatch(await (await fetch(origin+'/list',{headers})).text(),/envoyTotalTokens/);
 });
+
+test('approval POST requires same-origin headers, session and reviewed round',async t=>{
+  const {d,g,post,make,origin,headers}=await setup(t);
+  d.approvals.wake=async()=>true;
+  const {selected:group}=await (await post(make(0))).json();
+  const {roomUri:target}=await g(0,{op:'open',topic:'test',content:'private'});
+  const payload={action:'grant',group,revision:d.revision,target,round:1};
+  const submit=(h,body=payload)=>fetch(origin+'/pair/approve',{headers:h,method:'POST',body:JSON.stringify(body)});
+  const valid={...headers,'sec-fetch-site':'same-origin'};
+  for(const h of [headers,{...valid,Origin:'https://example.com'},{...valid,'x-envoy-panel':''},{...valid,Origin:''}])
+    assert.equal((await submit(h)).status,403);
+  assert.equal(d.approvals.tickets.size,0);
+  const out=await (await submit(valid)).json();
+  assert.equal(out.status,'APPROVED');
+  assert.equal((await (await submit(valid,{...payload,action:'revoke',target:out.id})).json()).status,'REVOKED');
+});

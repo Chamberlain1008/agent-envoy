@@ -341,6 +341,9 @@ export const eventNames={
   superseded:'旧版本已挂起',context_mismatch:'上下文变化，已挂起',held:'挂起任务',checkpoint_changed:'版本变化，已挂起',queue_error:'任务队列读取异常'
 };
 export const errors={
+  ROUND_MISMATCH:'房间轮次已更新，请重新核对。',CHECK_CONTENT:'请检查范围备注，移除敏感内容或控制字符。',
+  ROOM_CLOSED:'房间已关闭。',ROOM_NOT_FOUND:'找不到这个本机房间。',ALREADY_APPROVED:'本轮已放行，请查看当前状态。',
+  APPROVAL_DENIED:'放行已失效，请重新核对。',
   REVIEW_UNAVAILABLE:'当前版本不支持 AGY 主动通知，请重新加载 Envoy。',
   NOTHING_TO_RESTORE:'没有待恢复的组合，请刷新页面。',STALE_PANEL:'另一窗口已更新组合，请核对后重试。',BAD_NAME:'请输入 1 到 48 个字符的组合名。',
   CHAT_IN_USE:'有对话已被占用，请重新选择。',STALE_CHAT:'部分对话已不在列表中，请刷新并检查主对话。',

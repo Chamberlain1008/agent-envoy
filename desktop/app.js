@@ -1,5 +1,5 @@
 import {states,roles,helperToast,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt,ranked,partitionSidebarGroups,restoreSignature,countOpen} from './ui.mjs';
-import {$,ensureNode,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
+import {approvalRows,$,ensureNode,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
 const session=$('meta[name=session]').content;
 const modal=ensureNode('#modal',()=>el('dialog',{id:'modal','aria-labelledby':'dialogTitle'}),node=>document.body.append(node));
@@ -342,6 +342,19 @@ function go(id,anchor){
   target.classList.add('located');
   setTimeout(()=>target.classList.remove('located'),2600);
 }
+let confirmation;
+async function submitApproval(payload){
+  if(busy)return;
+  busy=true;stopWatch();document.body.classList.add('saving');
+  try{
+    const {data}=await api('/pair/approve',{payload,signal:AbortSignal.timeout(15000)});
+    confirmation=null;notice('');
+    if(data.status==='APPROVED_WAKE_FAILED')notice('已放行，唤醒未确认。可撤回或用 desktop approve list 查看票据。');
+    else toast(data.status==='REVOKED'?'已撤回放行':'已放行，已排队通知 Codex');
+  }finally{
+    busy=false;document.body.classList.remove('saving');tag=null;watch();
+  }
+}
 function render(){
   if(!state.revision)return;
   const g=current(),row=draft||g;
@@ -354,6 +367,9 @@ function render(){
   top(g,draft,state.groups,state.delegates);
   const content=contentNode();
   const panel=members(row,list,!!draft,now);
+  if(confirmation&&(draft||!g?.active||confirmation.group!==g.id||confirmation.revision!==state.revision||
+    confirmation.target!==g.recentRoom?.roomId||confirmation.round!==g.recentRoom?.round||
+    g.localApprovals?.some(a=>a.roomId===confirmation.target)))confirmation=null;
   if(promptScope&&!promptTargetMatches(promptScope,draft?null:g))expirePrompt();
   if(!draft&&g.active&&!promptScope)writePrompt(g);
   else if(promptScope&&(promptScope.deferReturns!==g.deferReturns||
@@ -377,7 +393,11 @@ function render(){
         btn('save-start','保存并开始','play','primary',{disabled:!can})));
     if(nameFocus){input.focus();input.setSelectionRange(cursor,cursor)}
   }else{
-    content.replaceChildren(panel);
+    content.replaceChildren(panel,...approvalRows(g,confirmation));
+    if(confirmation&&focus?.id==='approvalScope'){
+      const input=$('#approvalScope');
+      input.focus({preventScroll:true});input.setSelectionRange(cursor,cursor);
+    }
     if(!g.active)content.prepend(el('div.sectionheading',el('h2','协作成员'),el('span.grow'),btn('edit','编辑组合','edit','plain')));
   }
   if(key&&!modal.open&&!focus.isConnected){
@@ -611,6 +631,12 @@ function perform(button){
   const g=current(),rev=state.revision;
   const row=g?.queue.find(t=>t.id===id);
   switch(action){
+    case 'approval-open':
+      confirmation={action:'grant',revision:rev,group:g.id,target:g.recentRoom.roomId,round:g.recentRoom.round,scope:''};
+      render();$('#approvalScope')?.focus();return;
+    case 'approval-cancel':confirmation=null;render();return;
+    case 'approval-confirm':return confirmation&&submitApproval(confirmation);
+    case 'approval-revoke':return submitApproval({action:'revoke',revision:rev,group:g.id,target:id});
     case 'toggle':
       if(tiny.matches)document.body.classList.toggle('drawer');
       else localStorage.setItem('envoy.collapsed',document.body.classList.toggle('collapsed')?'yes':'no');

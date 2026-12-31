@@ -41,6 +41,13 @@ export class ReverseReviews{
     if(t.room)this.pair.receipts.closeReview(t.room,event,t.round);
     this.pair.record(event,'codex',t.round);
   }
+  releaseRoom(uri){
+    for(const t of this.backlog.filter(x=>x.room===uri)){
+      this.backlog.splice(this.backlog.indexOf(t),1);
+      this.dropQueued(t,'review_revoked');
+    }
+    if(this.pending?.room===uri)this.finish('review_revoked');
+  }
   revokeBacklog(){
     for(const t of this.backlog.splice(0))this.dropQueued(t,'review_revoked');
   }
@@ -274,7 +281,7 @@ export class ReverseReviews{
         mode:closing?'done':'read_only',nextTurn:closing?'done':'peer',content:a.content.trim()});
       ok=out.status==='SENT'&&out.round===nextRound;
       ensure(ok,'INVALID_REVIEW');
-      p.roomStats.wrote(out,'codex');
+      p.roomWritten(out,'codex');
       p.latestUri=t.room;
       return {status:'REPLIED',instruction:summary};
     }finally{this.finish(ok?'review_done':'review_invalid')}

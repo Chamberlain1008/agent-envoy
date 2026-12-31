@@ -374,3 +374,23 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpan
   }
   return region;
 }
+
+export function approvalRows(group,confirmation){
+  if(!group?.active)return [];
+  const {recentRoom:r,localApprovals:active=[]}=group;
+  const label=(id,n)=>'房间 #'+id.slice(3,11)+' · 第 '+n+' 轮';
+  const rows=active.map(a=>el('div.approval.granted',
+    el('span','已放行本次本地开发 · '+label(a.roomId,a.approvedRound)+' · '+(a.state==='pending'?'等待认领':'开发中')),
+    btn('approval-revoke','撤回',null,'plain',{'data-id':a.id})));
+  if(!r||active.some(a=>a.roomId===r.roomId))return rows;
+  if(!confirmation)rows.push(el('div.approval',btn('approval-open','放行本次本地开发',null,'plain')));
+  else{
+    const input=el('input',{id:'approvalScope',maxlength:200,autocomplete:'off',placeholder:'范围备注（可选）','aria-label':'范围备注'});
+    input.value=confirmation.scope;
+    input.oninput=()=>{confirmation.scope=input.value};
+    rows.push(el('div.approval.confirming',
+      el('span',label(r.roomId,r.round)+' · 仅限本地改码与本地测试，严禁 push / merge / publish，单次有效，30 分钟过期'),
+      input,btn('approval-cancel','取消',null,'plain'),btn('approval-confirm','确认放行',null,'secondary')));
+  }
+  return rows;
+}

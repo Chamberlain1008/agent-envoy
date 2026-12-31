@@ -215,6 +215,16 @@ export function servers(pair,port=48773,options={}){
         return res.end(body);
       }
       if(req.headers['x-envoy-panel']!==csrf)return json(res,{},403);
+      if(req.url==='/pair/approve'){
+        if(req.method!=='POST'||req.headers.origin!=='http://'+host||
+           req.headers['sec-fetch-site']!=='same-origin'||req.headers['content-type']!=='application/json')
+          return json(res,{},403);
+        const data=await input(req,4096);
+        if(reloading||!committed())return json(res,{},503);
+        if(!data.revision||!data.group||!['grant','revoke'].includes(data.action)||
+           (data.action==='grant'&&!Number.isInteger(data.round)))throw Error('BAD_ACTION');
+        return json(res,await pair.approvals.admin(data));
+      }
       if(req.url==='/pair/preview-reply'||req.url==='/pair/analytics'){
         if(req.method!=='POST'||req.headers.origin!=='http://'+host||
            req.headers['sec-fetch-site']!=='same-origin'||req.headers['content-type']!=='application/json')
@@ -255,6 +265,7 @@ export function servers(pair,port=48773,options={}){
       if(admin){
         if(!data||typeof data!=='object'||Array.isArray(data))throw Error('BAD_ACTION');
         if(data.op==='status')return json(res,{status:'ONLINE',...pair.status(),pid:process.pid,supervised});
+        if(data.op==='approve')return json(res,{status:'ONLINE',edit:await pair.approvals.admin(data)});
         if(data.op==='delegates')return json(res,{status:'ONLINE',edit:pair.editDelegates(data)});
         if(data.op==='members'){
           const edit=pair.editMembers(data);

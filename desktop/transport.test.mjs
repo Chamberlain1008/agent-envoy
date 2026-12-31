@@ -557,3 +557,27 @@ for(const role of ['codex','agy'])test(role+' first Codex helper refreshes only 
  const enc=encodingForModel('gpt-4o');
  t.diagnostic('Codex helper default '+tools.length+' tools, '+enc.encode(JSON.stringify(tools)).length+' o200k_base tokens');
 });
+
+test('one-shot approval through stdio uses host identity and ignores model-provided IDs',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'ea-')),dir=join(home,'.local/state/envoy-pair');
+  const codex=randomUUID(),agy=randomUUID(),helper=randomUUID(),fake=async()=>true;
+  const d=new Desk(dir,()=>({codex:[{id:codex},{id:helper}],agy:[{id:agy}]}),fake,fake,fake,undefined,fake,undefined,{enqueueApproval:fake});
+  d.set({revision:d.revision,action:'create',name:'approval',codex,agy,start:true,helpers:{codex:[helper],agy:[]}});
+  const {rpc}=servers(d,0);
+  rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+  const client=new Client({name:'envoy-approval-test',version:'1'});
+  t.after(async()=>{await client.close();rpc.close();await d.close();rmSync(home,{recursive:true,force:true})});
+  await client.connect(new StdioClientTransport({command:process.execPath,
+    args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),'codex'],env:{HOME:home}}));
+  const {roomUri}=await d.handle({role:'agy',id:agy,op:'open',topic:'test',content:'local change'});
+  const {id:ticket}=await d.approvals.admin({action:'grant',target:roomUri});
+  const invoke=async(threadId,op='review',args={ticket,id:codex})=>JSON.parse((await client.callTool({
+    name:'envoy_'+op,arguments:args,_meta:{threadId}})).content[0].text);
+  for(const id of [helper,randomUUID()]){
+    const error=await invoke(id);
+    assert.equal(error.status,'APPROVAL_DENIED');assert.equal(error.writesAllowed,false);
+  }
+  assert.equal((await invoke(codex,'read',{room_uri:roomUri})).writesAllowed,false);
+  assert.equal((await invoke(codex)).writesAllowed,'local_dev_only');
+  assert.equal((await invoke(codex)).status,'APPROVAL_USED');
+});

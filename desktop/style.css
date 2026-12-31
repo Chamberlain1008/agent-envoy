@@ -1236,3 +1236,19 @@ dialog::backdrop { background: rgba(16, 20, 32, 0.24); }
   .update-badge { font-size: 0; gap: 0; max-width: 35vw; }
   .update-badge span { font-size: 12px; }
 }
+
+.approval {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.approval span { flex: 1 1 200px; }
+.approval.confirming span { flex-basis: 100%; }
+.approval input { flex: 1 1 180px; min-width: 0; max-width: 100%; }
+.approval.granted { background: rgba(222, 147, 32, .12); color: var(--warn); padding: 6px 12px; border-radius: 10px; }
