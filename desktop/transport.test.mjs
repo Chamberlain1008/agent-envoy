@@ -445,6 +445,11 @@ test('disabled helper tools report the saved config and client-specific recovery
  const state=JSON.parse(result.content[0].text).helperReadiness;
  assert.ok(state.configured&&state.configuredOnSide&&state.reloadRequired);
  assert.ok(!state.clientToolsLoaded&&!state.dynamicRefreshAttempted&&!state.listChangedSent);
+ const {tools}=await client.listTools();
+ assert.equal(tools.length,11);
+ assert.ok(tools.some(t=>t.name==='envoy_delegate'));
+ const {encodingForModel}=createRequire(new URL('./meter/package.json',import.meta.url))('js-tiktoken');
+ t.diagnostic('Codex helper receipts only '+tools.length+' tools, '+encodingForModel('gpt-4o').encode(JSON.stringify(tools)).length+' o200k_base tokens');
  assert.match(state.nextStep,/ENVOY_MCP_HELPERS=0.*agent_envoy_local.*Codex/);
 });
 
@@ -518,4 +523,37 @@ test('two synthetic Codex mains use the installed delegate schema over stdio and
  assert.equal(claim.untrustedReply,'verified');
  assert.equal((await send({action:'finish',job_id:receipt.job_id,lease:claim.lease})).status,'FINISHED');
  assert.deepEqual(posts,[[c[1],job_id,'accept'],[c[0],job_id,'claim'],[c[0],receipt.job_id,'claim']]);
+});
+
+for(const role of ['codex','agy'])test(role+' first Codex helper refreshes only applicable tools',async t=>{
+ const home=mkdtempSync(join(tmpdir(),'eh-')),dir=join(home,'.local/state/envoy-pair');
+ const codex=randomUUID(),agy=randomUUID(),helper=randomUUID(),posts=[];
+ const desk=new Desk(dir,()=>({codex:[{id:codex},{id:helper}],agy:[{id:agy}]}),
+   undefined,undefined,undefined,undefined,undefined,undefined,{panel:true,enqueueDelegate:async(...args)=>!!posts.push(args)});
+ const {rpc}=servers(desk,0);
+ t.after(async()=>{rpc.close();await desk.close();rmSync(home,{recursive:true,force:true})});
+ rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+ const group=desk.set({action:'create',name:'Local',codex,agy,start:true,revision:desk.revision}).selected;
+ const client=new Client({name:'helper',version:'1'});
+ await client.connect(new StdioClientTransport({command:process.execPath,
+   args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),role],env:{HOME:home,CODEX_THREAD_ID:helper}}));
+ t.after(()=>client.close());
+ let changes=0;
+ client.setNotificationHandler(ToolListChangedNotificationSchema,()=>changes++);
+ desk.editMembers({action:'add',group,side:'codex',chat:helper});
+ const call=async(name,args={})=>JSON.parse((await client.callTool({name,arguments:args})).content[0].text);
+ const result=await call('envoy_doctor');
+ const {tools}=await client.listTools();
+ assert.equal(changes,1);
+ assert.equal(tools.some(t=>t.name==='envoy_delegate'),role==='codex');
+ assert.equal(result.delegateReadiness.clientToolsLoaded,role==='codex');
+ if(role==='agy')return;
+ assert.deepEqual(result.deliverTargets,[{groupId:group,groupName:'Local',relation:'own_main',active:true}]);
+ assert.equal(result.status,'HELPER');
+ assert.equal((await call('envoy_delegate',{action:'dispatch',id:codex})).status,'NOT_MAIN');
+ assert.equal((await call('envoy_delegate',{action:'deliver',topic:'review',content:'checked',id:codex})).status,'DELIVERED');
+ assert.equal(posts[0][0],codex);
+ const {encodingForModel}=createRequire(new URL('./meter/package.json',import.meta.url))('js-tiktoken');
+ const enc=encodingForModel('gpt-4o');
+ t.diagnostic('Codex helper default '+tools.length+' tools, '+enc.encode(JSON.stringify(tools)).length+' o200k_base tokens');
 });

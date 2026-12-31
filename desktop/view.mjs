@@ -316,7 +316,7 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpan
     return region;
   }
   if(activeDelegations.length){
-    region.append(el('div.delegation-strip',{'aria-label':'在途跨组委派'},...activeDelegations.map(delegationJobRow)));
+    region.append(el('div.delegation-strip',{'aria-label':'在途委派与回执'},...activeDelegations.map(delegationJobRow)));
   }
   if(g.queueError)region.append(el('p.warning','暂时无法读取队列，请不要重复发送。'));
   const jobs=filter?current:g.queue;

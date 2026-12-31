@@ -1,4 +1,4 @@
-import {delegate,delegationJobs,invalidateDelegates,pendingDelegates} from './delegates.mjs';
+import {delegate,deliverTargets,delegationJobs,invalidateDelegates,pendingDelegates} from './delegates.mjs';
 import {randomUUID} from 'node:crypto';
 import {PACKAGE_VERSION} from '../dist/server.js';
 import {normalizePeerAccess} from './access.mjs';
@@ -51,7 +51,9 @@ export class Desk{
   get busy(){return [...this.pairs.values()].some(p=>p.busy||p.pumping)}
   reloadBlockers(){
     const {groups,dir}=this.registry,now=Date.now(),blocked=[];
-    const delegated=new Set(pendingDelegates(dir,now).flatMap(j=>[j.fromGroupId,j.toGroupId]));
+    const pending=pendingDelegates(dir,now);
+    const helpers=new Set(pending.filter(j=>j.fromGroupId===j.toGroupId).map(j=>j.fromGroupId));
+    const delegated=new Set(pending.filter(j=>j.fromGroupId!==j.toGroupId).flatMap(j=>[j.fromGroupId,j.toGroupId]));
     for(const g of groups){
       const p=this.pairs.get(g.id),kinds=[];
       if(p.active){
@@ -61,6 +63,7 @@ export class Desk{
         if(p.images.hasLive(now))kinds.push('images');
         if(p.preview.busy||(p.preview.current&&!p.preview.current.closed))kinds.push('preview');
       }
+      if(helpers.has(g.id))kinds.push('helper_receipt');
       if(delegated.has(g.id))kinds.push('delegate');
       if(kinds.length)blocked.push({groupId:g.id,groupName:g.name,kinds});
     }
@@ -358,6 +361,8 @@ export class Desk{
       finally{if(request.action!=='list')this.changed()}
     }
     const result=await pair.handle(request,signal);
+    if(op==='doctor'&&role==='codex'&&pair.revision===rev&&(id===group.codex||group.helpers.codex.includes(id)))
+      result.deliverTargets=deliverTargets(this,group,id);
     if(pair.active&&pair.revision===rev&&id===group[role]&&!result.isError)pair.hosts.add(role);
     return result;
   }

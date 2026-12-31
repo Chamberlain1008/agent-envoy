@@ -1,6 +1,6 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
-**v0.5.3** · 已允许 A → B 且两组在线时，即使没有先派单，B 的 Codex 主对话也可调用 `envoy_delegate(action="deliver", pair_code, to_group="A", topic, content)`，向 A 交回摘要、核验结果或本地预览链接。回执不授予反向派活、执行命令、改码、合并或发布权限。A 忙时唤醒排队，空闲后用 `claim` 核对不可信内容，再凭 lease 调用 `finish` 或 `hold`。投递未确认时由 A 用 `list` 和 `claim` 找回，勿重发。已接单的任务仍用 `complete`。
+**v0.6.0** · Codex 同端助手可用 `envoy_delegate(action="deliver", topic, content)` 给所属主对话交脱敏回执，`list` 只看自己的未结回执。已授权 A → B 时，B 的主对话也能向 A 交回执。先看 `envoy_doctor` 的 `deliverTargets`，唯一目标可省略 `to_group` 和 `pair_code`。对方忙也照常提交，唤醒会排到本轮结束后。`DELIVERED` 就收尾，`NOT_DELIVERED` 表示已保存但唤醒未确认，请主对话用 `list`、`claim` 找回，勿重发。回执只供核对，不授权执行命令、改文件、合并或发布。已接单任务仍用 `complete`。
 
 每条单向关系最多保留 8 条未结束的独立回执。outcome 默认 done，partial 或 needs_user 必须附 missing 缺项列表。若指定 checkpoint（7–64 位十六进制），claim 和 finish 均需带原值。超过 30 分钟未认领，须经用户确认后带 recheck=true 认领。
 
@@ -178,7 +178,9 @@ agent-envoy desktop pair replace --group "$GROUP" --side agy --chat "$NEW_UUID" 
 
 使用组合 ID 或唯一组名和完整对话 UUID。核对预演后去掉 `--dry-run` 生效。未结任务、迟到回执、反向评审或助手咨询会阻止编辑。暂停组保持暂停，离线组保留原恢复计划。`--no-start` 让变更后的组保持暂停。换绑可指定 `--preview on|off`、`--no-preview`、`--repo on|off`、`--no-reverse`。重复执行相同变更会保留当前权限和记录。
 
-CLI 的 `helperReadiness` 只确认保存状态。客户端内的 `envoy_doctor` 区分全局配置、本侧配置和当前 MCP 进程工具注册状态。发出菜单更新通知不代表宿主已刷新或助手已完成往返。删除最后一位助手后，已注册工具保留到连接重载，权限仍由面板检查。
+`desktop delegate list`、`status` 和 `doctor` 显示跨组授权、助手短编号、通道在线态和待认领数，均不展示回执正文。每名助手最多保留 8 条未结回执，待认领、已认领或暂留满 30 分钟后清除。移除助手、暂停或换绑主对话会使相关回执立即失效。
+
+CLI 的 `helperReadiness` 和 `delegateReadiness` 只确认保存状态。客户端内的 `envoy_doctor` 区分全局配置、本侧配置和当前 MCP 进程工具注册状态。发出菜单更新通知不代表宿主已刷新或助手已完成往返。删除最后一位助手后，已注册工具保留到连接重载，权限仍由面板检查。
 
 当私有 `groups.json` 中任一组合配置了助手时，MCP 启动时会加载 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。首次添加助手后，在目标客户端调用 `envoy_doctor`，当前 MCP 进程会动态注册 `envoy_contacts`、`envoy_consult` 和 `envoy_note`。若菜单未更新，只刷新该客户端的 `agent_envoy_local` 连接，无需重启面板。`ENVOY_MCP_HELPERS=1` 强制启用，设为 `0` 则关闭。
 

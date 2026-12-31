@@ -1134,3 +1134,27 @@ test('install and status surface panelUrl in JSON, text output and nextSteps', a
   assert.equal(manualText.code, 0, manualText.stdout + manualText.stderr);
   assert.match(manualText.stdout, /^Panel URL: http:\/\/127\.0\.0\.1:48773\/$/m);
 });
+
+test('Codex helper opens an own-main receipt route with redacted counts',async t=>{
+  const home=makeHome(t),dir=join(home,'.local/state/envoy-pair');
+  const {catalog}=await import('./catalog.mjs');
+  const desk=new Desk(dir,()=>catalog(home),undefined,undefined,undefined,undefined,undefined,undefined,
+    {panel:true,enqueueDelegate:async()=>true});
+  const group=desk.set({action:'create',revision:desk.revision,name:'Alpha',codex:C1,agy:A1,start:true}).selected;
+  const {rpc}=servers(desk,0);
+  t.after(async()=>{rpc.close();await desk.close()});
+  rpc.listen(join(dir,'bridge.sock'));await once(rpc,'listening');
+  const add=await runCli(home,['helper','add','--group',group,'--side','codex','--chat',C2,'--json']);
+  assert.equal(add.json.delegateReadiness.configured,true);
+  assert.match(add.json.receipt,/deliver/);
+  await desk.handle({role:'codex',id:C2,op:'delegate',action:'deliver',topic:'private topic',content:'private result'});
+  for(const command of [['delegate','list'],['status'],['doctor']]){
+    const {json,stdout}=await runCli(home,[...command,'--json']);
+    assert.equal(json.delegateReadiness.configured,true);
+    assert.equal(json.deliverTargets[0].relation,'own_main');
+    assert.equal(json.helperReceipts[0].active,true);
+    assert.equal(json.helperReceipts[0].pending,1);
+    assert.doesNotMatch(stdout,/private topic|private result/);
+    assert.match((await runCli(home,command)).stdout,/helper #.* → Alpha Main · online · pending receipts 1/);
+  }
+});

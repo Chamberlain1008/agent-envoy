@@ -129,9 +129,10 @@ Subcommands:
       --no-reverse also disables reverse notifications for an existing pair.
   delegate list [--group <id-or-name>] [--json]
   delegate allow|revoke --from <id-or-name> --to <id-or-name> [--dry-run] [--json]
-      One-way read-only Codex Main delegation. Run envoy_doctor in Codex after allowing.
+      List Main routes, helper receipts and pending counts. Allow one-way read-only Main delegation.
   helper list --group <id-or-name> [--dry-run] [--json]
   helper add|remove --group <id-or-name> --side <codex|agy> --chat <uuid> [--dry-run] [--no-start] [--json]
+      Adding a Codex helper enables async deliver to its own Main. Run envoy_doctor to refresh.
   pair replace --group <id-or-name> --side <codex|agy> --chat <uuid> [--old-main-as-helper] [--preview <on|off>|--no-preview] [--repo <on|off>] [--no-reverse] [--no-start] [--dry-run] [--json]
       Exact chat IDs only. Replacement isolates old rooms and defaults to preview on, repo off.
       Idle active groups resume unless --no-start. Check helper tools with envoy_doctor in the target client.
@@ -1227,6 +1228,35 @@ function helperReadiness(configured, side) {
   };
 }
 
+async function receiptTopology(info, groups = [], edges = [], scope) {
+  const byId = new Map(groups.map(g => [g.id, g]));
+  const helpers = groups.filter(g => !scope || scope === g.id).flatMap(g =>
+    (g.helpers?.codex ?? []).map(id => ({ g, id })));
+  let counts = [];
+  if (helpers.length || edges.length) {
+    const { queuedReceipts } = await import('./delegates.mjs');
+    try { counts = queuedReceipts(info.pairDir); } catch { counts = null; }
+  }
+  const pending = (from, to, id) => counts === null ? null :
+    counts.find(j => j.fromGroupId === from && j.toGroupId === to && j.toMain === id)?.pending ?? 0;
+  const helperReceipts = helpers.map(({g,id}) => ({
+    groupId:g.id, groupName:g.name, helperId:id.slice(-8), relation:'own_main',
+    active:!!g.active, pending:pending(g.id,g.id,id)
+  }));
+  const parents = edges.map(({from,to}) => ({
+    groupId:from, groupName:byId.get(from)?.name ?? from, relation:'delegate_parent',
+    sourceGroupId:to, sourceGroupName:byId.get(to)?.name ?? to,
+    active:!!(byId.get(from)?.active && byId.get(to)?.active), pending:pending(from,to,byId.get(to)?.codex)
+  }));
+  return { helperReceipts, deliverTargets:[...parents,...helperReceipts] };
+}
+function receiptLines({deliverTargets}) {
+  return deliverTargets.map(t => (t.relation === 'own_main'
+    ? 'helper #' + t.helperId + ' → ' + t.groupName + ' Main'
+    : t.groupName + ' → ' + t.sourceGroupName) +
+    ' · ' + (t.active ? 'online' : 'offline') + ' · pending receipts ' + (t.pending ?? '?'));
+}
+
 async function emitStatus(info, live, payload, asJson, lines) {
   let rows = live?.groups;
   if (!rows && payload.panel === 'OFFLINE') {
@@ -1237,8 +1267,9 @@ async function emitStatus(info, live, payload, asJson, lines) {
   if (!edges && payload.panel === 'OFFLINE') {
     try { edges = (await readRegistryReadOnly(info.pairDir)).delegates ?? []; } catch {}
   }
-  payload.delegateReadiness = delegateReadiness(edges ? !!edges.length : 'unknown');
-  if (edges?.length) lines.push(payload.delegateReadiness.nextStep);
+  Object.assign(payload, await receiptTopology(info, rows, edges));
+  payload.delegateReadiness = delegateReadiness(payload.deliverTargets.length > 0 || (edges ? false : 'unknown'));
+  if (payload.deliverTargets.length) lines.push(...receiptLines(payload), payload.delegateReadiness.nextStep);
   payload.helperReadiness = helperReadiness(rows?.some(g => g.helpers?.codex?.length || g.helpers?.agy?.length) ?? 'unknown');
   if (process.env.ENVOY_NO_UPDATE_CHECK !== '1') {
     const current = live?.appVersion ?? installedVersion(info) ?? PACKAGE_VERSION;
@@ -1947,23 +1978,25 @@ async function cmdAccess(home, target, flags) {
 function delegateReadiness(configured) {
   return { configured, clientToolsLoaded:'unknown', dynamicRefreshAttempted:false, listChangedSent:false,
     reloadRequired:'unknown', roundTripVerified:'unverified',
-    nextStep:'Run envoy_doctor in Codex. If envoy_delegate is missing after allowing, refresh only agent_envoy_local in Codex.' };
+    nextStep:'Run envoy_doctor in Codex. If envoy_delegate is missing, refresh only agent_envoy_local in Codex.' };
 }
 async function cmdDelegate(home, action, flags) {
   const info = await discoverInstall(home);
   if (info.installMode === 'recovery_required') throw new CliError('RECOVERY_REQUIRED');
   const request = { action, group:flags['--group'], from:flags['--from'], to:flags['--to'], dryRun:!!flags['--dry-run'] };
   const probe = await callAdmin(info, 'delegates', request);
-  let edit;
+  let edit, groups;
   if (probe.online) {
     if (!probe.adminSupported || probe.status === 'BAD_ACTION') throw new CliError('RELOAD_REQUIRED');
     if (probe.error) throw new CliError(probe.status);
     edit = probe.data.edit;
     if (!edit) throw new CliError('RELOAD_REQUIRED');
+    if (action === 'list') groups = (await callAdmin(info, 'status')).data?.groups;
   } else {
     const { Registry, editDelegates } = await import('./profiles.mjs');
     try {
       const ro = await readRegistryReadOnly(info.pairDir);
+      groups = ro.groups;
       if (!ro.hasGroupsFile && action !== 'list') throw new CliError('BAD_GROUP');
       if (request.dryRun || action === 'list') edit = editDelegates(ro, request);
       else {
@@ -1977,9 +2010,15 @@ async function cmdDelegate(home, action, flags) {
   }
   const panel = probe.online ? 'ONLINE' : 'OFFLINE';
   const status = edit.dryRun ? 'DRY_RUN' : edit.applied ? 'UPDATED_' + panel : action === 'list' ? 'LIST' : 'NOOP';
+  if (action === 'list') {
+    if (!groups) throw new CliError('RELOAD_REQUIRED');
+    const { memberGroup } = await import('./profiles.mjs');
+    const scope = request.group === undefined ? null : memberGroup(groups,request.group).id;
+    Object.assign(edit, await receiptTopology(info,groups,edit.delegates,scope));
+  }
   const readiness = delegateReadiness(edit.configured);
   emit({ok:true,status,panel,...edit,delegateReadiness:readiness}, !!flags['--json'],
-    [status,...edit.delegates.map(e=>e.from+' -> '+e.to),...(edit.configured?[readiness.nextStep]:[])]);
+    [status,...(action === 'list' ? receiptLines(edit) : edit.delegates.map(e=>e.from+' -> '+e.to)),...(edit.configured?[readiness.nextStep]:[])]);
 }
 
 async function cmdMembers(home, cmd, flags) {
@@ -2046,7 +2085,11 @@ async function cmdMembers(home, cmd, flags) {
   if (edit.dryRun) lines.push(JSON.stringify(edit, null, 2));
   else for (const role of ['codex', 'agy']) lines.push(`${role}: ${edit.after[role]} · helpers: ${edit.after.helpers[role].join(', ') || '-'}`);
   if (edit.rooms) lines.push(edit.rooms);
-  if (applied && !edit.configuredBefore && edit.configuredAfter) lines.push(readiness.nextStep);
+  if (action === 'add' && side === 'codex' && !edit.dryRun) {
+    result.delegateReadiness = delegateReadiness(true);
+    result.receipt = 'Async receipts enabled to this group’s Main via envoy_delegate(action="deliver").';
+    lines.push(result.receipt, result.delegateReadiness.nextStep);
+  } else if (applied && !edit.configuredBefore && edit.configuredAfter) lines.push(readiness.nextStep);
   emit(result, json, lines);
 }
 

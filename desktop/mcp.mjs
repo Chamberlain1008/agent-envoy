@@ -121,7 +121,7 @@ function registerHelpers(){
 let delegateTool;
 function setDelegate(enabled){
   if(delegateTool)return enabled?delegateTool.enable():delegateTool.disable();
-  if(enabled)delegateTool=tool('delegate','Codex Main only. Dispatch read-only review, end turn. Peer must complete once. Or deliver a receipt back along an allowed route only. Both use pair_code, to_group (ID/name), topic, content. No reverse delegation, commands, edits, merges or releases.',{
+  if(enabled)delegateTool=tool('delegate','Codex Main: dispatch read-only (pair_code, to_group, topic, content), accept/complete or manage receipts. Bound Codex helpers: list own or deliver to own Main only. Deliver topic, content even if busy. With one target omit to_group and pair_code. No write authority.',{
     action:z.enum(['dispatch','accept','complete','deliver','claim','finish','hold','cancel','list']),
     pair_code:guard,to_group:text.max(48).optional(),topic:text.max(100).optional(),content:field.optional(),
     checkpoint:text.regex(/^[a-f0-9]{7,64}$/i).optional(),allow_peer_agy:flag,
@@ -134,7 +134,7 @@ async function readiness(){
   const disabled=process.env.ENVOY_MCP_HELPERS==='0';
   const dynamicRefreshAttempted=config.configured&&!helperToolsLoaded&&!disabled;
   let listChangedSent=false;
-  const configured=!!config.delegates;
+  const configured=!!(config.delegates||config.codex);
   const wanted=role==='codex'&&configured;
   const refresh=wanted!==!!delegateTool?.enabled;
   if(dynamicRefreshAttempted||refresh){
@@ -160,10 +160,11 @@ async function readiness(){
   return {helperReadiness,delegateReadiness:{
     configured,clientToolsLoaded:!!delegateTool?.enabled,dynamicRefreshAttempted:refresh,
     listChangedSent:refresh&&listChangedSent,reloadRequired:wanted&&!delegateTool?.enabled,
-    roundTripVerified:'unverified',nextStep:role==='agy'?'Only Codex Main can delegate.':
-      configured?'If envoy_delegate is missing, refresh only agent_envoy_local in Codex.':'Ask the owner to allow a one-way route before delegation.'
+    roundTripVerified:'unverified',nextStep:role==='agy'?'envoy_delegate is available in Codex only.':
+      configured?'If envoy_delegate is missing, refresh only agent_envoy_local in Codex.':'Bind a Codex helper or allow a one-way route.'
   }};
 }
-if(role==='codex'&&helperConfiguration().delegates)setDelegate(true);
+const initial=helperConfiguration();
+if(role==='codex'&&(initial.delegates||initial.codex))setDelegate(true);
 if(hasConfiguredHelpers())registerHelpers();
 await app.connect(new StdioServerTransport());

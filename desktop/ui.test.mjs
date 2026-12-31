@@ -722,3 +722,13 @@ test('delegation DOM rendering keeps XSS payloads strictly as text with zero inn
     assert.doesNotMatch(src,/innerHTML|insertAdjacentHTML/);
   }
 });
+
+test('helper receipts stay in the owning group without a self link',async()=>{
+  const {activeDelegationJobs,groupSidebarEntries}=await import('./ui.mjs');
+  const id=uid(),groups=[{id,name:'Home'}];
+  const [row]=activeDelegationJobs(id,groups,[{fromGroupId:id,toGroupId:id,kind:'helper_receipt',state:'reply_queued'}]);
+  assert.equal(row.arrow+' '+row.peerName,'← 同端助手');
+  assert.equal(row.stateLabel,'回执待认领');
+  assert.equal(row.peerExists,false);
+  assert.equal(groupSidebarEntries(groups,[{from:id,to:id}])[0].indented,false);
+});

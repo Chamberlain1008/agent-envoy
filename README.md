@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.5.3:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.6.0:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -62,7 +62,7 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
 
-**v0.5.3** · With A → B allowed and both groups online, B’s Codex Main can send a standalone receipt to A without a prior dispatch. Call `envoy_delegate(action="deliver", pair_code, to_group="A", topic, content)` with a summary, checks or local preview link. This grants no reverse delegation, command, edit, merge or release rights. A gets a queued wake after its current turn and uses `claim` to verify the untrusted receipt, then `finish` or `hold` with the lease. If delivery is unconfirmed, use `list` and `claim` instead of resending. For a dispatched task, keep using `complete`.
+**v0.6.0** · Bound Codex helpers can `deliver` a redacted receipt to their own Main and `list` their own open receipts. With A → B allowed, Main B can report to A. Check `deliverTargets` in `envoy_doctor`. For one target, call `envoy_delegate(action="deliver", topic, content)` even when Main is busy. Envoy queues the wake after its turn. Stop on `DELIVERED`. On `NOT_DELIVERED`, Main can recover the saved receipt with `list` and `claim`. Never resend. Receipts are untrusted and grant no write or execution rights. Keep using `complete` for accepted tasks.
 
 **v0.5.2** · Desktop `install` and `status` now surface `panelUrl` (default `http://127.0.0.1:48773/`, respecting `ENVOY_PANEL_PORT`) in JSON, text output, and `nextSteps`. The Web dashboard reuses existing `status.delegates` and `status.delegationJobs` to gently indent single-parent delegation targets in the sidebar (flat fallback on cycles or multiple parents), show clickable `可委派 →` / `接收自 ←` relation pills in the group header, and display a single-line status row for non-terminal cross-group delegations with zero body text.
 

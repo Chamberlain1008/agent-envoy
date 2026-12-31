@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.5.3`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.6.0`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2026-12-30)
+## Current Engineering Baseline (2026-12-31)
+
+### v0.6.0
+- Codex helpers deliver to their own Main and list only their open receipts. Same-group jobs bind both keys, Main and helper ID. Eight outstanding per helper. Expire and clear at 30 minutes per review stage or on revocation. No schema change.
+- Main can omit the target for a single inbound route. Use doctor deliverTargets to disambiguate. A supplied pair code must match. Queue only a locator, recover unconfirmed wakes via list and claim.
 
 ### v0.5.3
 - With A → B allowed, B’s active Codex Main may deliver a standalone untrusted receipt to A with its current pair code. No dispatch required, no reverse delegation or write authority. Use complete for accepted tasks.

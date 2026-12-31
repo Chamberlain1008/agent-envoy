@@ -141,22 +141,23 @@ export function activeDelegationJobs(groupId,groups,delegationJobs=[],now=Date.n
   return delegationJobs
     .filter(j=>j&&typeof j.state==='string'&&Object.hasOwn(delegationStates,j.state)&&
       typeof j.fromGroupId==='string'&&typeof j.toGroupId==='string'&&
-      j.fromGroupId!==j.toGroupId&&(j.fromGroupId===groupId||j.toGroupId===groupId))
+      (j.fromGroupId!==j.toGroupId||j.kind==='helper_receipt')&&(j.fromGroupId===groupId||j.toGroupId===groupId))
     .slice()
     .sort((a,b)=>(Number.isFinite(b.created)?b.created:0)-(Number.isFinite(a.created)?a.created:0))
     .map(j=>{
-      const outgoing=j.fromGroupId===groupId;
-      const peerId=outgoing?j.toGroupId:j.fromGroupId;
+      const helper=j.fromGroupId===j.toGroupId;
+      const outgoing=!helper&&j.fromGroupId===groupId;
+      const peerId=helper?null:outgoing?j.toGroupId:j.fromGroupId;
       const peerGroup=byId.get(peerId);
       return {
         id:typeof j.id==='string'?j.id:'',
         direction:outgoing?'out':'in',
         arrow:outgoing?'→':'←',
         peerId,
-        peerName:peerGroup?.name||('组合 '+(short(peerId)||'')),
+        peerName:helper?'同端助手':peerGroup?.name||('组合 '+(short(peerId)||'')),
         peerExists:!!peerGroup,
         state:j.state,
-        stateLabel:delegationStates[j.state],
+        stateLabel:helper?delegationStates[j.state].replace(/^跨组/,''):delegationStates[j.state],
         tone:j.state==='held'?'warn':'progress',
         elapsedLabel:Number.isFinite(j.created)?'已耗时 '+duration(Math.max(0,now-j.created)):''
       };

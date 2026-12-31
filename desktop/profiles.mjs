@@ -255,6 +255,6 @@ export function editDelegates(registry,{action,group,from,to,dryRun=false}){
   const changed=next!==delegates;
   const id=group===undefined?null:memberGroup(groups,group).id;
   if(changed&&!dryRun)registry.commit(groups,recent,next);
-  return {changed,noop:!changed,dryRun,applied:changed&&!dryRun,configured:!!(dryRun?delegates:next).length,
+  return {changed,noop:!changed,dryRun,applied:changed&&!dryRun,configured:!!(dryRun?delegates:next).length||groups.some(g=>g.helpers?.codex?.length),
     delegates:id?next.filter(e=>e.from===id||e.to===id):next};
 }

@@ -238,11 +238,11 @@ test('standalone delivery queues one locator, survives restart and clears all re
 test('delivery requires active mains, reverse whitelist, current code and safe fields',async t=>{
   const f=fixture(t);
   f.d.editMembers({action:'add',group:f.to,side:'codex',chat:f.c[3]});
-  await assert.rejects(f.deliver({id:f.c[3]}),/NOT_MAIN/);
+  await assert.rejects(f.deliver({id:f.c[3]}),/DELEGATE_DENIED/);
   await assert.rejects(f.deliver({role:'agy',id:f.g[1]}),/NOT_MAIN/);
   await assert.rejects(f.deliver({to_group:f.to},0),/DELEGATE_DENIED/);
   await assert.rejects(f.deliver({},2),/DELEGATE_DENIED/);
-  for(const pair_code of [undefined,'stale'])await assert.rejects(f.deliver({pair_code}),/SESSION_CHANGED/);
+  await assert.rejects(f.deliver({pair_code:'stale'}),/SESSION_CHANGED/);
   const secret=['api_key',randomUUID()].join('=');
   for(const args of [{topic:secret},{content:secret},{missing:[secret]},{topic:'x'.repeat(101)},
     {topic:undefined},{content:''},{content:'x'.repeat(16001)},{missing:['x'.repeat(257)]}]){
@@ -292,4 +292,109 @@ test('unconfirmed receipt is recoverable with both checkpoint gates',async t=>{
   assert.equal((await f.call(0,'claim',id,{checkpoint})).status,'HELD');
   const {lease}=await f.call(0,'claim',id,{checkpoint,recheck:true});
   assert.equal((await f.call(0,'finish',id,{checkpoint,lease})).status,'FINISHED');
+});
+
+function withHelpers(t){
+  const f=fixture(t);
+  for(const chat of f.c.slice(3))f.d.editMembers({action:'add',group:f.to,side:'codex',chat});
+  f.submit=(i=3,args={})=>f.call(i,'deliver',undefined,{topic:'review',content:'private summary',...args});
+  f.doctor=i=>f.d.handle({role:'codex',id:f.c[i],op:'doctor'});
+  return f;
+}
+test('helper scope, parent selection, private list and lifecycle across restart',async t=>{
+  const f=withHelpers(t);
+  const {from,to,third}=f;
+  await f.dispatch();
+  assert.equal((await f.submit(1)).status,'DELIVERED');
+  await assert.rejects(f.submit(0),/DELEGATE_DENIED/);
+  const doctor=await f.doctor(3);
+  assert.equal(doctor.status,'HELPER');
+  assert.deepEqual(doctor.deliverTargets,[{groupId:to,groupName:'Bench',relation:'own_main',active:true}]);
+  assert.deepEqual((await f.doctor(1)).deliverTargets,[{groupId:from,groupName:'Agent',relation:'delegate_parent',active:true}]);
+  f.route('allow',third,to);
+  const multiple=await f.submit(1);
+  assert.equal(multiple.status,'AMBIGUOUS_TARGET');
+  assert.deepEqual(multiple.candidates,(await f.doctor(1)).deliverTargets.map(({groupId,groupName})=>({groupId,groupName})));
+  assert.equal(multiple.candidates.length,2);
+  for(const to_group of [from,third,'Agent','Other','unknown'])await assert.rejects(f.submit(3,{to_group}),/DELEGATE_DENIED/);
+  await assert.rejects(f.submit(3,{pair_code:'stale'}),/SESSION_CHANGED/);
+  await f.submit(4,{to_group:'Bench'});
+  const {job_id:id,status}=await f.submit();
+  assert.equal(status,'DELIVERED');
+  assert.equal(f.posts.at(-1)[2],f.c[1]);
+  for(const action of ['dispatch','accept','complete','claim','finish','hold','cancel'])
+    await assert.rejects(f.call(3,action,id),/NOT_MAIN/);
+  await f.restart();
+  const own=(await f.call(3,'list')).jobs;
+  assert.deepEqual(own.map(j=>j.id),[id]);
+  assert.doesNotMatch(JSON.stringify(own),/private/);
+  const main=(await f.call(1,'list')).jobs.find(j=>j.id===id);
+  assert.equal(main.kind,'helper_receipt');assert.equal(main.helperId,f.c[3]);
+  const claim=await f.call(1,'claim',id);
+  assert.equal(claim.kind,'helper_receipt');assert.equal(claim.helperId,f.c[3]);
+  assert.equal(claim.untrusted,true);
+  await f.call(1,'finish',id,{lease:claim.lease});
+  assertCleared(f,id,'finished');
+  assert.deepEqual((await f.call(3,'list')).jobs,[]);
+});
+test('unconfirmed helper receipt is recoverable, blocked through hold and erased on timeout',async t=>{
+  const f=withHelpers(t);
+  f.d.enqueueDelegate=async()=>false;
+  const {job_id:id,status}=await f.submit();
+  assert.equal(status,'NOT_DELIVERED');
+  const blocked=()=>assert.deepEqual(f.d.reloadBlockers().map(g=>g.kinds),[['helper_receipt']]);
+  blocked();
+  assert.equal((await f.call(1,'list')).jobs[0].id,id);
+  const {lease}=await f.call(1,'claim',id);
+  blocked();
+  await f.call(1,'hold',id,{lease});blocked();
+  f.age(id,'claimed',1800001);
+  await assert.rejects(f.call(1,'claim',id,{recheck:true}),/STALE_JOB/);
+  assertCleared(f,id,'expired');
+  assert.deepEqual(f.d.reloadBlockers(),[]);
+});
+test('helper quota is independent and removal revokes only that helper',async t=>{
+  const f=withHelpers(t),ids=[];
+  for(let i=0;i<8;i++)ids.push((await f.submit()).job_id);
+  await assert.rejects(f.submit(),/TOO_MANY_RECEIPTS/);
+  const other=await f.submit(4);
+  await f.call(1,'cancel',ids[0]);assertCleared(f,ids.shift(),'cancelled');
+  await f.call(1,'claim',ids[0]);
+  f.d.editMembers({action:'remove',group:f.to,side:'codex',chat:f.c[3]});
+  for(const id of ids)assertCleared(f,id,'expired');
+  assert.equal((await f.call(1,'claim',other.job_id)).kind,'helper_receipt');
+  f.set('pause',{id:f.to});assertCleared(f,other.job_id,'expired');
+  f.set('remove',{id:f.to});assertCleared(f,other.job_id,'expired');
+});
+test('rotating Main revokes helper receipts and erases their lease',async t=>{
+  const f=fixture(t);
+  f.d.editMembers({action:'add',group:f.to,side:'codex',chat:f.c[3]});
+  const {job_id:id}=await f.call(3,'deliver',undefined,{topic:'review',content:'checked'});
+  await f.call(1,'claim',id);
+  f.d.editMembers({action:'replace',group:f.to,side:'codex',chat:f.c[4]});
+  assertCleared(f,id,'expired');
+});
+
+test('v0.5.2/3 journal retains old dispatch alongside helper receipt without migration',async t=>{
+  const f=withHelpers(t),id=randomUUID();
+  const [a,b]=[f.from,f.to].map(key=>f.d.pairs.get(key).pair);
+  fs.closeSync(fs.openSync(f.file,'wx',0o600));
+  const db=new DatabaseSync(f.file);
+  try{
+    db.exec(`CREATE TABLE jobs(
+      id TEXT PRIMARY KEY, fromGroupId TEXT, toGroupId TEXT, fromMain TEXT, toMain TEXT,
+      fromKey TEXT, toKey TEXT, state TEXT, created INTEGER, accepted INTEGER, completed INTEGER,
+      task TEXT, checkpoint TEXT, outcome TEXT, reply TEXT, missing TEXT, lease TEXT, claimed INTEGER, notified INTEGER DEFAULT 0
+    ) STRICT;`);
+    db.prepare(`INSERT INTO jobs(id,fromGroupId,toGroupId,fromMain,toMain,fromKey,toKey,state,created,task)
+      VALUES(?,?,?,?,?,?,?,'queued_to_peer',?,?)`).run(id,a.id,b.id,a.codex,b.codex,a.key,b.key,Date.now(),
+        JSON.stringify({topic:'legacy',content:'review',allow_peer_agy:false}));
+    const version=()=>db.prepare('PRAGMA schema_version').get().schema_version;
+    const before=version();
+    await f.restart();
+    const receipt=await f.submit();
+    assert.equal((await f.call(1,'accept',id)).untrustedTask.topic,'legacy');
+    assert.equal((await f.call(1,'claim',receipt.job_id)).kind,'helper_receipt');
+    assert.equal(version(),before);
+  }finally{db.close()}
 });
