@@ -52,6 +52,12 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 ## 本机桌面协作
 
+<p>
+  <img alt="Agent Envoy 实机协作截图：主窗口一句人话派 Gemini 评审、收到 Envoy 自动唤醒后综合转交对端并行" src="./assets/live-demo.jpg" width="100%" />
+  <br />
+  <sub><em>实机使用一瞥（已脱敏）：在原生 Codex 窗口一句人话让 Gemini 评审方案 → Envoy 自动推送一行唤醒回执 → 主窗认领综合后转交对端并行推进（左侧 <code>【Bench】Main</code> 实时运行中），全程无需切窗复制粘贴。</em></sub>
+</p>
+
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。

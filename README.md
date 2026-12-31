@@ -52,6 +52,12 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 ## Desktop Collaboration
 
+<p>
+  <img alt="Agent Envoy live session: one natural-language prompt dispatches Gemini via Envoy, wakes Codex on reply, and hands off to a parallel window" src="./assets/live-demo.jpg" width="100%" />
+  <br />
+  <sub><em>Real-world usage (anonymized): one natural-language prompt asks Codex to consult Gemini via Envoy → Envoy wakes Codex with a one-line claim notice when the review arrives → Codex synthesizes both perspectives and hands off to a parallel window (spinner next to <code>【Bench】Main</code> in the sidebar), with zero window-switching or copy-paste.</em></sub>
+</p>
+
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
