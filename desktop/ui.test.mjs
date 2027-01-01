@@ -159,6 +159,7 @@ test('prompt editor exposes only supported routes, uses explicit modes and scope
   const {modesFor,composePrompt,eventNames}=await import('./ui.mjs');
   assert.equal(eventNames.review_waiting,'AGY 评审已排队，等待 Codex 空闲');
   assert.deepEqual(modesFor('codex',true,'agy'),[['submit','交稿']]);
+  assert.doesNotMatch(composePrompt('codex','submit','abcd1234',true,'   ',false,null,'agy'),/\s$/);
   assert.match(composePrompt('codex','submit','abcd1234',true,'稿件',false,null,'agy'),/交稿后不要等待.*稿件/s);
   assert.deepEqual(modesFor('agy',false).map(x=>x[0]),['message']);
   assert.deepEqual(modesFor('agy',true).map(x=>x[0]),['quick','twice','message']);

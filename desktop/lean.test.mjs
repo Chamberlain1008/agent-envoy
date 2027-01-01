@@ -250,7 +250,9 @@ test('turn binds reader, revision, deadline and compare-and-send; no duplicate, 
   const d=await ask();
   await d.turn();
   await g({op:'send',room_uri:d.uri,expected_round:1,content:'different'});
-  assert.equal((await d.turn({content:'stale'})).status,'CONTEXT_MISMATCH');
+  assert.equal(pair.turns.pending.has(d.ticket),false);
+  assert.equal((await d.turn({content:'stale'})).status,'INVALID_TICKET');
+  assert.equal((await pair.engine.read(d.uri,{selfHandle:'codex'})).currentRound,2);
   const e=await ask();await e.turn();
   pair.pause();start();
   assert.equal((await e.turn({content:'wrong session'})).status,'INVALID_TICKET');

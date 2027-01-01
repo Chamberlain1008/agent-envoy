@@ -1600,3 +1600,48 @@ test('missing lead defaults to codex, helper role and live changes survive resta
   f.set('pause',{id});f.restart();f.set('start',{id});
   assert.equal((await f.exec(f.g[0],'doctor')).lead,'agy');
 });
+
+test('AGY withdrawing its own R1 never creates a Codex notice even with explicit notify',async t=>{
+  const f=reverseTest(t);
+  f.set('peer_access',{id:f.id,lead:'agy'});
+  const req=await f.ask({notify_codex:false});
+  const closed=await f.exec(f.g[0],'send',{room_uri:req.roomUri,expected_round:1,mode:'done',
+    next_turn:'done',content:'withdraw',notify_codex:true});
+  assert.equal(closed.wake,'silent_ack');
+  assert.equal(f.p.tasks?.forTurn(req.roomUri,1),undefined);
+  assert.deepEqual(f.d.reloadBlockers(),[]);
+  assert.equal(f.posts.length,0);
+});
+
+test('plain AGY rework after a reverse review keeps all turns without a false handoff warning',async t=>{
+  const f=reverseTest(t);
+  f.set('peer_access',{id:f.id,lead:'agy'});
+  f.p.schedule=()=>{};
+  const req=await f.ask({max_rounds:4});
+  const {lease}=await f.reply();
+  await f.reply({lease,content:'first review'});
+  const sent=await f.exec(f.g[0],'send',{room_uri:req.roomUri,expected_round:2,mode:'read_only',
+    next_turn:'peer',content:'please revise'});
+  assert.equal(sent.wake,'scheduled');
+  await pump(f.p,f.p.revision);
+  const claimed=await f.exec(f.c[0],'tasks',{action:'claim',job_id:f.p.tasks.forTurn(req.roomUri,2).id});
+  assert.equal(claimed.status,'CLAIMED');
+  assert.equal(claimed.room.contextWarning,undefined);
+  assert.equal(claimed.room.messages.length,3);
+  assert.equal(claimed.room.messages.at(-1).body,'please revise');
+});
+
+test('switching lead and using send retires only the matching quick turn',async t=>{
+  const f=reverseTest(t);
+  const ask=content=>handoff({topic:'draft',content,detail:'lean',wait_reply_sec:5,if_busy:'wait',
+    pair_code:f.p.revision.slice(-8)},a=>a.op==='wait'?{isError:true}:f.exec(f.c[0],a.op,a),'codex');
+  const first=await ask('one'),second=await ask('two');
+  const [ticket,other]=f.p.turns.pending.keys();
+  f.set('peer_access',{id:f.id,lead:'agy'});
+  assert.match((await f.exec(f.g[0],'turn',{ticket})).instruction,/lead=agy/);
+  const close=room_uri=>f.exec(f.g[0],'send',{room_uri,expected_round:1,mode:'done',next_turn:'done',content:'received'});
+  assert.equal((await close(first.roomUri)).wake,'silent_ack');
+  assert.deepEqual([...f.p.turns.pending.keys()],[other]);
+  await close(second.roomUri);
+  assert.deepEqual(f.d.reloadBlockers(),[]);
+});

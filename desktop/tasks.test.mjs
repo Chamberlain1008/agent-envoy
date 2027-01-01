@@ -992,3 +992,23 @@ test('a rejected silent reply cannot suppress a later valid Codex receipt',async
   assert.equal((await f.reply(job)).wake,'scheduled');
   await f.run();assert.equal(f.posts.length,1);
 });
+
+for(const aged of [true,false])test('delivery becomes a fresh notice without stale metadata, aged='+aged,async t=>{
+  const f=make(t);f.p.pair.lead='agy';
+  const job=await f.open(aged?{}:{checkpoint:'abcdef0'});
+  await f.run();
+  const q=f.p.tasks;
+  assert.equal(q.forTurn(job.roomUri,1).state,'finished');
+  if(aged)q.use(db=>db.prepare('UPDATE jobs SET created=?,changed=? WHERE id=?')
+    .run(Date.now()-25*3600000,Date.now()-25*3600000,job.job_id));
+  else assert.equal(q.forTurn(job.roomUri,1).checkpoint,'abcdef0');
+  const start=Date.now();
+  const reply=await f.reply(job,{mode:'read_only',next_turn:'peer',content:'please revise'});
+  assert.equal(reply.wake,'scheduled');
+  const row=q.forTurn(job.roomUri,1);
+  assert.ok(row.created>=start);
+  assert.equal(row.checkpoint,null);
+  await f.run();await f.run();
+  assert.deepEqual(f.posts,[[f.codex,job.job_id]]);
+  assert.equal((await f.task('claim',job)).status,'CLAIMED');
+});

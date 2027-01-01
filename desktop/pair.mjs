@@ -751,7 +751,7 @@ export class Pair {
       const reply=role==='agy'&&op==='send'&&a.reviewGate===undefined;
       if(op==='send'&&a.reviewGate===undefined)check(!this.reverse.isReserved(uri),'REVIEW_RESERVED');
       if(!reply)review=this.reverse.reserve(role,op,a);
-      const notify=reply?replyNotification(this.pair.lead,mode,a):undefined;
+      let notify=reply?replyNotification(this.pair.lead,mode,a):undefined;
       let background=validateTask(a,role);
       const quick=a.quick_mode!==undefined;
       if(quick){
@@ -780,12 +780,22 @@ export class Pair {
         result=await this.engine.open({...data,transport:'local',target:other,topic:a.topic,maxRounds:Math.min(6,a.max_rounds||4)});
       }else{
         check(room.test(uri)&&Number.isSafeInteger(a.expected_round)&&a.expected_round>0,'ROUND_REQUIRED');
+        // Withdrawing our own unanswered R1 has no Codex turn to notify.
+        if(notify===true&&mode==='done'&&a.expected_round===1){
+          const first=await this.engine.read(uri,opts);
+          this.auth(role,id,rev);
+          if(first.messages?.[0]?.authorId==='agy')notify=false;
+        }
         const undo=notify===false?this.tasks?.silence(uri,a.expected_round):undefined;
         result=await this.engine.send({...data,roomUri:uri,expectedRound:a.expected_round});
         if(result.status!=='SENT')undo?.();
       }
       if(!['SENT','OPENED'].includes(result.status))return {status:result.status,isError:true};
       this.latestUri=result.roomUri;
+      if(op==='send'&&role==='agy'){
+        for(const [ticket,turn] of this.turns.pending)
+          if(turn.uri===result.roomUri&&turn.n===a.expected_round)this.turns.pending.delete(ticket);
+      }
       if(op==='send'&&role==='codex')this.approvals?.complete(this.pair.id,result.roomUri);
       this.roomWritten(result,role);
       this.files.bind(file,result,role);
