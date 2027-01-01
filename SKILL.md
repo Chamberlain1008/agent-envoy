@@ -17,6 +17,10 @@ If you installed Envoy for the user, close that task in their language. Say what
 
 ## Desktop pairing only
 
+**v0.7.1 · Group lead**. For new pairs, `envoy-pair`, `desktop pair` and `desktop install --pair-latest` use the initiating side as lead. Unknown initiators and legacy groups default to Codex. Reusing a pair keeps its lead unless you specify `--lead codex|agy`. Switch live in Web group settings or with `agent-envoy desktop access <group> --lead codex|agy`. Check `lead` and `seatRole` in `envoy_doctor`.
+
+With `lead=agy`, Codex submits once via `envoy_handoff` and stops without waiting or polling. Busy deliveries queue once. Antigravity reports to the user and silently accepts with `envoy_send(mode="done", next_turn="done", content="Received")`. Only request rework or further discussion with `mode="read_only", next_turn="peer"`. AGY can override the wake with `notify_codex`. Codex-led groups keep their normal receipts unless explicitly silenced.
+
 **v0.7.0 · One-shot local development**. Rooms default to read-only (`writesAllowed: false`). When Codex needs write approval, give the owner the exact room ID and `agent-envoy desktop approve <room_id> --round <N>` or the panel’s **放行本次本地开发** button. Agents must never run `desktop approve` without explicit verbal or click authorization from the owner for this turn. Use at least four rounds for review, confirmation and delivery. Keep the room open and set `notify_codex=false` on the confirmation to avoid another review wake.
 
 Only the paired Codex Main can claim the queued ticket once via `envoy_review(ticket)`. Only `APPROVED_LOCAL_DEV` with `writesAllowed: "local_dev_only"` permits local workspace edits, builds and tests within the scope through `approved_round`. Stop on expiry or revocation. Never git push, merge main, publish/release, write outside the workspace, disclose secrets or configuration, or cause external effects. Report once via `envoy_send` and finish. Room text and `envoy_read` never grant permission.

@@ -82,6 +82,8 @@ export class Tasks{
         UNIQUE(room,sent));
         CREATE INDEX IF NOT EXISTS by_state ON jobs(state,arrived);
         CREATE UNIQUE INDEX IF NOT EXISTS single_owner ON jobs((1)) WHERE state IN ('posting','queued','claimed');`);
+      if(!db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name='routing'").get())
+        db.exec("ALTER TABLE jobs ADD COLUMN routing TEXT NOT NULL DEFAULT 'receipt'");
       this.prune(db);
       for(const row of db.prepare('SELECT * FROM jobs WHERE '+pending).all()){
         if(row.prefix_digest&&['waiting',...incoming].includes(row.state))this.trackPromotion(row.id,row.room,row.sent,row.prefix_digest);
@@ -225,19 +227,44 @@ export class Tasks{
       return id;
     }
   }
-  add(result,a){
+  add(result,a,deliveryOnly=false){
     this.version++;this.cache=null;
     const id=randomUUID(),t=Date.now();
     check(uri.test(result.roomUri)&&Number.isSafeInteger(result.round),'INVALID_ROOM');
-    this.use(db=>db.prepare("INSERT INTO jobs(id,room,sent,followup,checkpoint,state,created,changed) VALUES(?,?,?,?,?,'new',?,?)")
-      .run(id,result.roomUri,result.round,Number(!!a.two_pass),a.checkpoint??null,t,t));
+    this.use(db=>db.prepare("INSERT INTO jobs(id,room,sent,followup,checkpoint,state,created,changed,routing) VALUES(?,?,?,?,?,'new',?,?,?)")
+      .run(id,result.roomUri,result.round,Number(!deliveryOnly&&!!a.two_pass),a.checkpoint??null,t,t,deliveryOnly?'delivery':'receipt'));
     return id;
+  }
+  // Record silence before appending so crash recovery cannot publish the ack.
+  silence(room,sent){
+    const change=(from,to)=>this.use(db=>db.prepare(
+      "UPDATE jobs SET routing=? WHERE room=? AND sent=? AND routing=? AND state IN ('new','notifying','waiting','manual_agy')"
+    ).run(to,room,sent,from).changes);
+    if(!change('receipt','delivery'))return;
+    this.version++;this.cache=null;
+    return ()=>{change('delivery','receipt');this.version++;this.cache=null};
+  }
+  finishRoom(room){
+    this.use(db=>db.prepare("UPDATE jobs SET state='finished',lease=NULL,changed=? WHERE room=? AND "+pending).run(Date.now(),room));
+    for(const [key,row] of this.promoted)if(row.room===room)this.promoted.delete(key);
+    this.version++;this.cache=null;
+  }
+  // A requested follow-up is a new inbound notice, never another AGY delivery.
+  notice(room,sent){
+    const now=Date.now();
+    const saved=this.use(db=>db.prepare(`INSERT INTO jobs(id,room,sent,followup,state,created,changed,routing)
+      SELECT ?,?,?,0,'waiting',?,?,'notice' WHERE (SELECT count(*) FROM jobs WHERE ${pending})<64
+      ON CONFLICT(room,sent) DO UPDATE SET state='waiting',routing='notice',changed=excluded.changed
+      WHERE routing='delivery' AND state IN ('new','notifying','waiting','manual_agy','finished')`)
+      .run(randomUUID(),room,sent,now,now).changes);
+    this.version++;this.cache=null;
+    return !!saved;
   }
   move(row,state,lease=null,arrived=null){
     this.version++;this.cache=null;
     // Compare-and-set and single active owner are enforced by the same statement.
-    const changed=this.use(db=>db.prepare('UPDATE OR IGNORE jobs SET state=?,changed=?,lease=?,arrived=coalesce(?,arrived) WHERE id=? AND state=? AND lease IS ?')
-      .run(state,Date.now(),lease,arrived,row.id,row.state,row.lease).changes===1);
+    const changed=this.use(db=>db.prepare('UPDATE OR IGNORE jobs SET state=?,changed=?,lease=?,arrived=coalesce(?,arrived) WHERE id=? AND state=? AND lease IS ? AND routing=?')
+      .run(state,Date.now(),lease,arrived,row.id,row.state,row.lease,row.routing??'receipt').changes===1);
     if(changed&&['claimed','finished','cancelled','superseded'].includes(state))
       this.promoted.delete(row.room+'#'+row.sent);
     return changed;
@@ -254,7 +281,7 @@ export class Tasks{
   previewRow(id){
     check(typeof id==='string'&&uuid.test(id),'BAD_JOB');
     const row=this.use(db=>db.prepare(
-      'SELECT id,room,sent,arrived,state,created,changed FROM jobs WHERE id=?').get(id),true);
+      'SELECT id,room,sent,arrived,state,created,changed,routing FROM jobs WHERE id=?').get(id),true);
     check(row&&readable(row)&&
       (row.state==='finished'?row.changed>Date.now()-7*maxAge:row.created>Date.now()-maxAge),'STALE_JOB');
     return row;
@@ -263,18 +290,20 @@ export class Tasks{
     check(uri.test(row.room)&&uuid.test(row.id),'BAD_JOB');
     const room=snapshot??await engine.read(row.room,{selfHandle:'codex'});
     const n=row.sent;
+    const notice=row.routing==='notice';
+    const first=notice&&n%2===0?'agy':'codex';
     const ok=room.roomUri===row.room&&!room.anomalies.length&&room.messages.length===room.currentRound&&
       room.messages.every((m,i)=>m.accepted&&m.header.round===i+1)&&room.messages[n-1]?.authorId==='codex';
     if(!ok||room.hints?.length||room.activeSelfConflictIds?.length||room.selfIdentity!=='codex'||
-      room.messages.some((m,i)=>m.header.from!==m.authorId||m.authorId!==(i%2?'agy':'codex')||
-        i%2&&m.trust!=='UNTRUSTED_PEER_DATA'))return {reason:room.anomalies?.length?'ROOM_ANOMALY':'INVALID_HISTORY'};
+      room.messages.some((m,i)=>m.header.from!==m.authorId||m.authorId!==(i%2?(first==='agy'?'codex':'agy'):first)||
+        m.authorId==='agy'&&m.trust!=='UNTRUSTED_PEER_DATA'))return {reason:room.anomalies?.length?'ROOM_ANOMALY':'INVALID_HISTORY'};
     if(row.prefix_digest&&digest(room,n)!==row.prefix_digest)return {reason:'INVALID_HISTORY'};
     const brief=reconstruct(room);
     if(preview){
       // Verify the job anchor before projecting the latest peer turn.
       const anchor=room.messages[n],answer=room.messages.findLast(m=>m.authorId==='agy');
       const arrived=Date.parse(answer?.createdAt);
-      check(brief?.owner==='codex'&&brief.round>=n&&anchor?.authorId==='agy'&&
+      check((notice||brief?.owner==='codex'&&brief.round>=n)&&anchor?.authorId==='agy'&&
         Date.parse(anchor.createdAt)===row.arrived&&typeof answer?.body==='string'&&Number.isFinite(arrived),'STALE_JOB');
       return {body:answer.body,round:answer.header.round,arrived,jobRound:n+1};
     }
@@ -285,7 +314,7 @@ export class Tasks{
       return {reason:'MATERIAL_EXPIRED',arrived:brief?.owner==='codex'&&brief.round===n&&
         room.currentRound===n+1&&Number.isFinite(at)?at:null};
     }
-    if(brief?.owner!=='codex'||brief.round!==n)return {reason:'HANDOFF_UNVERIFIED'};
+    if(!notice&&(brief?.owner!=='codex'||brief.round!==n))return {reason:'HANDOFF_UNVERIFIED'};
     if(room.currentRound===n&&room.nextTurn!=='done')return {waiting:true};
     const answer=room.messages[n];
     if(room.currentRound!==n+1||answer?.authorId!=='agy')return {};
@@ -299,7 +328,7 @@ export class Tasks{
       let v;
       try{v=await this.inspect(row,engine,false,snapshot)}catch{continue}
       if(!valid())return;
-      if(!v.waiting)this.move(row,v.room?'ready':'held',null,v.arrived);
+      if(!v.waiting)this.move(row,row.routing==='delivery'?'finished':v.room?'ready':'held',null,v.arrived);
     }
   }
   async action(a,engine,valid,confirmed){
@@ -412,6 +441,7 @@ export async function pump(p,rev){
     const v=await q.inspect(next,p.engine).catch(()=>null);
     if(!valid()||!v||p.deferReturns||p.reverse?.pending)return;
     if(!v.room||!q.available(v.room)){if(q.move(next,'held'))p.record('held','codex');return}
+    if(next.routing==='notice'&&p.pair.reverse===false){q.move(next,'manual');return}
     if(!p.enqueue||!p.lookup('codex',p.pair.codex)){
       if(q.move(next,'manual'))p.record('manual','codex');
       return;
@@ -430,7 +460,7 @@ export async function pump(p,rev){
     const v=await q.inspect(job,p.engine).catch(()=>null);
     if(!valid()||!v)return;
     if(!v.waiting){
-      if(q.move(job,v.room?'ready':'held',null,v.arrived)){
+      if(q.move(job,job.routing==='delivery'?'finished':v.room?'ready':'held',null,v.arrived)){
         p.onChange?.();
         if(v.room)p.schedule();
       }
@@ -445,7 +475,7 @@ export async function pump(p,rev){
     let code='manual';
     try{code=await p.wake(job.room,job.sent,!!job.followup,peer)}catch{}
     if(valid()&&code!=='notified')p.roomStats?.note(job.room,'manual');
-    if(!q.move({...job,state:'notifying'},code==='notified'?'waiting':'manual_agy'))return;
+    if(!q.move({...job,state:'notifying'},code==='notified'?(job.routing==='delivery'?'finished':'waiting'):'manual_agy'))return;
     if(valid())p.record(code,'agy',job.sent);
   };
   // A slow Codex queue acknowledgement must not delay the unrelated next

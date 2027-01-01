@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.7.0：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.7.1：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -61,6 +61,10 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 **更新面板** · 在终端运行 `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes`。升级会先备份运行文件，保留配对、房间记录和手动安装时自定义的 `index.html` 与 `local.mjs`。托管面板会自动重载。旧版若提示手动重启，请在 Antigravity 重开一次 Envoy 自动化。离线面板下次启动即用新版。升级后刷新已打开的网页。
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
+
+**v0.7.1 · 组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
+
+当 `lead=agy` 时，Codex 用 `envoy_handoff` 交稿即停，不等回执、不轮询。Antigravity 忙时自动排队投递。主控读完直接向用户汇报，验收通过用 `envoy_send(mode="done", next_turn="done", content="已收到")` 静默关房。只有需要修改或继续讨论时才用 `mode="read_only", next_turn="peer"` 唤醒 Codex。AGY 可传 `notify_codex` 覆盖默认值。Codex 主控的组合照常收取回执，传 `notify_codex=false` 可静默收口。
 
 **v0.7.0 · 单次本地开发放行**。房间默认只读（`writesAllowed: false`）。AGY 发起任务时设 `max_rounds=4`，Codex 回报风险后，AGY 在第 3 轮确认范围并保持房间开放，可用 `notify_codex=false` 避免再次唤醒评审。主控把准确房间 ID 和 `agent-envoy desktop approve <room_id> --round 3` 交给机主，或请机主在看板点「放行本次本地开发」。未经机主当轮明确口头或点击授权，任何 Agent 严禁自行运行 `desktop approve`。
 
@@ -214,7 +218,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 - **长程传话占比**：一场 25 轮跨窗协作（25/25 闭环）累计传话 **45,119 tokens**（均 **1,805 / 房**），占 Codex 侧有效新增 token **0.27%**（前缀缓存命中 **99.0%**）；另一场超长程会话传话占比 **0.03%**（前缀缓存命中 **98.0%**）。口径说明：Antigravity 无底层 token 账本，以上占比仅按 Codex 侧有效新增 token 核算。
 - **唤醒气泡瘦身（v0.2.14）**：双端对话中可见的唤醒提示由 **186–840 字符**压至 **81–129 字符**（降幅 **75%–87%**），协议规则全部下沉到 MCP 工具回包。
-- **MCP 工具菜单税（v0.3.x，`o200k_base` 实测）**：Codex 10 个工具 **2,300 tokens**，Antigravity 8 个工具 **1,958 tokens**（其中内置隔离预览 `envoy_preview` 占 **258 tokens**）。
+- **MCP 工具菜单税（v0.7.1，`o200k_base` 实测）**：Codex 10 个工具 **2,300 tokens**，Antigravity 8 个工具 **1,973 tokens**（其中内置隔离预览 `envoy_preview` 占 **258 tokens**）。
 
 ---
 

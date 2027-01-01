@@ -1,5 +1,5 @@
 import {states,roles,helperToast,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt,ranked,partitionSidebarGroups,restoreSignature,countOpen} from './ui.mjs';
-import {approvalRows,$,ensureNode,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
+import {leadSwitch,approvalRows,$,ensureNode,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
 const session=$('meta[name=session]').content;
 const modal=ensureNode('#modal',()=>el('dialog',{id:'modal','aria-labelledby':'dialogTitle'}),node=>document.body.append(node));
@@ -278,7 +278,7 @@ async function change(action,args={},message='',revision=state.revision){
   if(busy)return;
   busy=true;stopWatch();document.body.classList.add('saving');
   try{
-    const {data}=await api('/pair',{payload:{action,revision,...args}});
+    const {data}=await api(action==='peer_access'?'/pair/access':'/pair',{payload:{action,revision,...args}});
     if(data.selected){selected=data.selected;draft=null;tab='tasks';filter=false;historyExpanded=false;analyticsExpanded=false;cancelAnalytics()}
     modal.close();notice('');use(data);
     if(action==='restore_available')showRestored(data);
@@ -445,7 +445,7 @@ function confirmDialog(title,text,yes,fn,danger=true){
 }
 function options(g){
   const rename=btn('rename','重命名组合','edit','option');
-  dialog('组合设置',el('div.menu',rename,btn('edit','更换主对话','arrows','option',{disabled:g.active}),
+  dialog('组合设置',el('div.menu',leadSwitch(g),rename,btn('edit','更换主对话','arrows','option',{disabled:g.active}),
     g.active&&btn(g.deferReturns?'resume-returns':'defer-returns',g.deferReturns?'恢复自动续接':'暂存后台回信',
       g.deferReturns?'play':'pause','option',{'aria-pressed':String(!!g.deferReturns)}),
     g.active&&btn('reverse',g.reverse?.enabled?'关闭 AGY 主动通知':'允许 AGY 通知 Codex','arrows','option',{'aria-pressed':String(!!g.reverse?.enabled)}),
@@ -572,7 +572,7 @@ function writePrompt(g){
     update();
     if(!form.hidden)input.focus();
   };
-  let role='codex',mode='background';
+  let role=g.lead??'codex',mode=modesFor(role,enabled)[0][0];
   const update=(group=current())=>{
     const choices=(items,selected,pick)=>items.map(([key,label])=>{
       const b=el('button',{type:'button','aria-pressed':String(key===selected)},label);
@@ -581,9 +581,9 @@ function writePrompt(g){
     });
     const focus=[point,modes].find(line=>line.contains(document.activeElement));
     point.replaceChildren(...choices(roles.map(k=>[k,brand[k]]),role,k=>{
-      role=k;mode=modesFor(role,enabled)[0][0];
+      role=k;mode=modesFor(role,enabled,g.lead)[0][0];
     }));
-    modes.replaceChildren(...choices(modesFor(role,enabled),mode,k=>mode=k));
+    modes.replaceChildren(...choices(modesFor(role,enabled,g.lead),mode,k=>mode=k));
     if(focus)focus.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     fallbackRow.hidden=role!=='codex'||mode!=='quick';
     if(fallbackRow.hidden)fallback.checked=false;
@@ -592,16 +592,16 @@ function writePrompt(g){
       '对方空闲时最多等 40 秒，忙时只排队一次，回信后自动续接。'):modeHint[mode];
     tip.textContent=(mode==='background'&&group?.deferReturns?
       '本组正在暂存回信。收到后，点「恢复自动续接」再处理。':hint)+(role==='agy'&&!enabled?' 如需快速问答，请先在组合设置中允许 AGY 通知 Codex。':'');
-    preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked,group?.peerAccess);
-    copyReady.title='粘贴到 '+brand[form.hidden?'codex':role]+' 主对话';
+    preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked,group?.peerAccess,g.lead);
+    copyReady.title='粘贴到 '+brand[form.hidden?g.lead??'codex':role]+' 主对话';
   };
   fallback.onchange=()=>update();
-  input.oninput=()=>{preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked,current()?.peerAccess)};
+  input.oninput=()=>{preview.textContent=composePrompt(role,mode,g.pairCode,enabled,input.value,fallback.checked,current()?.peerAccess,g.lead)};
   copyReady.onclick=()=>run(()=>{
     const live=current();
     if(!promptTargetMatches(g,live))return expirePrompt();
-    const target=form.hidden?'codex':role;
-    const text=form.hidden?promptFor('codex',null,null,live.pairCode,live.reverse?.enabled,live.peerAccess):preview.textContent;
+    const target=form.hidden?g.lead??'codex':role;
+    const text=form.hidden?promptFor(target,null,null,live.pairCode,live.reverse?.enabled,live.peerAccess):preview.textContent;
     return copy(text,'已复制，请粘贴到 '+brand[target]+' 主对话');
   });
   update();
@@ -612,7 +612,7 @@ function writePrompt(g){
 function help(){
   dialog('协作速查',el('div.guide',
     el('p','1　各选一个 Codex 和 Antigravity 主对话，保存并开始。'),
-    el('p','2　把默认指令粘贴到 Codex，发起后台评审。'),
+    el('p','2　把默认指令粘贴到本组主控端。'),
     el('p','3　展开「自定义任务」可切换发起端、方式和问题。')));
 }
 function saveDraft(start){
@@ -672,6 +672,9 @@ function perform(button){
         return confirmDialog('关闭 AGY 主动通知？','正在等待的评审会失效，已发出的通知无法撤回。','关闭通知',toggle,false);
       return toggle();
     }
+    case 'lead':
+      if(!roles.includes(role)||role===(g.lead??'codex'))return;
+      return change('peer_access',{id:g.id,lead:role},'主控端已切换为 '+brand[role],rev);
     case 'toggle-preview':
     case 'toggle-repo':{
       const isPreview=action==='toggle-preview';

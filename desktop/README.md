@@ -1,5 +1,9 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
+**v0.7.1 · 组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
+
+当 `lead=agy` 时，Codex 用 `envoy_handoff` 交稿即停，不等回执、不轮询。Antigravity 忙时自动排队投递。主控读完直接向用户汇报，验收通过用 `envoy_send(mode="done", next_turn="done", content="已收到")` 静默关房。只有需要修改或继续讨论时才用 `mode="read_only", next_turn="peer"` 唤醒 Codex。AGY 可传 `notify_codex` 覆盖默认值。Codex 主控的组合照常收取回执，传 `notify_codex=false` 可静默收口。
+
 **v0.7.0 · 单次本地开发放行**。房间默认只读（`writesAllowed: false`）。AGY 发起任务时设 `max_rounds=4`，Codex 回报风险后，AGY 在第 3 轮确认范围并保持房间开放，可用 `notify_codex=false` 避免再次唤醒评审。主控把准确房间 ID 和 `agent-envoy desktop approve <room_id> --round 3` 交给机主，或请机主在看板点「放行本次本地开发」。未经机主当轮明确口头或点击授权，任何 Agent 严禁自行运行 `desktop approve`。
 
 面板自动排队唤醒配对的 Codex 主对话。只有 `envoy_review(ticket)` 一次性返回 `APPROVED_LOCAL_DEV` 和 `writesAllowed: "local_dev_only"` 时，才可按截至 `approved_round` 的任务书与范围改工作区本地代码、测试和构建。严禁推送、合并主分支、发布、越界写盘、外泄密钥或配置及其他外部操作。到期或撤回即停，完成后用 `envoy_send` 回传收口。普通读房、评审及跨设备协作均无此权限。

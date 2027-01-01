@@ -51,6 +51,10 @@
 - `uninstall` 前先停用 AGY 的 Envoy 自动化。会撤销匹配的注册并移出运行目录，保留历史和备份。卸载后重载宿主。
 - `recover` 仅用于未完成事务。MANUAL_RESTORE 表示文件有外部改动。0 为 Codex、1 为 AGY、2 为自动化。按对应编号与私有备份核对，保留手改内容，勿分享配置。恢复前先停用自动化。
 
+**v0.7.1 · 组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
+
+当 `lead=agy` 时，Codex 用 `envoy_handoff` 交稿即停，不等回执、不轮询。Antigravity 忙时自动排队投递。主控读完直接向用户汇报，验收通过用 `envoy_send(mode="done", next_turn="done", content="已收到")` 静默关房。只有需要修改或继续讨论时才用 `mode="read_only", next_turn="peer"` 唤醒 Codex。AGY 可传 `notify_codex` 覆盖默认值。Codex 主控的组合照常收取回执，传 `notify_codex=false` 可静默收口。
+
 点「拟协作指令」选发起端和协作方式，复制后在指定的主对话发送。Codex 发起快速问答时可勾选「Antigravity 忙时转为后台评审」。快速问答最多等 40 秒，超时后留意原组合的任务队列，收到回信后复制查收指令到原主对话。该入口最长保留 30 分钟，暂停或重启后需查原房间。不要重复提问。主对话可以在网页里添加各自的同端助手。助手只凭单答复一次，不直接跨端发信。Codex 可发起后台评审。「允许 AGY 通知 Codex」默认开启，开启时 AGY 调用 `envoy_handoff`（首轮 `max_rounds` 2～6，默认 2，以及偶数轮差量追问）默认自动通知 Codex，首轮或追问均可传 `notify_codex=false` 静默发送（`pair_code` 可选，传入时仍严格校验）；Codex 忙碌时最多在当前会话内 FIFO 排队 4 条反向评审，更早的后台回执保留优先权，关闭开关、暂停或重启会作废所有排队项与旧凭单。重度对话下默认省略 `context`，超过 1500 字长文案建议改走 `file` 只读切片（过重时仅附非阻塞 `slimHint` 提示）。未获回复的本机 R1 房间可由原发起方通过 `envoy_send` 传 `mode=done`、`next_turn=done`、`expected_round=1` 显式撤回关闭（活跃或排队中的反向评审期间仍受 `REVIEW_RESERVED` 拦截）。详细用法见 [桌面协作指南](payload/desktop/README.md)。
 
 ## 使用边界

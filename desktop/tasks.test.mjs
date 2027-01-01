@@ -928,3 +928,67 @@ test('normal scheduler delivers one delayed return without a manual pump or seco
  assert.deepEqual(f.posts,[[f.codex,j.job_id]]);assert.equal(f.sent.length,1);
  assert.equal(f.p.tasks.rows()[0].state,'queued');
 });
+
+for(const busy of [false,true])test('AGY lead receives a one-way submission and closes silently, busy='+busy,async t=>{
+  const f=make(t);
+  f.p.pair.lead='agy';
+  f.busy=busy;
+  const job=await handoff({topic:'draft',content:'ready',wait_reply_sec:5,pair_code:f.p.revision.slice(-8),if_busy:'background'},f.c);
+  assert.equal(job.deliveryOnly,true);
+  assert.match(job.instruction,/直接结束本轮.*不要等待/);
+  if(busy){
+    assert.equal(job.reply_status,'DEFERRED');
+    await f.run();assert.equal(f.sent.length,0);
+    f.busy=false;
+    f.pause();f.restart();f.start();f.p.pair.lead='agy';
+    await f.run();
+    assert.equal(f.p.tasks.forTurn(job.roomUri,1).state,'finished');
+  }else assert.equal(job.job_id,undefined);
+  assert.equal(f.sent.length,1);
+  const view=await f.g({op:'read',room_uri:job.roomUri});
+  assert.match(view.instruction,/主控端（lead=agy）.*已收到.*静默关房.*next_turn="peer"/);
+  assert.equal((await f.reply(job,{content:'已收到'})).wake,'silent_ack');
+  await f.run();
+  assert.equal(f.posts.length,0);
+  assert.equal(f.p.tasks?.rows().length??0,0);
+});
+for(const [lead,background,mode,notify,wakes] of [
+  ['agy',false,'read_only',undefined,1],['agy',true,'propose',undefined,1],
+  ['agy',true,'done',true,1],['agy',false,'done',true,1],['agy',true,'read_only',false,0],
+  ['agy',true,'done',undefined,0],['codex',true,'done',false,0],['codex',true,'done',undefined,1]
+])test('reply routing '+[lead,background,mode,notify].join('/'),async t=>{
+  const f=make(t);f.p.pair.lead=lead;
+  const job=await f.open({background:background||undefined});
+  await f.run();
+  const content=mode==='done'?'已收到':'这里有2处要改';
+  const result=await f.reply(job,{content,mode,next_turn:mode==='done'?'done':'peer',notify_codex:notify});
+  assert.equal(result.wake,wakes?'scheduled':'silent_ack');
+  await f.run();await f.run();
+  assert.equal(f.posts.length,wakes);
+  if(wakes){
+    const receipt=await f.task('claim',{job_id:f.posts[0][1]});
+    assert.equal(receipt.room.messages.at(-1).body,content);
+  }else assert.equal(f.p.tasks.rows().length,0);
+});
+
+test('silent close wins before a busy peer delivery, including recovery', async t=>{
+  const f=make(t);
+  f.p.pair.lead='agy';f.busy=true;
+  const job=await handoff({topic:'submission',content:'ready'},f.c);
+  assert.equal(job.wake,'scheduled');
+  assert.equal(f.p.tasks.forTurn(job.roomUri,1).routing,'delivery');
+  assert.equal((await f.reply(job)).wake,'silent_ack');
+  f.pause();f.restart();f.start();f.busy=false;
+  await f.run();
+  assert.equal(f.p.tasks.forTurn(job.roomUri,1).state,'finished');
+  assert.deepEqual([f.sent.length,f.posts.length],[0,0]);
+});
+
+test('a rejected silent reply cannot suppress a later valid Codex receipt',async t=>{
+  const f=make(t),job=await f.open();
+  await f.run();
+  const failed=await f.reply(job,{notify_codex:false,content:'hidden@example.com'});
+  assert.equal(failed.status,'BLOCKED_BY_REDACTION_GATE');
+  assert.equal((await f.reply(job)).wake,'scheduled');
+  await f.run();assert.equal(f.posts.length,1);
+});

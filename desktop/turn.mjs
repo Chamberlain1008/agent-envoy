@@ -106,7 +106,8 @@ export class TextTurns{
   async run(pair,id,{ticket,content,kept,detail,generation,...rest},signal){
     const item=this.pending.get(ticket);
     if(!item||Object.keys(rest).length||detail&&detail!=='lean')return stale();
-    const {rev,uri,n,more,fingerprint}=item;
+    const {rev,uri,n,fingerprint}=item;
+    const more=item.more&&pair.pair.lead!=='agy';
     const valid=()=>this.pending.get(ticket)===item&&performance.now()<item.until&&
       pair.active&&pair.revision===rev&&pair.pair.agy===id;
     if(!valid()||item.running)return stale();
@@ -192,7 +193,8 @@ export class TextTurns{
       };
       // Measure only verified projections. Never retain text in metrics.
       const measured=(view,skipped=0)=>{
-        view.instruction=guidance(more);
+        if(pair.pair.lead==='agy')view.roomUri=uri;
+        view.instruction=pair.pair.lead==='agy'?pair.reviewGuidance(uri,n,false):guidance(more);
         if(pair.counts){
           const s=pair.counts;
           const bytes=Buffer.byteLength(JSON.stringify(view));

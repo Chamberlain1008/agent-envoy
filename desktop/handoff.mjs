@@ -288,6 +288,7 @@ export async function handoff(args,exchange,role){
     result.handoff={type:initial?'initial':'delta',changed:Object.keys(fields)};
     if(quickMode==='background'&&result.wake==='scheduled'&&result.job_id)
       return {...result,reply_status:'DEFERRED'};
+    if(result.deliveryOnly)return result;
     if(wait!==undefined)return waitReply(result,exchange,scope,doctorRole,body,wait,reconstruct,prefixOf(prior),args.checkpoint);
   }
   return result;

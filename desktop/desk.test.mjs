@@ -1486,8 +1486,9 @@ test('expired reverse work does not block edits or mutate a preview',t=>{
   assert.equal(p.reverse.backlog.length,0);
 });
 
-test('one-shot approval supersedes only this reverse review and ends on Codex send',async t=>{
+for(const lead of ['codex','agy'])test('one-shot approval supersedes only this reverse review and ends on Codex send, lead='+lead,async t=>{
   const f=reverseTest(t),wakes=[];
+  f.set('peer_access',{id:f.id,lead});
   f.d.approvals.wake=async(...args)=>{wakes.push(args);return true};
   simulateEndOfWait(f.p);
   const ask=args=>handoff({...args,wait_reply_sec:5},a=>f.exec(f.g[0],a.op,a),'agy');
@@ -1584,4 +1585,18 @@ test('approval queue is a fixed locator only',async()=>{
     cb(null,'Queued message for thread '+id+'.');
   }),true);
   assert.throws(()=>enqueueApproval(id,'invalid'),/INVALID_WAKE/);
+});
+
+test('missing lead defaults to codex, helper role and live changes survive restart',async t=>{
+  const f=fixture(t),id=f.create(0,profile(f)),file=join(f.root,'groups.json');
+  const saved=JSON.parse(readFileSync(file));
+  delete saved.groups[0].lead;
+  writeFileSync(file,JSON.stringify(saved));
+  f.restart();
+  assert.equal(f.d.status().groups[0].lead,'codex');
+  f.set('start',{id});
+  assert.equal((await f.exec(f.c[2],'doctor')).seatRole,'helper');
+  f.set('peer_access',{id,lead:'agy'});
+  f.set('pause',{id});f.restart();f.set('start',{id});
+  assert.equal((await f.exec(f.g[0],'doctor')).lead,'agy');
 });

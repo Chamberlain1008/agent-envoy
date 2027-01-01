@@ -239,8 +239,14 @@ export function servers(pair,port=48773,options={}){
         groupNames:Object.fromEntries((pair.registry?.groups??[]).map(g=>[g.id,g.name])),
         taskSummaries:pair.taskSummaries?.()??{}});
       if(req.method==='POST'&&req.headers.origin==='http://'+host&&req.headers['content-type']==='application/json'){
+        if(req.url==='/pair/access'){
+          if(req.headers['sec-fetch-site']!=='same-origin')return json(res,{},403);
+          const {revision,id,lead,localPreview,localRepo}=await input(req);
+          return reloading?json(res,{},503):json(res,pair.set({action:'peer_access',revision,id,lead,localPreview,localRepo}));
+        }
         if(req.url==='/pair'){
           const body=await input(req);
+          if(body?.lead!==undefined&&req.headers['sec-fetch-site']!=='same-origin')return json(res,{},403);
           return reloading?json(res,{},503):json(res,pair.set(body));
         }
         if(req.url==='/cross-device/doctor'||req.url==='/cross-device/preview')

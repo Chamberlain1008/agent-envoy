@@ -108,7 +108,7 @@ export class Desk{
         const publicKey=jobId?'job:'+jobId:lateId?'late:'+lateId:null;
         if(publicKey)peerStalled={role:rawStall.role,key:publicKey,stalledSec:rawStall.stalledSec};
       }
-      return {id:g.id,...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
+      return {id:g.id,lead:g.lead??'codex',...(labels?{name:g.name}:{}),codex:g.codex,agy:g.agy,helpers:g.helpers,active:p.active,deferReturns:p.deferReturns,peerAccess:normalizePeerAccess(g),pairCode:p.active?p.revision.slice(-8):undefined,
         ...(p.active?{recentRoom:p.recentRoom(),localApprovals:this.approvals.summaries(g.id)}:{}),
         events:p.events,queue,queueError,queueFailure:p.queueFailure,consults:p.internal.status(),late,reverse:p.reverse.status(),verified:!!p.probe?.verified,
         ...(peerActivity?{peerActivity}:{}),...(peerStalled?{peerStalled}:{})};
@@ -292,14 +292,15 @@ export class Desk{
         break;
       }
       case 'peer_access':{
-        ensure(a.localPreview!==undefined||a.localRepo!==undefined,'BAD_ACTION');
+        ensure(a.lead!==undefined||a.localPreview!==undefined||a.localRepo!==undefined,'BAD_ACTION');
         ensure(a.localPreview===undefined||typeof a.localPreview==='boolean','BAD_ACTION');
         ensure(a.localRepo===undefined||typeof a.localRepo==='boolean','BAD_ACTION');
         ensure(!p.busy,'BUSY');
         const {localPreview:prevPreview,localRepo:prevRepo}=normalizePeerAccess(g);
         const nextPreview=a.localPreview!==undefined?a.localPreview:prevPreview;
         const nextRepo=a.localRepo!==undefined?a.localRepo:prevRepo;
-        const entry={...g,localPreview:nextPreview};
+        ensure(a.lead===undefined||roles.includes(a.lead),'BAD_LEAD');
+        const entry={...g,lead:a.lead??g.lead,localPreview:nextPreview};
         if(nextRepo)entry.localRepo=true;else delete entry.localRepo;
         const next=groups.map(row=>row===g?entry:row);
         save(next);

@@ -67,6 +67,13 @@ export function brandIcon(name){
 export function btn(action,label,graphic,style='',meta={}){
   return el('button'+(style?'.'+style:''),{type:'button','data-do':action,...meta},graphic&&icon(graphic),label);
 }
+export function leadSwitch(g){
+  const lead=g.lead??'codex';
+  return el('div.lead-setting',
+    el('div.lead-choice',{role:'group','aria-label':'主控端'},el('span','主控端'),
+      ...roles.map(role=>btn('lead',brand[role],null,'',{'data-role':role,'aria-pressed':String(role===lead)}))),
+    el('small',lead==='agy'?'Codex 交稿后静默收口，需修改时再唤醒。':'Antigravity 回复后，Codex 照常收取回执。'));
+}
 export const minor=(action,label,graphic,meta={})=>btn(action,'',graphic,'icon',{'aria-label':label,title:label,...meta});
 export const dot=on=>el('span.dot'+(on?'.on':''),{'aria-hidden':'true'});
 export const code=id=>el('code','#'+short(id));

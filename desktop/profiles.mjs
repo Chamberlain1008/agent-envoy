@@ -29,6 +29,7 @@ export function validateProfiles(groups){
   const ids=[],names=[],keys=[];
   for(const p of groups){
     ensure(p&&validId(p.id)&&validId(p.key),'INVALID_PROFILE');
+    ensure(p.lead===undefined||roles.includes(p.lead),'BAD_LEAD');
     ensure(p.reverse===undefined||typeof p.reverse==='boolean','INVALID_PROFILE');
     ensure(p.localPreview===undefined||typeof p.localPreview==='boolean','INVALID_PROFILE');
     ensure(p.localRepo===undefined||typeof p.localRepo==='boolean','INVALID_PROFILE');
@@ -47,6 +48,7 @@ export function validateProfiles(groups){
 }
 export function members(p,role){return [p[role],...p.helpers[role]]}
 export function configuration(a,old){
+  ensure(a.lead===undefined||roles.includes(a.lead),'BAD_LEAD');
   ensure(a.localPreview===undefined||typeof a.localPreview==='boolean','BAD_ACTION');
   ensure(a.localRepo===undefined||typeof a.localRepo==='boolean','BAD_ACTION');
   const change=!old||roles.some(role=>a[role]!==old[role]);
@@ -58,6 +60,7 @@ export function configuration(a,old){
   return {
     id:old?.id??randomUUID(), key:change?randomUUID():old.key,
     name:typeof a.name==='string'?a.name.trim():'',
+    lead:a.lead===undefined?old?.lead??'codex':a.lead,
     codex:a.codex, agy:a.agy,
     helpers:{codex:a.helpers?.codex??[],agy:a.helpers?.agy??[]},
     ...(reverse===true?{}:{reverse}),
@@ -120,12 +123,12 @@ export class Registry{
       ensure(Array.isArray(recent)&&recent.every(id=>saved.groups.some(p=>p.id===id))&&unique(recent),'INVALID_PROFILES');
       this.delegates=saved.delegates===undefined?[]:saved.delegates;
       validateDelegates(saved.groups,this.delegates);
-      this.groups=saved.groups;this.generation=saved.generation;this.recent=recent;
+      this.groups=saved.groups.map(g=>({lead:'codex',...g}));this.generation=saved.generation;this.recent=recent;
     }else{
       ensure(!existingOnly,'PROFILES_CHANGED');
       const legacy=load(join(this.dir,'selection.json'));
       this.groups=legacy===undefined?[]:[{
-        id:randomUUID(),name:'默认组合',codex:legacy?.codex,agy:legacy?.agy,
+        id:randomUUID(),name:'默认组合',lead:'codex',codex:legacy?.codex,agy:legacy?.agy,
         key:legacy?.key,helpers:{codex:[],agy:[]}
       }];
       validateProfiles(this.groups);
@@ -159,7 +162,7 @@ export class Registry{
 
 // Keep internal keys out of both previews and successful admin replies.
 const publicBinding=p=>({
-  id:p.id,name:p.name,codex:p.codex,agy:p.agy,helpers:p.helpers,
+  id:p.id,name:p.name,lead:p.lead??'codex',codex:p.codex,agy:p.agy,helpers:p.helpers,
   peerAccess:normalizePeerAccess(p),reverse:p.reverse!==false
 });
 const configured=groups=>groups.some(g=>roles.some(role=>g.helpers[role].length));

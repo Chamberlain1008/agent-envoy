@@ -400,7 +400,7 @@ export function reviewTiming(item){
 }
 export function promptTargetMatches(original,current){
   return !!(original?.active&&current?.active&&original.id===current.id&&
-    original.pairCode&&original.pairCode===current.pairCode&&
+    (original.lead??'codex')===(current.lead??'codex')&&original.pairCode&&original.pairCode===current.pairCode&&
     roles.every(r=>original[r]===current[r])&&!!original.reverse?.enabled===!!current.reverse?.enabled);
 }
 export function consultation(item){
@@ -443,19 +443,21 @@ export function promptFor(role,task,helper,pairCode,reverse=false,peerAccess=nul
   return guard+'请对方只读评审。已共享背景可省略 context，只传本轮问题和必要行号或局部差异。请对方先说结论、分歧和具体改法，不复述背景。摘要注明当前版本、关键反例和未核实假设，勿把假设当事实。盲测标明未测 / 部分实测 / 完整实玩。';
 }
 
-export const modesFor=(role,enabled)=>role==='codex'?
+export const modesFor=(role,enabled,lead)=>role==='codex'&&lead==='agy'?[['submit','交稿']]:role==='codex'?
   [['background','后台评审'],['quick','快速问答'],['twice','两轮复核']]:
   [...(enabled?[['quick','快速问答'],['twice','两轮复核']]:[]),['message','普通留言']];
 export const modeHint={
+  submit:'发给 Antigravity 后直接结束，只有需要继续时才会再唤醒。',
   background:'短审稿选快速问答，长盲测/大评审选后台评审。回信会在原对话排队处理。',
   quick:'短审稿直奔结论和分歧。一次调用，最多等 40 秒。迟到的回信可在任务队列中查收。',
   twice:'首轮给出意见，补充变化后再复核一次。只传有改动的内容。',
   message:'发送到本组收件箱。Codex 需要主动查收。'
 };
-export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=false,peerAccess=null){
+export function composePrompt(role,mode,pairCode,enabled,question='',deferBusy=false,peerAccess=null,lead){
   if(deferBusy&&(role!=='codex'||mode!=='quick'))throw Error('BAD_BUSY_POLICY');
-  if(!roles.includes(role)||!modesFor(role,enabled).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
+  if(!roles.includes(role)||!modesFor(role,enabled,lead).some(([key])=>key===mode)||!/^[0-9a-f]{8}$/.test(pairCode))
     throw Error('SESSION_CHANGED');
+  if(mode==='submit')return '用本机 envoy_handoff 带 pair_code='+pairCode+' 向主控端 Antigravity 提交一次获准的工作摘要，说明已验证和未验证项。不匹配即停，交稿后不要等待、轮询或重发。'+accessNote(peerAccess)+'\n'+question.trim();
   const peer=role==='codex'?'Gemini':'Codex';
   const start='本机 envoy_handoff，pair_code='+pairCode+'，不匹配即停。仅请 '+peer+' 只读评审。已共享背景默认不传 context，长文案改用 file 只读切片，只传本轮问题和必要的局部差异、获准的产物片段或行号。请对方先说结论、分歧和具体改法，不复述背景。摘要注明当前版本、关键反例和未核实假设，勿把假设当事实。盲测标明未测 / 部分实测 / 完整实玩。';
   const how={

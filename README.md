@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.7.0:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.7.1:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -61,6 +61,10 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 **Panel updates** · Run `npx -y github:Chamberlain1008/agent-envoy desktop upgrade --yes` in a terminal. Envoy backs up the runtime, keeps pairs and room history, and preserves custom `index.html` and `local.mjs` on manual installs. Supervised panels reload automatically. If prompted, restart the Envoy automation once in Antigravity. Offline panels use the new version on next launch. Refresh open tabs.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
+
+**v0.7.1 · Group lead**. For new pairs, `envoy-pair`, `desktop pair` and `desktop install --pair-latest` use the initiating side as lead. Unknown initiators and legacy groups default to Codex. Reusing a pair keeps its lead unless you specify `--lead codex|agy`. Switch live in Web group settings or with `agent-envoy desktop access <group> --lead codex|agy`. Check `lead` and `seatRole` in `envoy_doctor`.
+
+With `lead=agy`, Codex submits once via `envoy_handoff` and stops without waiting or polling. Busy deliveries queue once. Antigravity reports to the user and silently accepts with `envoy_send(mode="done", next_turn="done", content="Received")`. Only request rework or further discussion with `mode="read_only", next_turn="peer"`. AGY can override the wake with `notify_codex`. Codex-led groups keep their normal receipts unless explicitly silenced.
 
 **v0.7.0 · One-shot local development**. Rooms default to read-only (`writesAllowed: false`). When Codex needs write approval, give the owner the exact room ID and `agent-envoy desktop approve <room_id> --round <N>` or the panel’s **放行本次本地开发** button. Agents must never run `desktop approve` without explicit verbal or click authorization from the owner for this turn. Use at least four rounds for review, confirmation and delivery. Keep the room open and set `notify_codex=false` on the confirmation to avoid another review wake.
 
@@ -214,7 +218,7 @@ Observed in anonymized local long-running sessions (separate from the synthetic 
 
 - **Long-session relay share**: A 25-round dual-window collaboration (`25/25` closed) totaled **45,119 relay tokens** (avg **1,805 / room**), representing **0.27%** of Codex effective new tokens (**99.0%** prompt-cache hit rate); another ultra-long session measured **0.03%** (**98.0%** prompt-cache hit rate). Scope note: Antigravity exposes no underlying token ledger, so these shares are calculated against Codex effective new tokens only.
 - **Wake-bubble slimming (v0.2.14)**: Visible wake prompts in both chats dropped from **186–840 chars** to **81–129 chars** (**75%–87%** reduction), moving protocol rules into MCP tool responses.
-- **MCP tool schema tax (v0.3.x, measured with `o200k_base`)**: **2,300 tokens** for 10 Codex tools and **1,958 tokens** for 8 Antigravity tools (including **258 tokens** for the built-in sandboxed `envoy_preview` tool).
+- **MCP tool schema tax (v0.7.1, measured with `o200k_base`)**: **2,300 tokens** for 10 Codex tools and **1,973 tokens** for 8 Antigravity tools (including **258 tokens** for the built-in sandboxed `envoy_preview` tool).
 
 ---
 

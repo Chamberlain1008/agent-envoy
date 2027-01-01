@@ -549,3 +549,24 @@ test('approval POST requires same-origin headers, session and reviewed round',as
   assert.equal(out.status,'APPROVED');
   assert.equal((await (await submit(valid,{...payload,action:'revoke',target:out.id})).json()).status,'REVOKED');
 });
+
+test('lead changes require a current same-origin request and keep both live sessions',async t=>{
+  const {d,c,g,get,post,make,origin,headers}=await setup(t);
+  const {selected:id}=await (await post(make(0))).json();
+  await post(make(1));
+  const before=d.status().groups.map(x=>x.pairCode);
+  const payload={revision:d.revision,id,lead:'agy'};
+  const submit=(body,h={})=>fetch(origin+'/pair/access',{method:'POST',body:JSON.stringify(body),
+    headers:{...headers,'sec-fetch-site':'same-origin',...h}});
+  for(const h of [{Origin:'https://example.com'},{'x-envoy-panel':''},{'sec-fetch-site':'cross-site'}])
+    assert.equal((await submit(payload,h)).status,403);
+  assert.equal((await post({...payload,action:'peer_access'})).status,403);
+  for(const lead of [null,'AGY',1,'peer'])assert.equal((await (await submit({...payload,lead})).json()).status,'BAD_LEAD');
+  assert.equal((await submit(payload)).status,200);
+  assert.equal((await submit(payload)).status,409);
+  const groups=(await (await get()).json()).groups;
+  assert.deepEqual(groups.map(x=>x.lead),['agy','codex']);
+  assert.deepEqual(groups.map(x=>x.pairCode),before);
+  assert.equal((await g(0,{op:'doctor'})).seatRole,'lead');
+  assert.equal((await c(0,{op:'doctor'})).seatRole,'peer');
+});

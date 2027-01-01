@@ -13,6 +13,15 @@ export const receiptBusy=row=>['posting','queued','claimed','ready'].includes(ro
 const answer=s=>typeof s==='string'&&s.trim().length>0&&fits(s)&&
   !/[\u0000-\u0008\u000b-\u001f\u007f]/u.test(s)&&safe(s);
 
+// Structured AGY handoffs use the ticket gate below, including opt-out
+// follow-ups. Plain replies can request a receipt through the task queue.
+export function replyNotification(lead,mode,a){
+  ensure(a.notify_codex===undefined||typeof a.notify_codex==='boolean','BAD_REQUEST');
+  if(a.notify_codex!==undefined)return a.notify_codex;
+  if(lead!=='agy'||(mode==='read_only'&&deltaBrief(a.content,a.expected_round)))return;
+  return mode!=='done';
+}
+
 // A temporary right to request read-only answers (2..6 turns, bounded FIFO queue).
 // Neither the gate, tickets, queued items nor leases survive disabling, pause or restart.
 // A delayed native notification can never target a reactivated pairing.

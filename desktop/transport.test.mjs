@@ -265,6 +265,28 @@ test('MCP background returns immediately and a completed review wakes just the s
  assert.equal(duplicate.status,'NOT_READY');
  assert.match(duplicate.instruction,/Stop. Do not resend/);
  assert.equal((await invoke('tasks',{action:'finish',job_id:job.job_id,lease:result.lease})).status,'FINISHED');
+
+ p.pair.lead='agy';
+ const peer=new Client({name:'synthetic-peer',version:'1'});
+ await peer.connect(new StdioClientTransport({command:process.execPath,
+   args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),'agy'],env:{HOME:home},stderr:'ignore'}));
+ t.after(()=>peer.close());
+ const call=async(name,args)=>JSON.parse((await peer.callTool({name:'envoy_'+name,arguments:args,
+   _meta:{'antigravity.google/root_conversation_id':agy}})).content[0].text);
+ const draft=await invoke('handoff',{topic:'draft',content:'done',wait_reply_sec:5});
+ assert.equal(draft.deliveryOnly,true);
+ assert.equal(draft.reply_status,undefined);
+ assert.match((await call('read',{room_uri:draft.roomUri})).instruction,/主控端（lead=agy）/);
+ const ack=await call('send',{room_uri:draft.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'已收到'});
+ assert.equal(ack.wake,'silent_ack');
+ await pump(p,p.revision);
+ assert.equal(posts.length,1);
+ const next=await invoke('handoff',{topic:'second',content:'revised'});
+ const explicit=await call('send',{room_uri:next.roomUri,expected_round:1,mode:'done',next_turn:'done',
+   content:'accepted',notify_codex:true});
+ assert.equal(explicit.wake,'scheduled');
+ await pump(p,p.revision);
+ assert.equal(posts.length,2);
 });
 
 for(const role of ['codex','agy'])test(role+' onboarding works without panel, identity or state',async t=>{
@@ -285,7 +307,9 @@ for(const role of ['codex','agy'])test(role+' onboarding works without panel, id
  const cost=encodingForModel('gpt-4o').encode(JSON.stringify(preview)).length;
  t.diagnostic('envoy_preview '+cost+' tokens');
  assert.ok(cost<=320);
- assert.equal(tokens,role==='codex'?2300:1958);
+ assert.equal(tokens,role==='codex'?2300:1973);
+ const send=tools.find(t=>t.name==='envoy_send');
+ assert.equal(Object.hasOwn(send.inputSchema.properties,'notify_codex'),role==='agy');
  const read=tools.find(t=>t.name==='envoy_read');
  assert.equal(Object.hasOwn(read.inputSchema.properties,'job_id'),role==='agy');
  assert.equal(read.description.includes('job_id'),role==='agy');

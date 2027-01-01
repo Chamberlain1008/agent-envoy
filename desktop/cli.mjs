@@ -111,7 +111,7 @@ Subcommands:
       Owner only. One local development turn, 30 minutes by default. Never push, merge or publish.
   doctor [--json]
       Check SQLite catalog counts, agentapi, disk, socket length, install mode, and panel status.
-  install [--yes] [--pair-latest] [--name <name>] [--no-reverse] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
+  install [--yes] [--pair-latest] [--lead codex|agy] [--name <name>] [--no-reverse] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
       Install or verify the managed v1 desktop runtime and ~/.local/bin short commands (never clobbers manual installs).
   link-bin [--json]
       Install or refresh ~/.local/bin/agent-envoy and ~/.local/bin/envoy-pair shims for the active runtime.
@@ -128,7 +128,7 @@ Subcommands:
       Show live panel status (or offline staged groups if panel is offline).
   chats [--limit <1..50>] [--json]
       List recent eligible Codex and Antigravity main chats (default limit: 10).
-  pair [--auto|--latest] [--codex <uuid|self|latest>] [--agy <uuid|self|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
+  pair [--auto|--latest] [--lead codex|agy] [--codex <uuid|self|latest>] [--agy <uuid|self|latest>] [--name <name>] [--no-reverse] [--no-start] [--allow-local-preview|--preview [on|off]|--no-preview] [--allow-local-repo|--repo] [--json]
       Pair two chats online (via Unix socket /admin) or stage offline for auto-restore.
       --auto and omitted selectors use host IDs when present. Unknown IDs stop pairing.
       --no-reverse also disables reverse notifications for an existing pair.
@@ -141,8 +141,9 @@ Subcommands:
   pair replace --group <id-or-name> --side <codex|agy> --chat <uuid> [--old-main-as-helper] [--preview <on|off>|--no-preview] [--repo <on|off>] [--no-reverse] [--no-start] [--dry-run] [--json]
       Exact chat IDs only. Replacement isolates old rooms and defaults to preview on, repo off.
       Idle active groups resume unless --no-start. Check helper tools with envoy_doctor in the target client.
-  access <id-or-name> [--preview <on|off>|--no-preview] [--repo <on|off>] [--json]
-      Configure per-group read-only peer access online or offline. New groups default to localPreview on, localRepo off.
+  access <id-or-name> [--lead codex|agy] [--dry-run] [--preview <on|off>|--no-preview] [--repo <on|off>] [--json]
+      New pairs default to the initiating side (fallback codex). Saved pairs keep their lead.
+      Configure lead and per-group read-only peer access online or offline. New groups default to localPreview on, localRepo off.
       Re-pairing the same chats preserves unspecified settings. Changing main chats restores defaults.
   start <id-or-name> [--json]
       Start a paused group online, or queue it for auto-restore offline.
@@ -192,7 +193,7 @@ const FLAG_SPECS = {
   doctor: { bool: ['--json'], value: [] },
   install: {
     bool: ['--yes', '--pair-latest', '--no-reverse', '--allow-local-repo', '--repo', '--json'],
-    value: ['--name'],
+    value: ['--name', '--lead'],
   },
   'link-bin': { bool: ['--json'], value: [] },
   uninstall: { bool: ['--yes', '--json'], value: [] },
@@ -203,10 +204,10 @@ const FLAG_SPECS = {
   chats: { bool: ['--json'], value: ['--limit'] },
   pair: {
     bool: ['--auto', '--latest', '--no-reverse', '--no-start', '--allow-local-repo', '--repo', '--json'],
-    value: ['--codex', '--agy', '--name'],
+    value: ['--codex', '--agy', '--name', '--lead'],
   },
   approve: { bool: ['--dry-run','--json'], value: ['--group','--round','--scope','--ttl'] },
-  access: { bool: ['--json'], value: ['--repo'] },
+  access: { bool: ['--json','--dry-run'], value: ['--repo','--lead'] },
   start: { bool: ['--json'], value: [] },
   pause: { bool: ['--json'], value: [] },
 };
@@ -251,7 +252,7 @@ function parseCommandArgs(cmd, rest) {
         if (val === undefined || (eq < 0 && val.startsWith('--'))) {
           throw new CliError('USAGE', `Missing value for ${name}.`);
         }
-        if ((cmd.includes(' ') || cmd === 'approve') && flags[name] !== undefined) throw new CliError('USAGE', 'Duplicate option.');
+        if ((cmd.includes(' ') || cmd === 'approve' || name === '--lead') && flags[name] !== undefined) throw new CliError('USAGE', 'Duplicate option.');
         flags[name] = val;
         continue;
       }
@@ -262,16 +263,17 @@ function parseCommandArgs(cmd, rest) {
     }
     positionals.push(token);
   }
+  if (flags['--lead'] !== undefined && !['agy', 'codex'].includes(flags['--lead'])) throw new CliError('BAD_LEAD', '--lead expects codex or agy.');
   if (
     cmd === 'install' &&
     !flags['--pair-latest'] &&
-    (flags['--name'] !== undefined ||
+    (flags['--lead'] !== undefined || flags['--name'] !== undefined ||
       flags['--no-reverse'] ||
       flags['--preview'] ||
       flags['--allow-local-repo'] ||
       flags['--repo'])
   ) {
-    throw new CliError('USAGE', '--name, --no-reverse, --allow-local-preview/--preview/--no-preview, and --allow-local-repo/--repo require --pair-latest.');
+    throw new CliError('USAGE', '--lead, --name, --no-reverse, --allow-local-preview/--preview/--no-preview, and --allow-local-repo/--repo require --pair-latest.');
   }
   if (['start', 'pause', 'access'].includes(cmd) && positionals.length !== 1) {
     throw new CliError('USAGE', `${cmd} requires exactly one <id-or-name> argument.`);
@@ -280,8 +282,8 @@ function parseCommandArgs(cmd, rest) {
     throw new CliError('USAGE', `Unexpected argument: ${positionals[0]}`);
   }
   if (cmd === 'access') {
-    if (flags['--preview'] === undefined && flags['--repo'] === undefined) {
-      throw new CliError('USAGE', 'access requires --preview <on|off>, --no-preview or --repo <on|off>.');
+    if (flags['--lead'] === undefined && flags['--preview'] === undefined && flags['--repo'] === undefined) {
+      throw new CliError('USAGE', 'access requires --lead codex|agy, --preview <on|off>, --no-preview or --repo <on|off>.');
     }
     for (const key of ['--preview', '--repo']) {
       if (flags[key] !== undefined && !['on', 'off'].includes(flags[key])) {
@@ -819,6 +821,7 @@ function formatGroupOnline(g, restorableSet) {
   return {
     id: g.id,
     name: g.name,
+    lead: g.lead ?? 'codex',
     active: Boolean(g.active),
     restorable: restorableSet.has(g.id),
     pairCode: g.pairCode ?? null,
@@ -836,6 +839,7 @@ function formatGroupOffline(g, recentSet) {
   return {
     id: g.id,
     name: g.name,
+    lead: g.lead ?? 'codex',
     active: false,
     autoRestoreQueued: recentSet.has(g.id),
     restorable: recentSet.has(g.id),
@@ -997,7 +1001,13 @@ function matchGroup(groups, target) {
   return byName;
 }
 
+const leadHint = 'Switch via agent-envoy desktop access <group> --lead codex|agy or the Web dashboard.';
 async function performPair(home, info, opts) {
+  const result = await pairGroup(home, info, opts);
+  return { ...result, leadHint };
+}
+
+async function pairGroup(home, info, opts) {
   const { catalog } = await import('./catalog.mjs');
   const { Registry, configuration, validateProfiles, validateSelection } = await import('./profiles.mjs');
 
@@ -1035,6 +1045,10 @@ async function performPair(home, info, opts) {
 
   const { codexEntry, agyEntry } = resolvePairCandidates(list, currentGroups, { codexSel, agySel });
 
+  const fromAgy = UUID_RE.test(process.env.ANTIGRAVITY_CONVERSATION_ID);
+  const fromCodex = UUID_RE.test(process.env.CODEX_THREAD_ID);
+  const lead = opts.lead ?? (fromAgy && (!fromCodex || (agySel === 'self' && codexSel !== 'self')) ? 'agy' : 'codex');
+
   const applyOnline = async (liveStatus) => {
     if (!liveStatus.online) return null;
     if (liveStatus.reloadRequired || !liveStatus.adminSupported) {
@@ -1062,6 +1076,7 @@ async function performPair(home, info, opts) {
         liveRestorable = new Set(disabled.data.restorable ?? []);
       }
       const accessPatch = {};
+      if (opts.lead && opts.lead !== liveExisting.lead) accessPatch.lead = opts.lead;
       if (allowLocalPreview !== undefined && allowLocalPreview !== normalizePeerAccess(liveExisting.peerAccess).localPreview) accessPatch.localPreview = allowLocalPreview;
       if (allowLocalRepo && !liveExisting.peerAccess?.localRepo) accessPatch.localRepo = true;
       if (Object.keys(accessPatch).length) {
@@ -1114,7 +1129,7 @@ async function performPair(home, info, opts) {
       group: {
         action: 'create', revision: liveStatus.data.revision,
         name,
-        codex: codexEntry.id,
+        lead, codex: codexEntry.id,
         agy: agyEntry.id,
         helpers: { codex: [], agy: [] },
         reverse,
@@ -1154,9 +1169,10 @@ async function performPair(home, info, opts) {
     const recentSet = new Set(reg.recent);
     let updatedRow = offlineExisting;
     let changed = false;
-    if ((opts.noReverse && offlineExisting.reverse !== false) || (allowLocalPreview !== undefined && allowLocalPreview !== offlineExisting.localPreview) || (allowLocalRepo && !offlineExisting.localRepo)) {
+    if ((opts.lead && opts.lead !== offlineExisting.lead) || (opts.noReverse && offlineExisting.reverse !== false) || (allowLocalPreview !== undefined && allowLocalPreview !== offlineExisting.localPreview) || (allowLocalRepo && !offlineExisting.localRepo)) {
       updatedRow = {
         ...offlineExisting,
+        lead: opts.lead ?? offlineExisting.lead,
         ...(opts.noReverse ? { reverse: false } : {}),
         ...(allowLocalPreview === undefined ? {} : { localPreview: allowLocalPreview }),
         ...(allowLocalRepo || offlineExisting.localRepo ? { localRepo: true } : {}),
@@ -1204,7 +1220,7 @@ async function performPair(home, info, opts) {
   const name = opts.name !== undefined ? String(opts.name).trim() : deriveGroupName(codexEntry.title, agyEntry.title, reg.groups);
   const entry = configuration({
     name,
-    codex: codexEntry.id,
+    lead, codex: codexEntry.id,
     agy: agyEntry.id,
     helpers: { codex: [], agy: [] },
     reverse,
@@ -1273,6 +1289,10 @@ async function emitStatus(info, live, payload, asJson, lines) {
   let edges = live?.delegates;
   if (!edges && payload.panel === 'OFFLINE') {
     try { edges = (await readRegistryReadOnly(info.pairDir)).delegates ?? []; } catch {}
+  }
+  if (!Array.isArray(payload.groups) && rows) {
+    payload.groupLeads = rows.map(g => ({ id:g.id, name:g.name, lead:g.lead ?? 'codex' }));
+    lines.push(...payload.groupLeads.map(g => `- ${g.name} · lead=${g.lead}`));
   }
   Object.assign(payload, await receiptTopology(info, rows, edges));
   payload.delegateReadiness = delegateReadiness(payload.deliverTargets.length > 0 || (edges ? false : 'unknown'));
@@ -1498,7 +1518,7 @@ async function cmdInstall(home, flags) {
       pairing = await performPair(home, info, {
         latest: true,
         name: flags['--name'],
-        noReverse: Boolean(flags['--no-reverse']),
+        lead: flags['--lead'], noReverse: Boolean(flags['--no-reverse']),
         preview: flags['--preview'],
         allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
         noStart: false,
@@ -1523,7 +1543,7 @@ async function cmdInstall(home, flags) {
     emit(payload, asJson, [
       `ALREADY_CONFIGURED (manual install preserved)`,
       `Panel URL: ${panelUrl}`,
-      ...(pairing ? [`Pairing: ${pairing.status} · ${pairing.group.name}`] : []),
+      ...(pairing ? [`Pairing: ${pairing.status} · ${pairing.group.name} · lead=${pairing.group.lead}`, leadHint] : []),
       ...nextSteps.map((s) => `- ${s}`),
     ]);
     return;
@@ -1572,7 +1592,7 @@ async function cmdInstall(home, flags) {
     pairing = await performPair(home, afterInfo, {
       latest: true,
       name: flags['--name'],
-      noReverse: Boolean(flags['--no-reverse']),
+      lead: flags['--lead'], noReverse: Boolean(flags['--no-reverse']),
       preview: flags['--preview'],
       allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
       noStart: false,
@@ -1595,7 +1615,7 @@ async function cmdInstall(home, flags) {
   emit(payload, asJson, [
     `${installResult} (${afterInfo.installMode})`,
     `Panel URL: ${panelUrl}`,
-    ...(pairing ? [`Pairing: ${pairing.status} · ${pairing.group.name}`] : []),
+    ...(pairing ? [`Pairing: ${pairing.status} · ${pairing.group.name} · lead=${pairing.group.lead}`, leadHint] : []),
     ...nextSteps.map((s) => `- ${s}`),
   ]);
 }
@@ -1771,7 +1791,7 @@ async function cmdStatus(home, flags) {
     return emitStatus(info, probe.data, payload, asJson, [
       `Panel: ONLINE (${info.installMode}) · groups=${groups.length}`,
       `Panel URL: ${panelUrl}`,
-      ...groups.map((g) => `- ${g.name} [${g.active ? 'ACTIVE' : 'PAUSED'}]${g.pairCode ? ` #${g.pairCode}` : ''} (${g.id})`),
+      ...groups.map((g) => `- ${g.name} · lead=${g.lead} [${g.active ? 'ACTIVE' : 'PAUSED'}]${g.pairCode ? ` #${g.pairCode}` : ''} (${g.id})`),
     ]);
   }
 
@@ -1783,7 +1803,7 @@ async function cmdStatus(home, flags) {
   return emitStatus(info, probe.data, payload, asJson, [
     `Panel: OFFLINE (${info.installMode}) · groups=${groups.length}`,
     `Panel URL: ${panelUrl}`,
-    ...groups.map((g) => `- ${g.name} [${g.autoRestoreQueued ? 'STAGED' : 'PAUSED'}] (${g.id})`),
+    ...groups.map((g) => `- ${g.name} · lead=${g.lead} [${g.autoRestoreQueued ? 'STAGED' : 'PAUSED'}] (${g.id})`),
     `Next: ${nextStep}`,
   ]);
 }
@@ -1911,18 +1931,26 @@ async function cmdToggle(home, cmd, target, flags) {
 async function cmdAccess(home, target, flags) {
   const asJson = Boolean(flags['--json']);
   const patch = {};
+  if (flags['--lead']) patch.lead = flags['--lead'];
   if (flags['--preview'] !== undefined) patch.localPreview = flags['--preview'] === 'on';
   if (flags['--repo'] !== undefined) patch.localRepo = flags['--repo'] === 'on';
   const info = await discoverInstall(home);
   if (info.installMode === 'recovery_required') {
     throw new CliError('RECOVERY_REQUIRED', 'Incomplete managed transaction found; run recover first.');
   }
+  const preview = (group) => {
+    const {lead = group.lead, ...access} = patch;
+    const after = {...group, lead, peerAccess:{...group.peerAccess, ...access}};
+    emit({ok:true, status:'DRY_RUN', dryRun:true, group:after}, asJson,
+      [`DRY_RUN: ${group.name} · lead=${lead} preview=${after.peerAccess.localPreview} repo=${after.peerAccess.localRepo}`]);
+  };
   const applyOnline = async (probe) => {
     if (probe.reloadRequired || !probe.adminSupported) {
       throw new CliError('RELOAD_REQUIRED', 'Live panel does not support /admin; reload Envoy panel first.');
     }
     if (probe.error) throw new CliError(probe.status || 'UNAVAILABLE');
     const g = matchGroup(probe.data.groups ?? [], target);
+    if (flags['--dry-run']) return preview(formatGroupOnline(g, new Set(probe.data.restorable ?? [])));
     const updated = await callAdmin(info, 'set', { group: { action: 'peer_access', revision: probe.data.revision, id: g.id, ...patch } });
     if (updated.error || updated.reloadRequired || !updated.online) {
       throw new CliError(updated.reloadRequired ? 'RELOAD_REQUIRED' : updated.status || 'UNAVAILABLE');
@@ -1934,7 +1962,7 @@ async function cmdAccess(home, target, flags) {
       { ok: true, status: 'UPDATED', panel: 'ONLINE', installMode: info.installMode, group: formatted },
       asJson,
       [
-        `UPDATED: ${row.name} (${row.id}) · preview=${formatted.peerAccess.localPreview ? 'on' : 'off'} repo=${formatted.peerAccess.localRepo ? 'on' : 'off'}`,
+        `UPDATED: ${row.name} (${row.id}) · lead=${formatted.lead} preview=${formatted.peerAccess.localPreview ? 'on' : 'off'} repo=${formatted.peerAccess.localRepo ? 'on' : 'off'}`,
       ]
     );
   };
@@ -1947,6 +1975,7 @@ async function cmdAccess(home, target, flags) {
   const ro = await readRegistryReadOnly(info.pairDir);
   if (!ro.hasGroupsFile) throw new CliError('BAD_GROUP', 'No saved groups found.');
   const targetGroup = matchGroup(ro.groups, target);
+  if (flags['--dry-run']) return preview(formatGroupOffline(targetGroup, new Set(ro.recent)));
 
   // Re-probe once right before committing offline.
   const late = await callAdmin(info, 'status');
@@ -1966,6 +1995,7 @@ async function cmdAccess(home, target, flags) {
   const nextPreview = patch.localPreview !== undefined ? patch.localPreview : normalizePeerAccess(g).localPreview;
   const nextRepo = patch.localRepo !== undefined ? patch.localRepo : g.localRepo === true;
   const entry = { ...g };
+  if (patch.lead) entry.lead = patch.lead;
   entry.localPreview = nextPreview;
   if (nextRepo) entry.localRepo = true;
   else delete entry.localRepo;
@@ -1977,7 +2007,7 @@ async function cmdAccess(home, target, flags) {
     { ok: true, status: 'UPDATED_OFFLINE', panel: 'OFFLINE', installMode: info.installMode, group: formatted },
     asJson,
     [
-      `UPDATED_OFFLINE: ${entry.name} (${entry.id}) · preview=${formatted.peerAccess.localPreview ? 'on' : 'off'} repo=${formatted.peerAccess.localRepo ? 'on' : 'off'}`,
+      `UPDATED_OFFLINE: ${entry.name} (${entry.id}) · lead=${formatted.lead} preview=${formatted.peerAccess.localPreview ? 'on' : 'off'} repo=${formatted.peerAccess.localRepo ? 'on' : 'off'}`,
     ]
   );
 }
@@ -2178,13 +2208,14 @@ export async function runDesktopCli(args = []) {
           codex: flags['--codex'],
           agy: flags['--agy'],
           name: flags['--name'],
-          noReverse: Boolean(flags['--no-reverse']),
+          lead: flags['--lead'], noReverse: Boolean(flags['--no-reverse']),
           preview: flags['--preview'],
           allowLocalRepo: Boolean(flags['--allow-local-repo'] || flags['--repo']),
           noStart: Boolean(flags['--no-start']),
         });
         emit(out, asJson, [
-          `${out.status} (${out.panel}) · ${out.group.name}${out.group.pairCode ? ` #${out.group.pairCode}` : ''}`,
+          out.leadHint,
+          `${out.status} (${out.panel}) · ${out.group.name} · lead=${out.group.lead}${out.group.pairCode ? ` #${out.group.pairCode}` : ''}`,
         ]);
         return;
       }

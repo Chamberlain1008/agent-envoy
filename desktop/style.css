@@ -1252,3 +1252,10 @@ dialog::backdrop { background: rgba(16, 20, 32, 0.24); }
 .approval.confirming span { flex-basis: 100%; }
 .approval input { flex: 1 1 180px; min-width: 0; max-width: 100%; }
 .approval.granted { background: rgba(222, 147, 32, .12); color: var(--warn); padding: 6px 12px; border-radius: 10px; }
+
+.lead-setting { padding: 8px 10px; min-width: 0; }
+.lead-choice { display: flex; align-items: center; gap: 3px; }
+.lead-choice span { margin-right: auto; white-space: nowrap; }
+.lead-choice button { min-width: 0; padding: 6px 9px; font-size: 13px; }
+.lead-choice button[aria-pressed=true] { color: var(--accent); background: var(--chosen); }
+.lead-setting small { display: block; margin-top: 6px; color: var(--sub); }

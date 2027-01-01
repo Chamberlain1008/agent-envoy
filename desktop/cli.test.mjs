@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { handoff } from './handoff.mjs';
 import { Tasks } from './tasks.mjs';
 import { Desk } from './desk.mjs';
 import { servers, startupAutoRestore } from './panel.mjs';
@@ -247,13 +248,14 @@ test('manual/prototype install is detected cleanly, preserved, and supports --pa
   assert.equal(inst.json.status, 'ALREADY_CONFIGURED');
   assert.equal(inst.json.installMode, 'manual');
 
-  const instPair = await runCli(home, ['install', '--yes', '--pair-latest', '--preview', 'off', '--json']);
+  const instPair = await runCli(home, ['install', '--yes', '--pair-latest', '--preview', 'off', '--json'],{ANTIGRAVITY_CONVERSATION_ID:A1});
   assert.equal(instPair.code, 0, instPair.stdout + instPair.stderr);
   assert.equal(instPair.json.status, 'ALREADY_CONFIGURED');
   assert.equal(instPair.json.installResult, 'MANUAL_EXISTING');
   assert.equal(instPair.json.pairing.status, 'STAGED');
   assert.equal(instPair.json.pairing.group.codex, C1);
   assert.equal(instPair.json.pairing.group.agy, A1);
+  assert.equal(instPair.json.pairing.group.lead,'agy');
   assert.equal(instPair.json.pairing.group.peerAccess.localPreview, false);
   assert.equal(fs.readFileSync(join(home, '.codex/config.toml'), 'utf8'), codexManual);
   assert.equal(fs.readFileSync(join(home, '.gemini/config/mcp_config.json'), 'utf8'), agyManual);
@@ -487,6 +489,11 @@ test('online status/pair/pause/start over Unix socket /admin while HTTP web reje
   assert.equal(repeat.code, 0, repeat.stdout + repeat.stderr);
   assert.equal(repeat.json.status, 'ALREADY_ACTIVE');
 
+  const switchLead = (...args)=>runCli(home,['access',paired.json.group.id,'--lead','agy','--json',...args]);
+  assert.equal((await switchLead('--dry-run')).json.group.lead,'agy');
+  assert.equal(desk.status().groups[0].lead,'codex');
+  assert.equal((await switchLead()).json.group.pairCode,paired.json.group.pairCode);
+  assert.equal(desk.status().groups[0].lead,'agy');
   const staleRevision = desk.revision;
   const disable = await runCli(home, ['pair', '--latest', '--no-reverse', '--json']);
   assert.equal(disable.json.group.reverseEnabled, false);
@@ -557,6 +564,7 @@ test('pair --agy self and --auto auto-detect current Codex or Antigravity window
   assert.equal(autoAgy.json.status, 'STAGED');
   assert.equal(autoAgy.json.group.codex, C1);
   assert.equal(autoAgy.json.group.agy, A2);
+  assert.equal(autoAgy.json.group.lead,'agy');
   assert.deepEqual(autoAgy.json.group.peerAccess, { localPreview: true, localRepo: false });
 
   // Inside Codex (--auto picks CODEX_THREAD_ID=C3 + latest unpaired AGY A1).
@@ -569,6 +577,7 @@ test('pair --agy self and --auto auto-detect current Codex or Antigravity window
   assert.equal(autoCodex.json.group.name, '自动绑定组');
   assert.equal(autoCodex.json.group.codex, C3);
   assert.equal(autoCodex.json.group.agy, A1);
+  assert.equal(autoCodex.json.group.lead,'codex');
   assert.deepEqual(autoCodex.json.group.peerAccess, { localPreview: true, localRepo: true });
 
   // Plain terminal (--auto falls back to latest unpaired Codex C2 + latest unpaired AGY A3).
@@ -1183,4 +1192,38 @@ test('approve only via online admin, dry run, URI, locked round, list and revoke
   assert.doesNotMatch(JSON.stringify(list),/private body|limited scope/);
   assert.equal((await cli('revoke',list.rooms[0].roomId)).status,'REVOKED');
   assert.equal((await cli('list')).approvals.length,0);
+
+  await runCli(home,['access','demo','--lead','agy','--json']);
+  const agy=args=>desk.handle({role:'agy',id:A1,...args});
+  const codex=args=>desk.handle({role:'codex',id:C1,...args});
+  assert.equal((await agy({op:'doctor'})).seatRole,'lead');
+  const request=await handoff({topic:'draft',content:'local edits',max_rounds:4},agy,'agy');
+  const approval=await cli(request.roomUri,'--round','1');
+  assert.equal(approval.status,'APPROVED');
+  const claim=await codex({op:'review',ticket:approval.id});
+  assert.equal(claim.status,'APPROVED_LOCAL_DEV');
+  assert.equal((await codex({op:'send',room_uri:request.roomUri,expected_round:1,
+    mode:'done',next_turn:'done',content:'completed'})).status,'SENT');
+  assert.equal((await agy({op:'read',room_uri:request.roomUri})).messages.at(-1).body,'completed');
+  assert.equal((await codex({op:'review',ticket:approval.id})).status,'APPROVAL_USED');
+});
+
+test('lead selection, reuse, override, dry-run and status across CLI entry points',async t=>{
+  const home=makeHome(t);
+  const alias=async(env,...args)=>JSON.parse((await execFileAsync(process.execPath,[CLI_ENTRY,...args,'--json'],
+    {env:{HOME:home,PATH:process.env.PATH,ENVOY_PANEL_PORT:'0',ENVOY_CLI_ALIAS:'envoy-pair',...env}})).stdout);
+  const first=await alias({ANTIGRAVITY_CONVERSATION_ID:A1});
+  assert.equal(first.group.lead,'agy');
+  const {id}=first.group;
+  const cli=async(...args)=>(await runCli(home,[...args,'--json'])).json;
+  assert.equal((await cli('pair','--codex',C1,'--agy',A1)).group.lead,'agy');
+  assert.equal((await cli('access',id,'--lead','codex','--dry-run')).group.lead,'codex');
+  assert.equal((await cli('status')).groups[0].lead,'agy');
+  assert.equal((await cli('doctor')).groupLeads[0].lead,'agy');
+  assert.equal((await cli('access',id,'--lead','bad')).status,'BAD_LEAD');
+  assert.equal((await cli('pair','--codex',C1,'--agy',A1,'--lead','codex')).group.lead,'codex');
+  assert.equal((await cli('access',id,'--lead','agy','--repo','on')).group.lead,'agy');
+  assert.equal((await cli('access',id,'--lead','codex')).group.lead,'codex');
+  assert.equal((await alias({CODEX_THREAD_ID:C2})).group.lead,'codex');
+  assert.equal((await alias({CODEX_THREAD_ID:C3},'--lead','agy')).group.lead,'agy');
 });
