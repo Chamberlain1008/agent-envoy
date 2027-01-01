@@ -20,7 +20,7 @@ import {envelope,keepOpen,followUpIntent,initialBrief,compactContext,parseHandof
 import { LateReplies } from './receipts.mjs';
 import { ReverseReviews,receiptBusy,replyNotification } from './reverse.mjs';
 import { Consultations } from './consult.mjs';
-import { Tasks,validateTask,pump } from './tasks.mjs';
+import { Tasks,validateTask,pump,closedDelivery } from './tasks.mjs';
 import { uuid } from './catalog.mjs';
 
 const inbox='envoy://local/inbox';
@@ -457,7 +457,29 @@ export class Pair {
       (followUp?'mode=read_only, next_turn=peer. '+keepOpen:'mode=done, next_turn=done. ')+
       reviewQuality+' '+agyWakeBoundary(this.pair)+' '+finalAck;
   }
-  async wake(uri,round,followUp=false,target=this.lookup('agy',this.pair.agy),a={}){
+  async deliverClosed(result){
+    const {roomUri,round}=result;
+    let peer;
+    try{peer=this.lookup('agy',this.pair.agy)}catch{result.wake_reason='wake_lookup_failed'}
+    result.deliveryOnly=true;
+    result.wake='manual';
+    if(!peer||peer.id!==this.pair.agy)result.wake_reason??='wake_missing';
+    else if(peer.busy){
+      try{
+        const q=this.ensureTasks();
+        check(q.rows().length<64,'QUEUE_FULL');
+        result.job_id=q.add(result,{},true);
+        result.wake='scheduled';
+        this.schedule();
+      }catch{result.queue_error='JOB_NOT_SAVED'}
+    }else{
+      try{result.wake=await this.wake(roomUri,round,false,peer,{},true)}catch{}
+      if(result.wake==='manual')result.wake_reason='wake_unknown';
+    }
+    if(result.wake==='manual')result.instruction='Room closed. Verify receipt manually. Never resend.';
+    this.record(result.wake_reason??result.wake,'agy',round);
+  }
+  async wake(uri,round,followUp=false,target=this.lookup('agy',this.pair.agy),a={},closed=false){
     const key=uri+'#'+round;
     if(this.notified.has(key))return 'already_notified';
     if(!target||target.id!==this.pair.agy||target.busy)return 'manual';
@@ -468,6 +490,7 @@ export class Pair {
     };
     this.notified.add(key);
     if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
+    if(closed)return await notify(`Envoy 交付回执：Codex 已完成并关房（房间 ${uri} 第 ${round} 轮），请用 envoy_read 读取验收并直接向用户汇报，无需再回复原房。`)?'notified':'manual';
     if(a.short_turn===true&&this.canUseTextTurn(a)&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
        !this.attachments(uri).length&&a.mode==='read_only'&&a.next_turn==='peer'){
       const ticket=this.turns.issue(this.revision,uri,round,followUp,a);
@@ -676,6 +699,9 @@ export class Pair {
       if(attached.length)result.attachments=attached;
       const view=result.room??result;
       const warning=this.warning(view,attached);
+      if(role==='agy'&&view.roomUri===uri&&!result.isError&&closedDelivery(view)&&
+         !warning&&!view.anomalies?.length&&!view.activeSelfConflictIds?.length)
+        result.instruction='房间已由 Codex 关房交付，核对后直接向用户汇报，无需再回复原房。';
       if(view.roomUri===uri&&warning)result.attachmentWarning=warning;
       if(role==='agy'&&room.test(view.roomUri)&&!result.isError&&result.status!=='WAITING_FOR_PEER'&&
          view.lastAuthorId==='codex'&&(view.latestMode==='read_only'||this.pair.lead==='agy'&&view.latestMode==='propose')&&['peer','agy'].includes(view.nextTurn)){
@@ -773,13 +799,18 @@ export class Pair {
       const file=this.files.prepare(a,op);
       const image=this.images.prepare(a,op);
       const data={...opts,strictEmails:true,mode,nextTurn,content:a.content};
-      let result;
+      let result,closingReply=false;
       if(op==='open'){
         check((!a.target||a.target===other)&&(!a.transport||a.transport==='local')&&mode==='read_only'&&
           typeof a.topic==='string'&&a.topic.trim()&&a.topic.length<=100,'BAD_TARGET');
         result=await this.engine.open({...data,transport:'local',target:other,topic:a.topic,maxRounds:Math.min(6,a.max_rounds||4)});
       }else{
         check(room.test(uri)&&Number.isSafeInteger(a.expected_round)&&a.expected_round>0,'ROUND_REQUIRED');
+        if(role==='codex'&&mode==='done'){
+          const prior=await this.engine.read(uri,opts);
+          this.auth(role,id,rev);
+          closingReply=prior.currentRound===a.expected_round&&prior.messages[a.expected_round-1]?.authorId==='agy';
+        }
         // Withdrawing our own unanswered R1 has no Codex turn to notify.
         if(notify===true&&mode==='done'&&a.expected_round===1){
           const first=await this.engine.read(uri,opts);
@@ -851,6 +882,8 @@ export class Pair {
         }
       }else if(review){
         await this.reverse.deliver(review,result);
+      }else if(closingReply){
+        await this.deliverClosed(result);
       }else if(other==='agy'&&nextTurn!=='done'){
         if(!recheck){
           try{peerInfo=this.lookup('agy',this.pair.agy)}catch{result.wake_reason='wake_lookup_failed'}

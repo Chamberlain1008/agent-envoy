@@ -1012,3 +1012,32 @@ for(const aged of [true,false])test('delivery becomes a fresh notice without sta
   assert.deepEqual(f.posts,[[f.codex,job.job_id]]);
   assert.equal((await f.task('claim',job)).status,'CLAIMED');
 });
+
+test('closed delivery survives restart and never queues a Codex return',async t=>{
+  const f=make(t);
+  const {roomUri:room_uri}=await f.g({op:'open',topic:'work',content:'request'});
+  f.busy=true;
+  const done=await f.c({op:'send',room_uri,expected_round:1,mode:'done',next_turn:'done',content:'completed'});
+  assert.equal(done.wake,'scheduled');
+  f.pause();f.restart();f.start();
+  await f.run();
+  assert.deepEqual(f.sent,[]);
+  f.busy=false;
+  await f.run();await f.run();
+  assert.equal(f.sent.length,1);
+  assert.match(f.sent[0],/交付回执.*envoy_read/);
+  assert.equal(f.p.tasks.forTurn(room_uri,2).state,'finished');
+  assert.deepEqual(f.posts,[]);
+});
+
+test('ambiguous closed receipt never retries through the delivery queue',async t=>{
+  const f=make(t);
+  const {roomUri:room_uri}=await f.g({op:'open',topic:'work',content:'request'});
+  f.p.notify=async(id,msg)=>{f.sent.push(msg);throw Error('unknown')};
+  const done=await f.c({op:'send',room_uri,expected_round:1,mode:'done',next_turn:'done',content:'completed'});
+  assert.equal(done.wake,'manual');
+  assert.equal(done.job_id,undefined);
+  await f.run();
+  assert.equal(f.sent.length,1);
+  assert.deepEqual(f.posts,[]);
+});

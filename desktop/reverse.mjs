@@ -292,7 +292,14 @@ export class ReverseReviews{
       ensure(ok,'INVALID_REVIEW');
       p.roomWritten(out,'codex');
       p.latestUri=t.room;
-      return {status:'REPLIED',instruction:summary};
+      const result={status:'REPLIED',instruction:summary};
+      if(closing){
+        await p.deliverClosed(out);
+        result.wake=out.wake;
+        if(out.job_id)result.job_id=out.job_id;
+        if(out.instruction)result.instruction+=' '+out.instruction;
+      }
+      return result;
     }finally{this.finish(ok?'review_done':'review_invalid')}
   }
 }

@@ -197,7 +197,10 @@ test('helper tools follow private registry or explicit overrides',t=>{
 test('roomLocator accepts valid R2 opener done closure and rejects non-done opener R2',async t=>{
   const {pair,c,start,pause,ping,dir}=fixture(t);start();
   const {roomUri}=await c('open',ping);
+  const notify=t.mock.method(pair,'notify');
   const closed=await c('send',{room_uri:roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdrawn'});
+  assert.equal(notify.mock.callCount(),0);
+  assert.equal(closed.wake,undefined);
   assert.equal(closed.status,'SENT');
   assert.equal(closed.round,2);
   pause();start();

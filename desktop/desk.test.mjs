@@ -287,6 +287,9 @@ function reverseTest(t){
   const f=fixture(t),id=f.create(0,profile(f));
   const otherId=f.create(1);
   const p=f.d.pairs.get(id);
+  // Keep AGY notifications separate from Codex queue tickets.
+  f.notices=[];
+  p.notify=async(...args)=>{f.notices.push(args);return true};
   const toggle=enabled=>f.set('reverse',{id,enabled});
   const ask=(params={},i=0)=>handoff({topic:'review',content:secret,notify_codex:true,
     context:{goal:'read',progress:'ready',constraints:'only this',deliverable:'one answer'},
@@ -334,6 +337,10 @@ test('default-on reverse review reaches one Codex main, respects per-group opt-o
   await assert.rejects(f.reply({lease,content:'pass'+'word=unshareable'}),/CHECK_CONTENT/);
   const replied=await f.reply({lease,content:'reviewed'});
   assert.equal(replied.status,'REPLIED');
+  assert.equal(replied.wake,'notified');
+  assert.equal(f.notices.length,1);
+  assert.equal(f.notices[0][0],f.g[0]);
+  assert.match(f.notices[0][1],/交付回执.*第 2 轮.*envoy_read/);
   assert.match(received.instruction,/只在 REVIEW.*handoff.*只读.*不授予操作权限.*envoy_read_file.*本轮 attachments.*局部读取须说明范围.*envoy_get_attachment.*不授权.*ticket、lease 和 content 回复一次/);
   for(const out of [received,replied])assert.match(out.instruction,/当前主对话.*2～3 行极简中文.*对方问了什么.*核心结论.*拍板.*不要全文复述/);
   assert.doesNotMatch(replied.instruction,/Reply only ✓/);
@@ -462,7 +469,7 @@ function simulateEndOfWait(p){
   p.engine.wait=async a=>({status:'WAITING_FOR_PEER',waitedForRoundAfter:a.afterRound,
     room:await p.engine.read(a.roomUri,a)});
 }
-test('AGY quick timeout links pending, claimed and completed review to one receipt, without a second wake',async t=>{
+test('AGY quick timeout links pending, claimed and completed review to one receipt, without a second Codex wake',async t=>{
   const f=reverseTest(t);f.toggle(true);simulateEndOfWait(f.p);
   const {receipt_id,roomUri}=await f.ask({wait_reply_sec:5});
   const group=()=>f.d.status().groups[0];
@@ -1518,6 +1525,9 @@ for(const lead of ['codex','agy'])test('one-shot approval supersedes only this r
   assert.equal(replay.status,'APPROVAL_USED');assert.equal(replay.writesAllowed,false);
   const done=await f.exec(f.c[0],'send',{room_uri,expected_round:3,content:'tests passed',mode:'done',next_turn:'done'});
   assert.equal(done.status,'SENT');
+  assert.equal(done.wake,'notified');
+  assert.equal(f.notices.length,1);
+  assert.match(f.notices[0][1],/交付回执.*第 4 轮.*envoy_read/);
   const a=f.d.approvals.tickets.get(ticket);
   assert.equal(a.state,'completed');assert.equal(a.scope,undefined);
   assert.equal((await f.reply({ticket})).status,'APPROVAL_USED');
@@ -1644,4 +1654,34 @@ test('switching lead and using send retires only the matching quick turn',async 
   assert.deepEqual([...f.p.turns.pending.keys()],[other]);
   await close(second.roomUri);
   assert.deepEqual(f.d.reloadBlockers(),[]);
+});
+
+for(const lead of ['codex','agy'])for(const busy of [false,true])
+test('Codex closes AGY R1 with one read-only receipt, lead='+lead+', busy='+busy,async t=>{
+  const f=reverseTest(t),{p}=f;
+  f.set('peer_access',{id:f.id,lead});
+  clearTimeout(p.timer);p.schedule=()=>{};
+  const {roomUri:room_uri}=await f.exec(f.g[0],'open',open);
+  const lookup=p.lookup.bind(p);
+  let occupied=busy;
+  p.lookup=(role,id)=>role==='agy'?{id,busy:occupied}:lookup(role,id);
+  const done=await f.exec(f.c[0],'send',{room_uri,expected_round:1,mode:'done',next_turn:'done',content:secret});
+  assert.equal(done.wake,busy?'scheduled':'notified');
+  if(busy){
+    assert.equal(p.tasks.forTurn(room_uri,2).routing,'delivery');
+    await pump(p,p.revision);
+    assert.equal(f.notices.length,0);
+    assert.ok(f.d.reloadBlockers().some(x=>x.kinds.includes('tasks')));
+    occupied=false;
+    await pump(p,p.revision);
+    assert.equal(p.tasks.forTurn(room_uri,2).state,'finished');
+  }
+  await pump(p,p.revision);
+  assert.deepEqual(f.notices,[[f.g[0],`Envoy 交付回执：Codex 已完成并关房（房间 ${room_uri} 第 2 轮），请用 envoy_read 读取验收并直接向用户汇报，无需再回复原房。`]]);
+  assert.equal(p.turns.pending.size,0);
+  assert.deepEqual(f.posts,[]);
+  assert.deepEqual(f.d.reloadBlockers(),[]);
+  const read=await f.exec(f.g[0],'read',{room_uri});
+  assert.match(read.instruction,/直接向用户汇报.*无需再回复原房/);
+  assert.equal(read.replyGuidance,undefined);
 });

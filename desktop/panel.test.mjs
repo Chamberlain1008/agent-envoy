@@ -323,9 +323,13 @@ test('AGY auto-wake over RPC omits notify_codex and pair_code, blocks withdrawal
  const claim=await c(0,{op:'review',ticket:posts[0][1]});
  assert.equal((await c(0,{op:'review',ticket:posts[0][1],lease:claim.lease,content:'ok'})).status,'REPLIED');
 
+ assert.equal(posts[1][0],make(0).agy);
+ assert.match(posts[1][1],/交付回执.*envoy_read/);
+ assert.doesNotMatch(posts[1][1],/envoy_turn|private auto body/);
+ assert.match((await g(0,{op:'read',room_uri:auto.roomUri})).instruction,/无需再回复原房/);
  const silent=await g(0,{op:'handoff',topic:'rpc silent',content:'silent body',notify_codex:false});
  assert.equal(silent.wake,'codex_read_or_wait');
- assert.equal(posts.length,1);
+ assert.equal(posts.length,2);
  assert.equal((await g(0,{op:'send',room_uri:silent.roomUri,expected_round:1,mode:'done',next_turn:'done',content:'withdrawn'})).status,'SENT');
  assert.deepEqual((await g(0,{op:'doctor'})).activeWork.latestRoom,{
    roomUri:silent.roomUri,topic:'rpc silent',currentRound:2,maxRounds:4,latestMode:'done',nextTurn:'done'
@@ -334,7 +338,7 @@ test('AGY auto-wake over RPC omits notify_codex and pair_code, blocks withdrawal
  assert.equal((await g(1,{op:'handoff',topic:'disabled auto',content:'stay silent'})).wake,'codex_read_or_wait');
  assert.equal((await g(1,{op:'handoff',topic:'disabled explicit',content:'blocked',notify_codex:true})).status,'REVIEW_DISABLED');
  assert.equal((await g(0,{op:'handoff',topic:'bad code',content:'blocked',pair_code:pairCode==='00000000'?'ffffffff':'00000000'})).status,'SESSION_CHANGED');
- assert.equal(posts.length,1);
+ assert.equal(posts.length,2);
 });
 
 test('reply preview requires a same-origin panel POST and the exact group job, never collects or posts',async t=>{

@@ -26,6 +26,10 @@ export function sanitizeTaskSummary(raw,maxChars=36){
   const chars=Array.from(cleaned);
   return chars.length>maxChars?chars.slice(0,Math.max(1,maxChars-1)).join('').trimEnd()+'…':cleaned;
 }
+export function closedDelivery(room){
+  return room.currentRound>=2&&room.latestMode==='done'&&room.nextTurn==='done'&&
+    room.lastAuthorId==='codex'&&room.messages?.[room.currentRound-2]?.authorId==='agy';
+}
 export function validateTask(a,role){
   if(a.background===undefined&&a.checkpoint===undefined)return false;
   check(role==='codex'&&a.background===true&&envelope(a.content)&&
@@ -292,13 +296,16 @@ export class Tasks{
     const room=snapshot??await engine.read(row.room,{selfHandle:'codex'});
     const n=row.sent;
     const notice=row.routing==='notice';
-    const first=notice&&n%2===0?'agy':'codex';
+    const closed=row.routing==='delivery'&&room.currentRound===n&&closedDelivery(room);
+    const first=(notice||closed)&&n%2===0?'agy':'codex';
     const ok=room.roomUri===row.room&&!room.anomalies.length&&room.messages.length===room.currentRound&&
       room.messages.every((m,i)=>m.accepted&&m.header.round===i+1)&&room.messages[n-1]?.authorId==='codex';
     if(!ok||room.hints?.length||room.activeSelfConflictIds?.length||room.selfIdentity!=='codex'||
       room.messages.some((m,i)=>m.header.from!==m.authorId||m.authorId!==(i%2?(first==='agy'?'codex':'agy'):first)||
         m.authorId==='agy'&&m.trust!=='UNTRUSTED_PEER_DATA'))return {reason:room.anomalies?.length?'ROOM_ANOMALY':'INVALID_HISTORY'};
     if(row.prefix_digest&&digest(room,n)!==row.prefix_digest)return {reason:'INVALID_HISTORY'};
+    // Closed receipts need only verified history, never a reply or a material claim.
+    if(closed&&!preview)return {waiting:true,closed:true};
     const brief=reconstruct(room);
     if(preview){
       // Verify the job anchor before projecting the latest peer turn.
@@ -479,7 +486,7 @@ export async function pump(p,rev){
     if(!peer){if(q.move(job,'manual_agy'))p.record('manual','agy',job.sent);return}
     if(peer.busy||!q.move(job,'notifying'))return;
     let code='manual';
-    try{code=await p.wake(job.room,job.sent,!!job.followup,peer)}catch{}
+    try{code=await p.wake(job.room,job.sent,!!job.followup,peer,{},v.closed)}catch{}
     if(valid()&&code!=='notified')p.roomStats?.note(job.room,'manual');
     if(!q.move({...job,state:'notifying'},code==='notified'?(job.routing==='delivery'?'finished':'waiting'):'manual_agy'))return;
     if(valid())p.record(code,'agy',job.sent);
