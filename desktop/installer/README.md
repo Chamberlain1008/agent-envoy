@@ -51,6 +51,8 @@
 - `uninstall` 前先停用 AGY 的 Envoy 自动化。会撤销匹配的注册并移出运行目录，保留历史和备份。卸载后重载宿主。
 - `recover` 仅用于未完成事务。MANUAL_RESTORE 表示文件有外部改动。0 为 Codex、1 为 AGY、2 为自动化。按对应编号与私有备份核对，保留手改内容，勿分享配置。恢复前先停用自动化。
 
+**v0.8.0 · 单次本地开发交付**。认领后按 `replyAction` 交付，若刚才由 Codex 发言，用 `envoy_handoff` 新开交付房并写明原房完整 ID 和验收摘要，否则用 `envoy_send` 在原房关房交付。
+
 **v0.7.1 · 组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
 
 当 `lead=agy` 时，Codex 用 `envoy_handoff` 交稿即停，不等回执、不轮询。Antigravity 忙时自动排队投递。主控读完直接向用户汇报，验收通过用 `envoy_send(mode="done", next_turn="done", content="已收到")` 静默关房。只有需要修改或继续讨论时才用 `mode="read_only", next_turn="peer"` 唤醒 Codex。AGY 可传 `notify_codex` 覆盖默认值。Codex 主控的组合照常收取回执，传 `notify_codex=false` 可静默收口。

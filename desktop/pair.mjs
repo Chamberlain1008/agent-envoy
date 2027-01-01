@@ -779,7 +779,7 @@ export class Pair {
       if(a.two_pass!==undefined)check(typeof a.two_pass==='boolean'&&role==='codex'&&op==='open'&&
         (a.max_rounds??4)>=4&&initialBrief(a.content),'BAD_REVIEW_MODE');
       const brief=role==='codex'&&mode==='read_only'&&envelope(a.content);
-      const delivery=brief&&op==='open'&&initialBrief(a.content)
+      const delivery=brief&&op==='open'&&!a.two_pass&&a.quick_mode===undefined&&initialBrief(a.content)
         ?this.approvals?.delivery(this.pair.id,a.topic+' '+a.content):undefined;
       const submission=brief&&(this.pair.lead==='agy'||!!delivery);
       const reply=role==='agy'&&op==='send'&&a.reviewGate===undefined;
@@ -815,10 +815,17 @@ export class Pair {
         result=await this.engine.open({...data,transport:'local',target:other,topic:a.topic,maxRounds:Math.min(6,a.max_rounds||4)});
       }else{
         check(room.test(uri)&&Number.isSafeInteger(a.expected_round)&&a.expected_round>0,'ROUND_REQUIRED');
-        if(role==='codex'&&mode==='done'){
+        // Guard before send: the engine permits an opener to withdraw its unanswered R1.
+        const grant=role==='codex'&&this.approvals?.handoffs(this.pair.id)
+          .find(x=>x.roomUri===uri&&x.approvedRound===a.expected_round);
+        if(role==='codex'&&(mode==='done'||grant)){
           const prior=await this.engine.read(uri,opts);
           this.auth(role,id,rev);
-          closingReply=prior.currentRound===a.expected_round&&prior.messages[a.expected_round-1]?.authorId==='agy';
+          if(grant&&this.approvals.requiresHandoff(grant,prior)){
+            return {status:'USE_HANDOFF_FOR_DELIVERY',isError:true,replyAction:'envoy_handoff',originalRoomUri:uri,
+              instruction:`本轮已由你发言。请改用 envoy_handoff 新开交付房，标明原房号 ${uri.split('/').at(-1)} 和验收摘要，提交给 Antigravity 后直接结束本轮。`};
+          }
+          closingReply=mode==='done'&&prior.currentRound===a.expected_round&&prior.messages[a.expected_round-1]?.authorId==='agy';
         }
         // Withdrawing our own unanswered R1 has no Codex turn to notify.
         if(notify===true&&mode==='done'&&a.expected_round===1){
@@ -829,11 +836,6 @@ export class Pair {
         const undo=notify===false?this.tasks?.silence(uri,a.expected_round):undefined;
         result=await this.engine.send({...data,roomUri:uri,expectedRound:a.expected_round});
         if(result.status!=='SENT')undo?.();
-        if(result.status==='NOT_YOUR_TURN'&&!result.activeSelfConflictIds?.length&&role==='codex'&&
-          this.approvals?.handoffs(this.pair.id).some(x=>x.roomUri===uri&&x.approvedRound===result.currentRound)){
-          return {status:'USE_HANDOFF_FOR_DELIVERY',isError:true,replyAction:'envoy_handoff',originalRoomUri:uri,
-            instruction:`本轮已由你发言。请改用 envoy_handoff 新开交付房，标明原房号 ${uri.split('/').at(-1)} 和验收摘要，提交给 Antigravity 后直接结束本轮。`};
-        }
       }
       if(!['SENT','OPENED'].includes(result.status))return {status:result.status,isError:true};
       this.latestUri=result.roomUri;

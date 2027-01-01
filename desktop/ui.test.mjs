@@ -714,6 +714,16 @@ test('delegation DOM rendering keeps XSS payloads strictly as text with zero inn
     assert.equal(approvalToast({status:'REVOKED',wasClaimed:state==='claimed'}),
       state==='claimed'?'已撤回放行；若宿主已开始执行，请同步在宿主中断任务':'已撤回放行');
   }
+  await t.test('stale approval for another room never offers renewal at the current room round',()=>{
+    const old={id:uid(),state:'pending',roomId:'rm_87654321',approvedRound:1,stale:true};
+    const [bar,action]=approvalRows({...group,localApprovals:[old]});
+    assert.match(bar.textContent,/#87654321.*已陈旧/);
+    assert.doesNotMatch(bar.textContent,/等待认领|第 3 轮/);
+    assert.equal(action.textContent,'放行本次本地开发');
+    assert.equal(bar.children.at(-1).attrs['data-id'],old.id);
+    const [only]=approvalRows({...group,recentRoom:null,localApprovals:[old]});
+    assert.match(only.textContent,/已陈旧/);
+  });
   const xss='<img src=x onerror=alert(1)>';
   const a={id:uid(),name:'Core',active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};
   const b={id:uid(),name:xss,active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};

@@ -4,8 +4,8 @@ import {enqueueApproval} from './codex-queue.mjs';
 import {ensure,memberGroup} from './profiles.mjs';
 
 const live=a=>a.state==='pending'||a.state==='claimed';
-const summary=({id,groupId,roomId,approvedRound,state,grantedAt,expiresAt})=>
-  ({id,groupId,roomId,approvedRound,state,grantedAt,expiresAt});
+const summary=({id,groupId,roomId,approvedRound,state,grantedAt,expiresAt,stale})=>
+  ({id,groupId,roomId,approvedRound,state,grantedAt,expiresAt,...(stale?{stale:true}:{})});
 const denied=status=>({status,isError:true,writesAllowed:false});
 const terminal={completed:'APPROVAL_USED',claimed:'APPROVAL_USED',expired:'APPROVAL_EXPIRED',revoked:'APPROVAL_REVOKED'};
 const localId=value=>{
@@ -66,11 +66,17 @@ export class Approvals{
   handoffs(groupId){
     return this.active(groupId).filter(a=>a.state==='claimed'&&a.replyAction==='envoy_handoff');
   }
+  requiresHandoff(grant,room){
+    // The owner may revoke the grant during the room read.
+    this.expire(grant);
+    return grant.state==='claimed'&&validRoom(room,grant.roomUri)&&room.currentRound===grant.approvedRound&&
+      room.lastAuthorId==='codex'&&!closed(room)&&!room.activeSelfConflictIds?.length;
+  }
   delivery(groupId,text){
-    const candidates=this.handoffs(groupId);
-    // Never guess between concurrent grants or finish a different named room.
-    const ids=text.match(/rm_[a-f0-9]{24}/g);
-    const matches=ids?candidates.filter(a=>ids.includes(a.roomId)):candidates;
+    // Even a single outstanding grant needs an explicit source room.
+    const ids=text.match(/\brm_[a-f0-9]{24}\b/g);
+    if(!ids)return;
+    const matches=this.handoffs(groupId).filter(a=>ids.includes(a.roomId));
     return matches.length===1?matches[0]:undefined;
   }
   isDelivery(groupId,uri){

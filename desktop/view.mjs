@@ -390,12 +390,14 @@ export function approvalRows(group,confirmation){
   if(!group?.active)return [];
   const {recentRoom:r,localApprovals:active=[]}=group;
   const label=(id,n)=>'房间 #'+id.slice(3,11)+' · 第 '+n+' 轮';
-  const stale=a=>a.state==='pending'&&a.roomId===r?.roomId&&a.approvedRound<r.round;
+  const renewable=a=>a.state==='pending'&&a.roomId===r?.roomId&&a.approvedRound<r.round;
+  const status=a=>a.state==='claimed'?'开发中':renewable(a)?'已陈旧，可按第 '+r.round+' 轮重新放行':
+    a.stale?'已陈旧':'等待认领';
   const rows=active.map(a=>el('div.approval.granted',
-    el('span','已放行本次本地开发 · '+label(a.roomId,a.approvedRound)+' · '+(stale(a)?'已陈旧，可按第 '+r.round+' 轮重新放行':a.state==='pending'?'等待认领':'开发中')),
+    el('span','已放行本次本地开发 · '+label(a.roomId,a.approvedRound)+' · '+status(a)),
     btn('approval-revoke','撤回',null,'plain',{'data-id':a.id})));
-  if(!r||active.some(a=>a.roomId===r.roomId&&!stale(a)))return rows;
-  if(!confirmation)rows.push(el('div.approval',btn('approval-open',active.some(stale)?'按第 '+r.round+' 轮重新放行':'放行本次本地开发',null,'plain')));
+  if(!r||active.some(a=>a.roomId===r.roomId&&!renewable(a)))return rows;
+  if(!confirmation)rows.push(el('div.approval',btn('approval-open',active.some(renewable)?'按第 '+r.round+' 轮重新放行':'放行本次本地开发',null,'plain')));
   else{
     const input=el('input',{id:'approvalScope',maxlength:200,autocomplete:'off',placeholder:'范围备注（可选）','aria-label':'范围备注'});
     input.value=confirmation.scope;

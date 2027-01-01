@@ -234,6 +234,7 @@ test('renewal replaces stale grant, withdrawal invalidates new ticket',async t=>
   const panel=f.d.status().groups[0];
   assert.equal(panel.recentRoom.round,2);
   assert.equal(panel.localApprovals[0].approvedRound,1);
+  assert.equal(panel.localApprovals[0].stale,true);
   const next=await f.approve(uri,2);
   assert.equal(f.d.approvals.tickets.get(first.ticket).state,'revoked');
   assert.equal(f.d.status().groups[0].localApprovals[0].id,next.id);
@@ -292,4 +293,81 @@ test('six-round reverse answers deliver once at each cursor, then close',async t
   assert.equal(f.notices.length,3);
   assert.equal(f.reviews.length,3);
   assert.deepEqual(f.returns,[]);
+});
+
+for(const lead of ['codex','agy'])test('claimed Codex R1 cannot be withdrawn by a mistaken delivery / '+lead,async t=>{
+  const f=setup(t,lead,false);
+  const {roomUri}=await handoff({topic:'design',content:'draft',max_rounds:4},f.c,'codex');
+  const grant=await f.claim(roomUri,1,'envoy_handoff');
+  const before=f.notices.length;
+  const engineSend=t.mock.method(f.p.engine,'send');
+  const wrong=await f.c(send(roomUri,1,done));
+  assert.equal(wrong.status,'USE_HANDOFF_FOR_DELIVERY');
+  assert.equal(wrong.originalRoomUri,roomUri);
+  assert.equal((await f.c(send(roomUri,1,peer))).status,'USE_HANDOFF_FOR_DELIVERY');
+  assert.equal(engineSend.mock.callCount(),0);
+  assert.equal(grant.state,'claimed');
+  const original=await f.read(f.c,roomUri);
+  assert.equal(original.currentRound,1);
+  assert.equal(original.latestMode,'read_only');
+  assert.equal(f.notices.length,before);
+  await f.delivered(null,1,()=>handoff({topic:'delivery',content:grant.roomId+' passed'},f.c,'codex'),false);
+  assert.equal(grant.state,'completed');
+});
+
+test('a claimed delivery does not mask stale cursors or a closed room',async t=>{
+  const f=setup(t,'codex',false);
+  for(const reply of [peer,done]){
+    const {roomUri}=await handoff({topic:'design',content:'draft'},f.c,'codex');
+    await f.claim(roomUri,1,'envoy_handoff');
+    await f.g(send(roomUri,1,{...reply,notify_codex:false}));
+    const wrong=await f.c(send(roomUri,1,done));
+    assert.equal(wrong.status,reply===peer?'STALE_DECISION_CURSOR':'ROOM_CLOSED');
+  }
+});
+
+async function pendingHandoff(f){
+  const {roomUri}=await f.open('implement',false);
+  await f.c(send(roomUri,1,peer));
+  return f.claim(roomUri,2,'envoy_handoff');
+}
+
+test('one pending delivery preserves an unrelated Codex-led background receipt',async t=>{
+  const f=setup(t,'codex',false),grant=await pendingHandoff(f);
+  const ask=await handoff({topic:'design',content:'compare options',background:true},f.c,'codex');
+  assert.equal(grant.state,'claimed');
+  assert.ok(!ask.deliveryOnly);
+  assert.equal(f.p.tasks.forTurn(ask.roomUri,1).routing,'receipt');
+  await f.run();
+  assert.equal((await f.g(send(ask.roomUri,1,done))).wake,'scheduled');
+  await f.run();await f.run();
+  assert.equal(f.returns.length,1);
+  assert.equal(f.returns[0][1],ask.job_id);
+  const job=await f.c({op:'tasks',action:'claim',job_id:ask.job_id});
+  await f.c({op:'tasks',action:'finish',job_id:ask.job_id,lease:job.lease});
+  assert.equal(grant.state,'claimed');
+  assert.deepEqual(f.d.reloadBlockers(),[]);
+});
+
+for(const named of [false,true])test('Codex-led synchronous question keeps its wait / source named='+named,async t=>{
+  const f=setup(t,'codex',false),grant=await pendingHandoff(f);
+  const content=(named?grant.roomId+' ':'')+'compare options';
+  const ask=await handoff({topic:'design',content,wait_reply_sec:5},async a=>{
+    if(a.op==='wait')await f.g(send(a.room_uri,1,done));
+    return f.c(a);
+  },'codex');
+  assert.equal(grant.state,'claimed');
+  assert.ok(!ask.deliveryOnly);
+  assert.equal(ask.reply_status,'DONE');
+  assert.equal(ask.reply.content,done.content);
+  assert.deepEqual(f.returns,[]);
+});
+
+test('two-pass review referencing the approved room stays open for follow-up',async t=>{
+  const f=setup(t,'codex',false),grant=await pendingHandoff(f);
+  const ask=await handoff({topic:'review',content:grant.roomId+' check design',two_pass:true},f.c,'codex');
+  assert.equal(grant.state,'claimed');
+  assert.ok(!ask.deliveryOnly);
+  assert.ok(ask.replyGuidance);
+  assert.ok(f.p.keepFirstOpen(ask.roomUri));
 });
