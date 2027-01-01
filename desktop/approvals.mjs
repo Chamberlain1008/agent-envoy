@@ -26,11 +26,17 @@ const closed=r=>r.platformClosed||r.latestMode==='done'||r.nextTurn==='done'||r.
 // Terminal entries are replay markers only. No ticket or scope enters the room store.
 export class Approvals{
   tickets=new Map();
+  ended=new Set();
   constructor(desk,wake=enqueueApproval){this.desk=desk;this.wake=wake}
   end(a,state){
     clearTimeout(a.timer);
     delete a.timer;delete a.scope;
     a.state=state;
+    this.ended.add(a.ticket);
+    if(this.ended.size>1024){
+      const oldest=this.ended.values().next().value;
+      this.ended.delete(oldest);this.tickets.delete(oldest);
+    }
     this.desk.changed();
   }
   expire(a){
@@ -47,8 +53,36 @@ export class Approvals{
   pause(groupId){
     for(const a of this.active(groupId))this.end(a,'revoked');
   }
-  complete(groupId,uri){
-    for(const a of this.active(groupId))if(a.roomUri===uri&&a.state==='claimed')this.end(a,'completed');
+  advanced(groupId,{roomUri,round,mode,maxRounds}){
+    for(const a of this.active(groupId)){
+      if(a.roomUri!==roomUri||a.state!=='pending'||a.approvedRound>=round)continue;
+      // Keep an open stale grant visible for renewal, but never allow it
+      // to authorize a rolled-back room or hold up reload.
+      a.stale=true;
+      delete a.scope;
+      if(mode==='done'||round>=maxRounds)this.end(a,'revoked');
+    }
+  }
+  handoffs(groupId){
+    return this.active(groupId).filter(a=>a.state==='claimed'&&a.replyAction==='envoy_handoff');
+  }
+  delivery(groupId,text){
+    const candidates=this.handoffs(groupId);
+    // Never guess between concurrent grants or finish a different named room.
+    const ids=text.match(/rm_[a-f0-9]{24}/g);
+    const matches=ids?candidates.filter(a=>ids.includes(a.roomId)):candidates;
+    return matches.length===1?matches[0]:undefined;
+  }
+  isDelivery(groupId,uri){
+    if(!uri)return false;
+    for(const a of this.tickets.values())if(a.groupId===groupId&&a.deliveryUri===uri)return true;
+    return false;
+  }
+  complete(groupId,uri,deliveryUri){
+    for(const a of this.active(groupId))if(a.roomUri===uri&&a.state==='claimed'){
+      if(deliveryUri)a.deliveryUri=deliveryUri;
+      this.end(a,'completed');
+    }
   }
   async admin({action,group,target,round,ttl=30,scope,dryRun=false,revision}){
     const d=this.desk;
@@ -67,8 +101,9 @@ export class Approvals{
       ensure(!dryRun,'BAD_ACTION');
       const matches=active.filter(a=>a.id===target||a.roomId===target||a.roomUri===target);
       ensure(matches.length,'APPROVAL_DENIED');ensure(matches.length===1,'AMBIGUOUS_GROUP');
+      const wasClaimed=matches[0].state==='claimed';
       this.end(matches[0],'revoked');
-      return {status:'REVOKED',...summary(matches[0])};
+      return {status:'REVOKED',wasClaimed,...summary(matches[0])};
     }
     ensure(action==='grant','BAD_ACTION');
     const roomId=localId(target),roomUri='envoy://local/'+roomId;
@@ -93,21 +128,25 @@ export class Approvals{
     const grantedAt=Date.now(),expiresAt=grantedAt+ttl*60000;
     if(dryRun)return {status:'DRY_RUN',groupId,roomId,approvedRound,expiresAt};
     if(old)this.end(old,'revoked');
-    const a={id:randomUUID(),groupId,sessionKey,codexThreadId,roomId,roomUri,approvedRound,scope,grantedAt,expiresAt,state:'pending'};
-    this.tickets.set(a.id,a);
+    const a={id:randomUUID(),ticket:randomUUID(),groupId,sessionKey,codexThreadId,roomId,roomUri,approvedRound,scope,grantedAt,expiresAt,state:'pending'};
+    this.tickets.set(a.ticket,a);
     a.timer=setTimeout(()=>this.end(a,'expired'),ttl*60000);
     a.timer.unref();d.changed();
     let delivered=false;
-    try{delivered=await this.wake(codexThreadId,a.id)}catch{}
+    try{delivered=await this.wake(codexThreadId,a.ticket)}catch{}
     this.expire(a);
     ensure(!['expired','revoked'].includes(a.state),terminal[a.state]);
-    return {...summary(a),status:delivered?'APPROVED':'APPROVED_WAKE_FAILED',wakeStatus:delivered?'QUEUED':'NOT_DELIVERED'};
+    return {...summary(a),ticket:a.ticket,status:delivered?'APPROVED':'APPROVED_WAKE_FAILED',wakeStatus:delivered?'QUEUED':'NOT_DELIVERED'};
   }
   async claim(p,{role,id,ticket,lease,content}){
     const a=this.tickets.get(ticket);
     if(!a||role!=='codex'||id!==a.codexThreadId||p?.pair.id!==a.groupId||p.pair.codex!==id||
       p.pair.key!==a.sessionKey||lease!==undefined||content!==undefined)return denied('APPROVAL_DENIED');
     this.expire(a);
+    if(a.stale){
+      if(a.state==='pending')this.end(a,'revoked');
+      return denied('APPROVAL_STALE_ROUND');
+    }
     if(a.state!=='pending')return denied(terminal[a.state]);
     if(a.claiming)return denied('APPROVAL_USED');
     if(!p.active||p.busy)return denied(p.busy?'BUSY':'PAIR_PAUSED');
@@ -118,17 +157,27 @@ export class Approvals{
       // Admin revoke or expiry can interleave with the read. Consume synchronously after it.
       this.expire(a);
       if(a.state!=='pending')return denied(terminal[a.state]);
-      if(!validRoom(room,a.roomUri)||room.currentRound!==a.approvedRound||closed(room)){
+      if(!validRoom(room,a.roomUri)||room.currentRound!==a.approvedRound||closed(room)||!['agy','codex'].includes(room.lastAuthorId)){
         this.end(a,'revoked');
         return denied(room?.currentRound>a.approvedRound?'APPROVAL_STALE_ROUND':'APPROVAL_REVOKED');
       }
+      // A local grant takes over just this rework notice, never a normal receipt lease.
+      if(room.lastAuthorId==='agy'&&p.tasks?.finishNotice(a.roomUri,a.approvedRound-1))p.schedule();
       p.reverse.releaseRoom(a.roomUri);
-      a.state='claimed';this.desk.changed();
-      return {status:'APPROVED_LOCAL_DEV',writesAllowed:'local_dev_only',room_uri:a.roomUri,approved_round:a.approvedRound,room,
+      const handoff=room.lastAuthorId==='codex';
+      a.state='claimed';a.replyAction=handoff?'envoy_handoff':'envoy_send';
+      const delivery=handoff
+        ?`原房第 ${a.approvedRound} 轮已由你发出，当前轮到对方发言。完成后请勿往原房调用 envoy_send，直接用 envoy_handoff 新开交付房，标明原房号 ${a.roomId} 与验收摘要，单向交付给 Antigravity，发完即结束本轮。`
+        :`完成后在原房调用 envoy_send(room_uri="${a.roomUri}", expected_round=${a.approvedRound}, mode="done", next_turn="done", content="验收摘要") 关房交付，结束本轮。`;
+      const response={replyAction:a.replyAction,...(handoff?{originalRoomUri:a.roomUri}:{}),
+        status:'APPROVED_LOCAL_DEV',writesAllowed:'local_dev_only',room_uri:a.roomUri,approved_round:a.approvedRound,room,
         approval:{id:a.id,mode:'one_shot_local_dev',scope:a.scope,expires_at:a.expiresAt,
           allowed:['local_code_edits','local_tests_and_builds'],
           forbidden:['git_push','merge_to_main','publish_or_release','out_of_workspace_edits','secrets_or_config_exfiltration','external_side_effects']},
-        guidance:`仅按本房间截至第 ${a.approvedRound} 轮的任务书和授权范围修改工作区本地代码、运行本地测试与构建。严禁 git push、合并主分支、发布上线、越界修改、泄漏密钥或配置及其他外部操作。到期或撤回即停。完成后用 envoy_send 回传并结束本轮，仅此一次有效。`};
+        guidance:`仅按本房间截至第 ${a.approvedRound} 轮的任务书和授权范围修改工作区本地代码、运行本地测试与构建。严禁 git push、合并主分支、发布上线、越界修改、泄漏密钥或配置及其他外部操作。到期或撤回即停，仅此一次有效。${delivery}`};
+      delete a.scope;
+      this.desk.changed();
+      return response;
     }finally{delete a.claiming;p.busy=false}
   }
   summaries(groupId){return this.active(groupId).map(summary)}

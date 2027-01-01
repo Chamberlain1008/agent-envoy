@@ -253,6 +253,11 @@ export class Tasks{
     for(const [key,row] of this.promoted)if(row.room===room)this.promoted.delete(key);
     this.version++;this.cache=null;
   }
+  finishNotice(room,sent){
+    if(sent<1)return;
+    const row=this.forTurn(room,sent);
+    if(row?.routing==='notice'&&!['finished','cancelled','expired'].includes(row.state))return this.move(row,'finished');
+  }
   // A requested follow-up is a new inbound notice, never another AGY delivery.
   notice(room,sent){
     const now=Date.now();
@@ -260,7 +265,7 @@ export class Tasks{
       SELECT ?,?,?,0,'waiting',?,?,'notice' WHERE (SELECT count(*) FROM jobs WHERE ${pending})<64
       ON CONFLICT(room,sent) DO UPDATE SET state='waiting',routing='notice',
         created=excluded.created,changed=excluded.changed,arrived=NULL,lease=NULL,checkpoint=NULL
-      WHERE routing='delivery' AND state IN ('new','notifying','waiting','manual_agy','finished')`)
+      WHERE routing='delivery' AND state IN ('new','notifying','waiting','manual_agy','finished','expired')`)
       .run(randomUUID(),room,sent,now,now).changes);
     this.version++;this.cache=null;
     return !!saved;
@@ -297,7 +302,8 @@ export class Tasks{
     const n=row.sent;
     const notice=row.routing==='notice';
     const closed=row.routing==='delivery'&&room.currentRound===n&&closedDelivery(room);
-    const first=(notice||closed)&&n%2===0?'agy':'codex';
+    const delivery=row.routing==='delivery';
+    const first=(notice||delivery)&&n%2===0?'agy':'codex';
     const ok=room.roomUri===row.room&&!room.anomalies.length&&room.messages.length===room.currentRound&&
       room.messages.every((m,i)=>m.accepted&&m.header.round===i+1)&&room.messages[n-1]?.authorId==='codex';
     if(!ok||room.hints?.length||room.activeSelfConflictIds?.length||room.selfIdentity!=='codex'||
@@ -306,6 +312,11 @@ export class Tasks{
     if(row.prefix_digest&&digest(room,n)!==row.prefix_digest)return {reason:'INVALID_HISTORY'};
     // Closed receipts need only verified history, never a reply or a material claim.
     if(closed&&!preview)return {waiting:true,closed:true};
+    // A plain reply has no new Codex brief. Only deliver the verified head.
+    if(delivery&&!preview&&n>1&&(n%2===0||!envelope(room.messages[n-1].body))){
+      return room.currentRound===n&&room.latestMode==='read_only'&&['peer','agy'].includes(room.nextTurn)
+        ?{waiting:true}:{};
+    }
     const brief=reconstruct(room);
     if(preview){
       // Verify the job anchor before projecting the latest peer turn.

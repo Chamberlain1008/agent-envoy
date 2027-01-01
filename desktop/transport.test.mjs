@@ -597,7 +597,7 @@ test('one-shot approval through stdio uses host identity and ignores model-provi
   await client.connect(new StdioClientTransport({command:process.execPath,
     args:[fileURLToPath(new URL('mcp.mjs',import.meta.url)),'codex'],env:{HOME:home}}));
   const {roomUri}=await d.handle({role:'agy',id:agy,op:'open',topic:'test',content:'local change'});
-  const {id:ticket}=await d.approvals.admin({action:'grant',target:roomUri});
+  const {ticket}=await d.approvals.admin({action:'grant',target:roomUri});
   const invoke=async(threadId,op='review',args={ticket,id:codex})=>JSON.parse((await client.callTool({
     name:'envoy_'+op,arguments:args,_meta:{threadId}})).content[0].text);
   for(const id of [helper,randomUUID()]){
@@ -613,6 +613,25 @@ test('one-shot approval through stdio uses host identity and ignores model-provi
   assert.equal(notices[0][0],agy);
   assert.match(notices[0][1],/交付回执.*envoy_read/);
   assert.doesNotMatch(notices[0][1],/envoy_turn|tests passed|local change/);
+  assert.deepEqual(returns,[]);
+  assert.deepEqual(d.reloadBlockers(),[]);
+
+  // Preserve the actionable recovery through the actual stdio error envelope.
+  const second=await d.handle({role:'agy',id:agy,op:'open',topic:'second',content:'review first',max_rounds:4});
+  const room_uri=second.roomUri;
+  const sent=await invoke(codex,'send',{room_uri,expected_round:1,mode:'read_only',next_turn:'peer',content:'risk'});
+  assert.equal(sent.wake,'notified');
+  const grant=await d.approvals.admin({action:'grant',target:room_uri,round:2});
+  const claim=await invoke(codex,'review',{ticket:grant.ticket});
+  assert.equal(claim.replyAction,'envoy_handoff');
+  const wrong=await invoke(codex,'send',{room_uri,expected_round:2,mode:'done',next_turn:'done',content:'complete'});
+  assert.equal(wrong.status,'USE_HANDOFF_FOR_DELIVERY');
+  assert.match(wrong.instruction,/envoy_handoff/);
+  const submitted=await invoke(codex,'handoff',{topic:'delivery',content:grant.roomId+' passed'});
+  assert.equal(submitted.deliveryOnly,true);
+  assert.equal(submitted.wake,'notified');
+  assert.equal(notices.length,3);
+  assert.equal(d.approvals.tickets.get(grant.ticket).state,'completed');
   assert.deepEqual(returns,[]);
   assert.deepEqual(d.reloadBlockers(),[]);
 });

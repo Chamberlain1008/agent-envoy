@@ -1504,7 +1504,7 @@ for(const lead of ['codex','agy'])test('one-shot approval supersedes only this r
   await f.reply({lease,content:'risk, waiting for approval'});
   assert.equal((await ask({room_uri,expected_round:2,content:'confirmed'})).round,3);
   const grant={action:'grant',target:room_uri,round:3,scope:'only tests'};
-  const {id:ticket}=await f.d.approvals.admin(grant);
+  const {ticket}=await f.d.approvals.admin(grant);
   assert.deepEqual(wakes,[[f.c[0],ticket]]);
   await assert.rejects(f.d.approvals.admin(grant),/ALREADY_APPROVED/);
   assert.equal((await f.exec(f.c[0],'read',{room_uri})).writesAllowed,false);
@@ -1526,8 +1526,9 @@ for(const lead of ['codex','agy'])test('one-shot approval supersedes only this r
   const done=await f.exec(f.c[0],'send',{room_uri,expected_round:3,content:'tests passed',mode:'done',next_turn:'done'});
   assert.equal(done.status,'SENT');
   assert.equal(done.wake,'notified');
-  assert.equal(f.notices.length,1);
-  assert.match(f.notices[0][1],/交付回执.*第 4 轮.*envoy_read/);
+  assert.equal(f.notices.length,2);
+  assert.match(f.notices[0][1],/第 2 轮.*envoy_read/);
+  assert.match(f.notices[1][1],/交付回执.*第 4 轮.*envoy_read/);
   const a=f.d.approvals.tickets.get(ticket);
   assert.equal(a.state,'completed');assert.equal(a.scope,undefined);
   assert.equal((await f.reply({ticket})).status,'APPROVAL_USED');
@@ -1546,10 +1547,10 @@ test('approval locks round including later closure, rejects unsafe scope and exp
   const issue=async()=>{
     const out=await f.d.approvals.admin(grant);
     assert.equal(out.wakeStatus,'NOT_DELIVERED');
-    return f.d.approvals.tickets.get(out.id);
+    return f.d.approvals.tickets.get(out.ticket);
   };
   const expired=await issue();expired.expiresAt=0;
-  assert.equal((await f.reply({ticket:expired.id})).status,'APPROVAL_EXPIRED');
+  assert.equal((await f.reply({ticket:expired.ticket})).status,'APPROVAL_EXPIRED');
   assert.equal(expired.scope,undefined);
   const old=await issue();
   await f.exec(f.g[0],'send',{room_uri,expected_round:1,content:'review'});
@@ -1559,7 +1560,7 @@ test('approval locks round including later closure, rejects unsafe scope and exp
   const locked=await issue();
   assert.equal(locked.approvedRound,3);assert.equal(next.state,'revoked');
   await f.exec(f.g[0],'send',{room_uri,expected_round:3,content:'extra',mode:'done',next_turn:'done'});
-  const r=await f.reply({ticket:locked.id});
+  const r=await f.reply({ticket:locked.ticket});
   assert.equal(r.status,'APPROVAL_STALE_ROUND');assert.equal(r.writesAllowed,false);
   assert.equal(locked.state,'revoked');assert.equal(locked.scope,undefined);
   assert.deepEqual(f.d.approvals.active(),[]);
@@ -1571,10 +1572,10 @@ for(const action of ['pause','replace','remove','revoke','restart'])test('approv
   f.d.approvals.wake=async()=>true;
   const {roomUri:target}=await ping(f,0);
   const grant={action:'grant',target,group,scope:'scoped'};
-  const {id:ticket}=await f.d.approvals.admin(grant);
+  const {ticket}=await f.d.approvals.admin(grant);
   const a=f.d.approvals.tickets.get(ticket);
   if(action==='replace')assert.equal(f.d.editMembers({group,action:'replace',side:'agy',chat:f.g[1]}).changed,true);
-  else if(action==='revoke')await f.d.approvals.admin({action,target:ticket});
+  else if(action==='revoke')await f.d.approvals.admin({action,target:a.id});
   else if(action==='restart'){await f.d.close();f.restart()}
   else{
     f.set('pause',{id:group});

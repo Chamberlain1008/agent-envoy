@@ -2039,7 +2039,7 @@ async function cmdApprove(home, flags, args) {
     ...edit.rooms.map(r => [r.groupName,r.roomId,'R'+r.round,r.approvalState ?? 'open'].join(' · ')),
     ...edit.approvals.map(a => [a.id,a.roomId,'R'+a.approvedRound,a.state,new Date(a.expiresAt).toISOString()].join(' · '))
   ] : [edit.status+' · #'+edit.roomId.slice(3,11)+' · R'+edit.approvedRound+' · '+new Date(edit.expiresAt).toISOString(),
-    edit.id || '', 'Local edits and tests only. No push, merge or publish.'];
+    edit.id || '', ...(edit.ticket?['Private ticket · '+edit.ticket]:[]), 'Local edits and tests only. No push, merge or publish.'];
   emit({ok:true,...edit},!!flags['--json'],lines);
 }
 

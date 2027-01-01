@@ -1,5 +1,5 @@
 import {states,roles,helperToast,brand,short,searchTargets,generatedName,choices,errors,outstanding,promptFor,composePrompt,modesFor,modeHint,promptTargetMatches,receiptPrompt,notePrompt,ranked,partitionSidebarGroups,restoreSignature,countOpen} from './ui.mjs';
-import {leadSwitch,approvalRows,$,ensureNode,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
+import {leadSwitch,approvalRows,approvalToast,$,ensureNode,el,btn,minor,icon,brandIcon,code,navItem,sidebar,top,members,timeline,waterline} from './view.mjs';
 
 const session=$('meta[name=session]').content;
 const modal=ensureNode('#modal',()=>el('dialog',{id:'modal','aria-labelledby':'dialogTitle'}),node=>document.body.append(node));
@@ -349,8 +349,8 @@ async function submitApproval(payload){
   try{
     const {data}=await api('/pair/approve',{payload,signal:AbortSignal.timeout(15000)});
     confirmation=null;notice('');
-    if(data.status==='APPROVED_WAKE_FAILED')notice('已放行，唤醒未确认。可撤回或用 desktop approve list 查看票据。');
-    else toast(data.status==='REVOKED'?'已撤回放行':'已放行，已排队通知 Codex');
+    if(data.status==='APPROVED_WAKE_FAILED')notice('已放行，唤醒未确认。请撤回后重新放行。');
+    else toast(approvalToast(data));
   }finally{
     busy=false;document.body.classList.remove('saving');tag=null;watch();
   }
@@ -369,7 +369,7 @@ function render(){
   const panel=members(row,list,!!draft,now);
   if(confirmation&&(draft||!g?.active||confirmation.group!==g.id||confirmation.revision!==state.revision||
     confirmation.target!==g.recentRoom?.roomId||confirmation.round!==g.recentRoom?.round||
-    g.localApprovals?.some(a=>a.roomId===confirmation.target)))confirmation=null;
+    g.localApprovals?.some(a=>a.roomId===confirmation.target&&(a.state!=='pending'||a.approvedRound>=confirmation.round))))confirmation=null;
   if(promptScope&&!promptTargetMatches(promptScope,draft?null:g))expirePrompt();
   if(!draft&&g.active&&!promptScope)writePrompt(g);
   else if(promptScope&&(promptScope.deferReturns!==g.deferReturns||

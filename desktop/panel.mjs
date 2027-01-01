@@ -223,7 +223,8 @@ export function servers(pair,port=48773,options={}){
         if(reloading||!committed())return json(res,{},503);
         if(!data.revision||!data.group||!['grant','revoke'].includes(data.action)||
            (data.action==='grant'&&!Number.isInteger(data.round)))throw Error('BAD_ACTION');
-        return json(res,await pair.approvals.admin(data));
+        const {ticket,...publicResult}=await pair.approvals.admin(data);
+        return json(res,publicResult);
       }
       if(req.url==='/pair/preview-reply'||req.url==='/pair/analytics'){
         if(req.method!=='POST'||req.headers.origin!=='http://'+host||

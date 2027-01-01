@@ -3,11 +3,16 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.7.2`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.8.0`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
-## Current Engineering Baseline (2027-01-01)
+## Current Engineering Baseline (2027-01-02)
+
+### v0.8.0
+- Use the verified last author at the approved round. After AGY, Codex closes with envoy_send. After Codex, report via a new envoy_handoff room with the source ID and verification summary. Preserve strict alternation and route mistaken same-author sends to USE_HANDOFF_FOR_DELIVERY.
+- Open reverse replies and closing deliveries notify AGY once. Busy deliveries finish on notification without a Codex return. An explicit rework notice starts fresh, with a new age and no inherited checkpoint. A matching development claim retires that notice.
+- Public approval IDs are for display and revocation only. Only CLI issuance and the private Codex wake expose the ticket. Drop scope at claim or on advance. Stale grants can be replaced and do not block reload. Retain at most 1024 terminal markers.
 
 ### v0.7.2
 - Codex closing replies via envoy_send or envoy_review notify Antigravity once for read-only acceptance under either lead. Busy peers receive a delivery job that finishes on notification. Never issue a reply ticket or queue a Codex return. Withdrawing an unanswered opener stays silent.
@@ -18,7 +23,7 @@
 
 ### v0.7.0
 - Owner-only desktop approve and same-origin panel confirmation queue a content-free notice. Keep grants exclusively in panel memory, bound to group key, Codex Main, local room and exact round. Recheck identity and history before consuming once via envoy_review. Never grant via read or remote transports.
-- Pending grants block normal reload. Expiry, revocation, pause, replacement and completion erase scope. Local edits and tests only. No push, merge, release, secrets or external actions. The host remains responsible for enforcing its shell sandbox.
+- Current pending grants block normal reload. Expiry, revocation, pause, replacement and completion erase scope. Local edits and tests only. No push, merge, release, secrets or external actions. The host remains responsible for enforcing its shell sandbox.
 
 ### v0.6.0
 - Codex helpers deliver to their own Main and list only their open receipts. Same-group jobs bind both keys, Main and helper ID. Eight outstanding per helper. Expire and clear at 30 minutes per review stage or on revocation. No schema change.

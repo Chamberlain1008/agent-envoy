@@ -539,8 +539,9 @@ test('analytics uses preview security gates, strict input and read-only group sc
 });
 
 test('approval POST requires same-origin headers, session and reviewed round',async t=>{
-  const {d,g,post,make,origin,headers}=await setup(t);
-  d.approvals.wake=async()=>true;
+  const {d,g,c,get,post,make,origin,headers}=await setup(t);
+  let ticket;
+  d.approvals.wake=async(_,value)=>{ticket=value;return true};
   const {selected:group}=await (await post(make(0))).json();
   const {roomUri:target}=await g(0,{op:'open',topic:'test',content:'private'});
   const payload={action:'grant',group,revision:d.revision,target,round:1};
@@ -551,7 +552,16 @@ test('approval POST requires same-origin headers, session and reviewed round',as
   assert.equal(d.approvals.tickets.size,0);
   const out=await (await submit(valid)).json();
   assert.equal(out.status,'APPROVED');
-  assert.equal((await (await submit(valid,{...payload,action:'revoke',target:out.id})).json()).status,'REVOKED');
+  assert.ok(ticket&&out.id!==ticket);
+  assert.ok(!('ticket' in out));
+  const before=await (await get()).text();
+  assert.ok(!before.includes(ticket)&&before.includes(out.id));
+  assert.equal((await c(0,{op:'review',ticket:out.id})).writesAllowed,false);
+  assert.equal((await c(0,{op:'review',ticket})).status,'APPROVED_LOCAL_DEV');
+  assert.ok(!(await (await get()).text()).includes(ticket));
+  const revoked=await (await submit(valid,{...payload,action:'revoke',target:out.id})).json();
+  assert.equal(revoked.status,'REVOKED');
+  assert.equal(revoked.wasClaimed,true);
 });
 
 test('lead changes require a current same-origin request and keep both live sessions',async t=>{

@@ -684,7 +684,7 @@ test('delegation DOM rendering keeps XSS payloads strictly as text with zero inn
     querySelector:s=>s==='#header'?header:s==='#local'?local:null
   };
 
-  const {navItem,relationPill,delegationJobRow,top,timeline,approvalRows,leadSwitch}=await import('./view.mjs');
+  const {navItem,relationPill,delegationJobRow,top,timeline,approvalRows,approvalToast,leadSwitch}=await import('./view.mjs');
   for(const lead of ['agy','codex']){
     const [,codex,agy]=leadSwitch({lead}).children[0].children;
     assert.deepEqual([codex.textContent,agy.textContent],['Codex','Antigravity']);
@@ -704,6 +704,15 @@ test('delegation DOM rendering keeps XSS payloads strictly as text with zero inn
     assert.match(bar.textContent,state==='pending'?/等待认领/:/开发中/);
     assert.equal(bar.children.at(-1).attrs['data-do'],'approval-revoke');
     assert.equal(bar.children.at(-1).attrs['data-id'],id);
+    group.localApprovals[0].approvedRound=2;
+    const [old,renew]=approvalRows(group);
+    if(state==='pending'){
+      assert.match(old.textContent,/已陈旧/);
+      assert.match(renew.textContent,/第 3 轮重新放行/);
+      assert.match(approvalRows(group,{scope:''})[1].textContent,/第 3 轮.*确认放行/);
+    }else assert.equal(renew,undefined);
+    assert.equal(approvalToast({status:'REVOKED',wasClaimed:state==='claimed'}),
+      state==='claimed'?'已撤回放行；若宿主已开始执行，请同步在宿主中断任务':'已撤回放行');
   }
   const xss='<img src=x onerror=alert(1)>';
   const a={id:uid(),name:'Core',active:true,queue:[],consults:[],late:[],helpers:{codex:[],agy:[]},reverse:{enabled:true},peerAccess:{localPreview:true,localRepo:false}};

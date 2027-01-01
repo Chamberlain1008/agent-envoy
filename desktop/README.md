@@ -1,16 +1,18 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
-**v0.7.2 · 关房交付回执**。无论哪端主控，Codex 回复并关房后，Antigravity 都会收到验收通知，忙时等空闲再投递。用 `envoy_read` 核对后直接向用户汇报，无需回信。撤回自己未获回复的首条消息仍保持静默。
+**v0.8.0 · 评审与交付**。Codex 回报风险并保持房间开放时，Antigravity 也会收到一次通知，忙时等空闲再投递。若 Codex 已关房交付，用 `envoy_read` 核对后直接向用户汇报，无需回信。撤回自己未获回复的首条消息仍保持静默。
 
 **组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
 
 当 `lead=agy` 时，Codex 用 `envoy_handoff` 交稿即停，不等回执、不轮询。Antigravity 忙时自动排队投递。主控读完直接向用户汇报，验收通过用 `envoy_send(mode="done", next_turn="done", content="已收到")` 静默关房。只有需要修改或继续讨论时才用 `mode="read_only", next_turn="peer"` 唤醒 Codex。AGY 可传 `notify_codex` 覆盖默认值。Codex 主控的组合照常收取回执，传 `notify_codex=false` 可静默收口。
 
-**v0.7.0 · 单次本地开发放行**。房间默认只读（`writesAllowed: false`）。AGY 发起任务时设 `max_rounds=4`，Codex 回报风险后，AGY 在第 3 轮确认范围并保持房间开放，可用 `notify_codex=false` 避免再次唤醒评审。主控把准确房间 ID 和 `agent-envoy desktop approve <room_id> --round 3` 交给机主，或请机主在看板点「放行本次本地开发」。未经机主当轮明确口头或点击授权，任何 Agent 严禁自行运行 `desktop approve`。
+**单次本地开发放行**。房间默认只读（`writesAllowed: false`）。AGY 发起任务时设 `max_rounds=4`，Codex 回报风险后，AGY 在第 3 轮确认范围并保持房间开放，可用 `notify_codex=false` 避免再次唤醒评审。主控把准确房间 ID 和 `agent-envoy desktop approve <room_id> --round 3` 交给机主，或请机主在看板点「放行本次本地开发」。未经机主当轮明确口头或点击授权，任何 Agent 严禁自行运行 `desktop approve`。
 
-面板自动排队唤醒配对的 Codex 主对话。只有 `envoy_review(ticket)` 一次性返回 `APPROVED_LOCAL_DEV` 和 `writesAllowed: "local_dev_only"` 时，才可按截至 `approved_round` 的任务书与范围改工作区本地代码、测试和构建。严禁推送、合并主分支、发布、越界写盘、外泄密钥或配置及其他外部操作。到期或撤回即停，完成后用 `envoy_send` 回传收口。普通读房、评审及跨设备协作均无此权限。
+面板自动排队唤醒配对的 Codex 主对话。只有 `envoy_review(ticket)` 一次性返回 `APPROVED_LOCAL_DEV` 和 `writesAllowed: "local_dev_only"` 时，才可按截至 `approved_round` 的任务书与范围改工作区本地代码、测试和构建。严禁推送、合并主分支、发布、越界写盘、外泄密钥或配置及其他外部操作。到期或撤回即停。普通读房、评审及跨设备协作均无此权限。
 
-用 `agent-envoy desktop approve list [--group <id|name>] --json` 找开放房间和有效许可。签发支持本机 URI、`--group`、`--scope`（最多 200 字）、`--ttl 5..60`（默认 30 分钟）、`--dry-run`。轮次变化后请重新核对。出现 `APPROVED_WAKE_FAILED` 时许可仍待认领，可将票据交给原 Codex 主对话，或用 `agent-envoy desktop approve revoke <room_id|approval_id>` 撤回后再签。暂停、换绑、重启或强制重载清空许可。撤回无法中断已在宿主执行的操作，必要时同步在宿主停止任务。
+机主也可以直接放行第 1 轮或第 2 轮。交付看认领结果里的 `replyAction`。若最后发言的是 Antigravity，用 `envoy_send` 在原房按 `expected_round=approved_round`、`mode="done"`、`next_turn="done"` 关房。若刚才由 Codex 发言（常见于第 2 轮），收到 `replyAction="envoy_handoff"` 或 `USE_HANDOFF_FOR_DELIVERY` 时，直接用 `envoy_handoff` 新开交付房，写明原房号和验收摘要，发完即停。不要往原房调用 `envoy_send`。
+
+用 `agent-envoy desktop approve list [--group <id|name>] --json` 找开放房间和有效许可。签发支持本机 URI、`--group`、`--scope`（最多 200 字）、`--ttl 5..60`（默认 30 分钟）、`--dry-run`。轮次变化后，旧许可失效，可在看板核对新轮次并重新放行。列表和看板只显示公开 ID。私有 `ticket` 仅在签发的 CLI 返回和 Codex 唤醒消息中提供。出现 `APPROVED_WAKE_FAILED` 时许可仍待认领，可将 CLI 签发的票据交给原 Codex 主对话，或用 `agent-envoy desktop approve revoke <room_id|approval_id>` 撤回后再签。暂停、换绑、重启或强制重载清空许可。撤回无法中断已在宿主执行的操作，必要时同步在宿主停止任务。
 
 **v0.6.0** · Codex 同端助手可用 `envoy_delegate(action="deliver", topic, content)` 给所属主对话交脱敏回执，`list` 只看自己的未结回执。已授权 A → B 时，B 的主对话也能向 A 交回执。先看 `envoy_doctor` 的 `deliverTargets`，唯一目标可省略 `to_group` 和 `pair_code`。对方忙也照常提交，唤醒会排到本轮结束后。`DELIVERED` 就收尾，`NOT_DELIVERED` 表示已保存但唤醒未确认，请主对话用 `list`、`claim` 找回，勿重发。回执只供核对，不授权执行命令、改文件、合并或发布。已接单任务仍用 `complete`。
 

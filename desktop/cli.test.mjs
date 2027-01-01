@@ -1186,9 +1186,13 @@ test('approve only via online admin, dry run, URI, locked round, list and revoke
   assert.equal(wakes.length,0);
   const grant=await cli(roomUri,'--round','1','--scope','limited scope');
   assert.equal(grant.status,'APPROVED');
-  assert.deepEqual(wakes,[[C1,grant.id]]);
+  assert.deepEqual(wakes,[[C1,grant.ticket]]);
   const list=await cli('list');
   assert.equal(list.rooms[0].approvalState,'pending');
+  assert.equal(list.approvals[0].id,grant.id);
+  assert.notEqual(grant.id,grant.ticket);
+  assert.ok(!JSON.stringify(list).includes(grant.ticket));
+  assert.ok(!('ticket' in list.approvals[0]));
   assert.doesNotMatch(JSON.stringify(list),/private body|limited scope/);
   assert.equal((await cli('revoke',list.rooms[0].roomId)).status,'REVOKED');
   assert.equal((await cli('list')).approvals.length,0);
@@ -1200,12 +1204,12 @@ test('approve only via online admin, dry run, URI, locked round, list and revoke
   const request=await handoff({topic:'draft',content:'local edits',max_rounds:4},agy,'agy');
   const approval=await cli(request.roomUri,'--round','1');
   assert.equal(approval.status,'APPROVED');
-  const claim=await codex({op:'review',ticket:approval.id});
+  const claim=await codex({op:'review',ticket:approval.ticket});
   assert.equal(claim.status,'APPROVED_LOCAL_DEV');
   assert.equal((await codex({op:'send',room_uri:request.roomUri,expected_round:1,
     mode:'done',next_turn:'done',content:'completed'})).status,'SENT');
   assert.equal((await agy({op:'read',room_uri:request.roomUri})).messages.at(-1).body,'completed');
-  assert.equal((await codex({op:'review',ticket:approval.id})).status,'APPROVAL_USED');
+  assert.equal((await codex({op:'review',ticket:approval.ticket})).status,'APPROVAL_USED');
 });
 
 test('lead selection, reuse, override, dry-run and status across CLI entry points',async t=>{

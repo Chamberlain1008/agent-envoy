@@ -382,15 +382,20 @@ export function timeline(g,list,tab,filter,{historyExpanded=false,analyticsExpan
   return region;
 }
 
+export function approvalToast(data){
+  if(data.status!=='REVOKED')return '已放行，已排队通知 Codex';
+  return data.wasClaimed?'已撤回放行；若宿主已开始执行，请同步在宿主中断任务':'已撤回放行';
+}
 export function approvalRows(group,confirmation){
   if(!group?.active)return [];
   const {recentRoom:r,localApprovals:active=[]}=group;
   const label=(id,n)=>'房间 #'+id.slice(3,11)+' · 第 '+n+' 轮';
+  const stale=a=>a.state==='pending'&&a.roomId===r?.roomId&&a.approvedRound<r.round;
   const rows=active.map(a=>el('div.approval.granted',
-    el('span','已放行本次本地开发 · '+label(a.roomId,a.approvedRound)+' · '+(a.state==='pending'?'等待认领':'开发中')),
+    el('span','已放行本次本地开发 · '+label(a.roomId,a.approvedRound)+' · '+(stale(a)?'已陈旧，可按第 '+r.round+' 轮重新放行':a.state==='pending'?'等待认领':'开发中')),
     btn('approval-revoke','撤回',null,'plain',{'data-id':a.id})));
-  if(!r||active.some(a=>a.roomId===r.roomId))return rows;
-  if(!confirmation)rows.push(el('div.approval',btn('approval-open','放行本次本地开发',null,'plain')));
+  if(!r||active.some(a=>a.roomId===r.roomId&&!stale(a)))return rows;
+  if(!confirmation)rows.push(el('div.approval',btn('approval-open',active.some(stale)?'按第 '+r.round+' 轮重新放行':'放行本次本地开发',null,'plain')));
   else{
     const input=el('input',{id:'approvalScope',maxlength:200,autocomplete:'off',placeholder:'范围备注（可选）','aria-label':'范围备注'});
     input.value=confirmation.scope;

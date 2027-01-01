@@ -61,7 +61,7 @@ export class Desk{
       const p=this.pairs.get(g.id),kinds=[];
       if(p.active){
         if(p.queueFailure||pendingJobs(dir,g.key))kinds.push('tasks');
-        if(this.approvals.active(g.id).some(a=>a.state==='pending'))kinds.push('local_dev_approval');
+        if(this.approvals.active(g.id).some(a=>a.state==='pending'&&!a.stale))kinds.push('local_dev_approval');
         pendingSession(p,kinds,now,true);
         if(p.files.hasLive(now))kinds.push('files');
         if(p.images.hasLive(now))kinds.push('images');
