@@ -484,6 +484,10 @@ export class Pair {
     if(result.wake==='manual')result.instruction=(closed?'Room closed. ':'Reply saved. ')+'Verify receipt manually. Never resend.';
     this.record(result.wake_reason??result.wake,'agy',round);
   }
+  markNotified(key){
+    this.notified.add(key);
+    if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
+  }
   async wake(uri,round,followUp=false,target=this.lookup('agy',this.pair.agy),a={},closed=false){
     const key=uri+'#'+round;
     if(this.notified.has(key))return 'already_notified';
@@ -493,8 +497,7 @@ export class Pair {
       if(round===1)this.roomStats.mark(uri,'notifiedAt');
       return this.notify(target.id,msg);
     };
-    this.notified.add(key);
-    if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
+    this.markNotified(key);
     if(closed)return await notify(`Envoy 交付回执：Codex 已完成并关房（房间 ${uri} 第 ${round} 轮），请用 envoy_read 读取验收并直接向用户汇报，无需再回复原房。`)?'notified':'manual';
     if(a.short_turn===true&&this.canUseTextTurn(a)&&a.quick_mode==='wait'&&a.reviewed_prefix&&round%2===1&&
        !this.attachments(uri).length&&a.mode==='read_only'&&a.next_turn==='peer'){
@@ -550,6 +553,13 @@ export class Pair {
     catch(e){if(observe())meter.note(uri,'failedCalls');throw e}
     if(request.op==='read'||request.op==='wait')result.writesAllowed=false;
     const view=result.room??result;
+    if(meter===this.roomStats&&this.active&&request.role==='agy'&&['read','wait'].includes(request.op)&&
+       !result.isError&&result.status!=='WAITING_FOR_PEER'&&room.test(view.roomUri)&&
+       Number.isSafeInteger(view.currentRound)&&view.currentRound>0){
+      this.markNotified(view.roomUri+'#'+view.currentRound);
+      try{if(this.tasks?.finishDelivery(view.roomUri,view.currentRound))this.onChange?.()}
+      catch{this.record('queue_error')}
+    }
     if(meter===this.roomStats&&this.active&&!result.isError&&room.test(view.roomUri)&&
        view.currentRound&&!view.anomalies?.length)this.latestUri=view.roomUri;
     if(meter===this.roomStats&&this.active&&!result.isError&&
@@ -920,8 +930,7 @@ export class Pair {
           this.turns.join(this,rev,uri,a)){
           // The AGY call is still open. No new desktop action, queue entry
           // or second notification, even if the response later gets lost.
-          this.notified.add(uri+'#3');
-          if(this.notified.size>512)this.notified.delete(this.notified.values().next().value);
+          this.markNotified(uri+'#3');
           result.wake='notified';result.delivery='same_call';
         }else if(peerInfo.busy){
           if((a.quick_mode==='wait'||(!quick&&a.idle_grace===true))&&a.scope===rev&&

@@ -10,7 +10,7 @@
     <a href="#security-model">Security</a> ·
     <a href="#benchmarks">Benchmarks</a>
   </p>
-  <p><sub><strong>v0.8.0:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
+  <p><sub><strong>v0.8.1:</strong> Local desktop pairing (Codex ⇄ Antigravity, macOS) daily-ready · GitHub Issues single-account CLI contract verified on a private repo · Feishu read-only <code>doctor</code> &amp; offline redaction verified · Two-account live verification pending.</sub></p>
 </div>
 
 <picture>
@@ -62,7 +62,7 @@ No relay servers, no SaaS accounts, and no extra Feishu bot approvals.
 
 After startup the panel checks GitHub’s latest release in the background and caches the result for 12 hours. It sends no user identifier and never downloads or runs an update automatically. Click the version badge to copy the command or read release notes. Desktop `status` and `doctor` only read local information. Set `ENVOY_NO_UPDATE_CHECK=1` in the panel launch environment to disable checks.
 
-**v0.8.0 · Review and delivery**. Codex replies reach Antigravity once, even when the room stays open for a decision. Busy peers receive the notice when idle. After a closing reply, read the result and report to the user without replying. Withdrawing an unanswered opening message stays silent.
+**v0.8.1 · Review and delivery**. Codex replies reach Antigravity once, even when the room stays open for a decision. If Antigravity reads the reply while busy, Envoy skips the queued notification when it becomes idle. After a closing reply, read the result and report to the user without replying. Withdrawing an unanswered opening message stays silent.
 
 **Group lead**. For new pairs, `envoy-pair`, `desktop pair` and `desktop install --pair-latest` use the initiating side as lead. Unknown initiators and legacy groups default to Codex. Reusing a pair keeps its lead unless you specify `--lead codex|agy`. Switch live in Web group settings or with `agent-envoy desktop access <group> --lead codex|agy`. Check `lead` and `seatRole` in `envoy_doctor`.
 
@@ -222,7 +222,7 @@ Observed in anonymized local long-running sessions (separate from the synthetic 
 
 - **Long-session relay share**: A 25-round dual-window collaboration (`25/25` closed) totaled **45,119 relay tokens** (avg **1,805 / room**), representing **0.27%** of Codex effective new tokens (**99.0%** prompt-cache hit rate); another ultra-long session measured **0.03%** (**98.0%** prompt-cache hit rate). Scope note: Antigravity exposes no underlying token ledger, so these shares are calculated against Codex effective new tokens only.
 - **Wake-bubble slimming (v0.2.14)**: Visible wake prompts in both chats dropped from **186–840 chars** to **81–129 chars** (**75%–87%** reduction), moving protocol rules into MCP tool responses.
-- **MCP tool schema tax (v0.8.0, measured with `o200k_base`)**: **2,300 tokens** for 10 Codex tools and **1,973 tokens** for 8 Antigravity tools (including **258 tokens** for the built-in sandboxed `envoy_preview` tool).
+- **MCP tool schema tax (v0.8.1, measured with `o200k_base`)**: **2,300 tokens** for 10 Codex tools and **1,973 tokens** for 8 Antigravity tools (including **258 tokens** for the built-in sandboxed `envoy_preview` tool).
 
 ---
 

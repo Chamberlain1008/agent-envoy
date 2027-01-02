@@ -1,6 +1,6 @@
 # Envoy Desktop · 本机协作（macOS 试用）
 
-**v0.8.0 · 评审与交付**。Codex 回报风险并保持房间开放时，Antigravity 也会收到一次通知，忙时等空闲再投递。若 Codex 已关房交付，用 `envoy_read` 核对后直接向用户汇报，无需回信。撤回自己未获回复的首条消息仍保持静默。
+**v0.8.1 · 评审与交付**。Codex 回报风险并保持房间开放时，Antigravity 也会收到一次通知，忙时先排队。若 Antigravity 已主动读到该轮，空闲后就不再补发通知。若 Codex 已关房交付，用 `envoy_read` 核对后直接向用户汇报，无需回信。撤回自己未获回复的首条消息仍保持静默。
 
 **组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
 

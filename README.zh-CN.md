@@ -10,7 +10,7 @@
     <a href="#安全模型与边界">安全边界</a> ·
     <a href="#实测基准快照">实测基准</a>
   </p>
-  <p><sub><strong>v0.8.0：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
+  <p><sub><strong>v0.8.1：</strong>本机桌面配对（Codex ⇄ Antigravity，macOS）已进入日常稳定使用 · GitHub Issues 已在私有仓完成单账号 CLI 契约验证 · 飞书已完成只读 <code>doctor</code> 与离线脱敏验证 · 双账号真机联调待补齐。</sub></p>
 </div>
 
 <picture>
@@ -62,7 +62,7 @@ Agent Envoy 不替代你正在用的主力 Agent，只提供一层薄而可审�
 
 面板启动后会在后台只读查询 GitHub 最新发布，缓存 12 小时。请求不带用户标识，不会自动下载或执行更新。点击右上角的新版提示可复制命令或查看发布说明。`desktop status` 和 `doctor` 仅读取本地提示。要关闭检查，在启动面板的环境中设置 `ENVOY_NO_UPDATE_CHECK=1`。
 
-**v0.8.0 · 评审与交付**。Codex 回报风险并保持房间开放时，Antigravity 也会收到一次通知，忙时等空闲再投递。若 Codex 已关房交付，用 `envoy_read` 核对后直接向用户汇报，无需回信。撤回自己未获回复的首条消息仍保持静默。
+**v0.8.1 · 评审与交付**。Codex 回报风险并保持房间开放时，Antigravity 也会收到一次通知，忙时先排队。若 Antigravity 已主动读到该轮，空闲后就不再补发通知。若 Codex 已关房交付，用 `envoy_read` 核对后直接向用户汇报，无需回信。撤回自己未获回复的首条消息仍保持静默。
 
 **组合主控端**。新建组合时，`envoy-pair`、`desktop pair` 和 `desktop install --pair-latest` 默认由发起侧主控。无法识别发起侧或旧组未设置时默认 Codex。复用组合保留原设置，可用 `--lead codex|agy` 指定。随时在 Web 看板的组合设置或用 `agent-envoy desktop access <group> --lead codex|agy` 切换，`envoy_doctor` 可查 `lead` 和自己的 `seatRole`。
 
@@ -222,7 +222,7 @@ npx -y github:Chamberlain1008/agent-envoy doctor
 
 - **长程传话占比**：一场 25 轮跨窗协作（25/25 闭环）累计传话 **45,119 tokens**（均 **1,805 / 房**），占 Codex 侧有效新增 token **0.27%**（前缀缓存命中 **99.0%**）；另一场超长程会话传话占比 **0.03%**（前缀缓存命中 **98.0%**）。口径说明：Antigravity 无底层 token 账本，以上占比仅按 Codex 侧有效新增 token 核算。
 - **唤醒气泡瘦身（v0.2.14）**：双端对话中可见的唤醒提示由 **186–840 字符**压至 **81–129 字符**（降幅 **75%–87%**），协议规则全部下沉到 MCP 工具回包。
-- **MCP 工具菜单税（v0.8.0，`o200k_base` 实测）**：Codex 10 个工具 **2,300 tokens**，Antigravity 8 个工具 **1,973 tokens**（其中内置隔离预览 `envoy_preview` 占 **258 tokens**）。
+- **MCP 工具菜单税（v0.8.1，`o200k_base` 实测）**：Codex 10 个工具 **2,300 tokens**，Antigravity 8 个工具 **1,973 tokens**（其中内置隔离预览 `envoy_preview` 占 **258 tokens**）。
 
 ---
 

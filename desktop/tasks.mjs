@@ -248,6 +248,13 @@ export class Tasks{
     this.version++;this.cache=null;
     return ()=>{change('delivery','receipt');this.version++;this.cache=null};
   }
+  finishDelivery(room,upToRound){
+    const changed=this.use(db=>db.prepare(`UPDATE jobs SET state='finished',lease=NULL,changed=?
+      WHERE routing='delivery' AND room=? AND sent<=? AND state IN ('new','notifying','waiting','manual_agy')`)
+      .run(Date.now(),room,upToRound).changes);
+    if(changed){this.version++;this.cache=null}
+    return changed;
+  }
   finishRoom(room){
     this.use(db=>db.prepare("UPDATE jobs SET state='finished',lease=NULL,changed=? WHERE room=? AND "+pending).run(Date.now(),room));
     for(const [key,row] of this.promoted)if(row.room===room)this.promoted.delete(key);
@@ -480,6 +487,11 @@ export async function pump(p,rev){
   };
   const outbound=async()=>{
     if(!job)return;
+    // The room read may have completed before the writer queued this job.
+    if(job.routing==='delivery'&&p.notified?.has(job.room+'#'+job.sent)){
+      if(q.move(job,'finished'))p.onChange?.();
+      return;
+    }
     if(p.deferred&&sampled?.busy)return;
     const v=await q.inspect(job,p.engine).catch(()=>null);
     if(!valid()||!v)return;

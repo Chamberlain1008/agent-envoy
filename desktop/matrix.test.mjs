@@ -123,7 +123,7 @@ function setup(t,lead,busy){
     assert.deepEqual(d.status().groups[0].localApprovals,[]);
     return out.roomUri;
   }
-  return {d,p,c,g,open,read,approve,claim,delivered,review,finish,submit,notices,returns,reviews,run};
+  return {d,p,c,g,open,read,approve,claim,delivered,review,finish,submit,notices,returns,reviews,run,idle:()=>{occupied=false}};
 }
 
 for(const lead of ['agy','codex'])for(const busy of [false,true]){
@@ -370,4 +370,57 @@ test('two-pass review referencing the approved room stays open for follow-up',as
   assert.ok(!ask.deliveryOnly);
   assert.ok(ask.replyGuidance);
   assert.ok(f.p.keepFirstOpen(ask.roomUri));
+});
+
+for(const route of ['closed','review','handoff','wait']){
+  test('busy AGY consumes queued delivery before idle / '+route,async t=>{
+    const f=setup(t,'agy',true);
+    const round=route==='handoff'?1:2;
+    const {roomUri:uri}=round===1?await handoff({topic:'work',content:'report'},f.c,'codex'):
+      await f.open('assign',route==='review');
+    if(route==='review'){
+      const [,ticket]=f.reviews.at(-1);
+      const {lease}=await f.c({op:'review',ticket});
+      await f.c({op:'review',ticket,lease,content:'risk report'});
+    }else if(round===2)await f.c(send(uri,1,route==='closed'?done:peer));
+    const job=()=>f.p.tasks.forTurn(uri,round);
+    assert.equal(job().routing,'delivery');
+    assert.equal(job().state,'new');
+    await f.run();
+    const view=route==='wait'?(await f.g({op:'wait',room_uri:uri,after_round:1,timeout_sec:1})).room:
+      await f.read(f.g,uri);
+    assert.equal(view.currentRound,round);
+    assert.equal(job().state,'finished');
+    assert.ok(f.p.notified.has(uri+'#'+round));
+    assert.deepEqual(f.d.reloadBlockers(),[]);
+    f.idle();
+    await f.run();
+    assert.equal(f.notices.length,0);
+  });
+}
+
+test('AGY reading R1 leaves the Codex receipt pending until R2',async t=>{
+  const f=setup(t,'codex',true);
+  const {roomUri:uri,job_id}=await handoff({topic:'work',content:'review',background:true},f.c,'codex');
+  const job=()=>f.p.tasks.forTurn(uri,1);
+  assert.equal(job().routing,'receipt');
+  await f.read(f.g,uri);
+  assert.equal(job().state,'new');
+  assert.equal(f.returns.length,0);
+  await f.g(send(uri,1,done));
+  await f.run();
+  assert.deepEqual(f.returns,[[f.p.pair.codex,job_id]]);
+});
+
+test('reading R1 leaves a later R2 delivery eligible for one wake',async t=>{
+  const f=setup(t,'agy',true);
+  const {roomUri:uri}=await f.open('assign',false);
+  await f.read(f.g,uri);
+  await f.c(send(uri,1,peer));
+  assert.equal(f.p.tasks.finishDelivery(uri,1),0);
+  assert.equal(f.p.tasks.forTurn(uri,2).state,'new');
+  f.idle();
+  await f.run();await f.run();
+  assert.equal(f.notices.length,1);
+  assert.equal(f.p.tasks.forTurn(uri,2).state,'finished');
 });

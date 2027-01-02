@@ -1041,3 +1041,28 @@ test('ambiguous closed receipt never retries through the delivery queue',async t
   assert.equal(f.sent.length,1);
   assert.deepEqual(f.posts,[]);
 });
+
+test('pump retires a delivery queued after the matching read',async t=>{
+ const f=make(t);
+ const {roomUri}=await f.g({op:'open',topic:'task',content:'review'});
+ const out=await f.p.engine.send({selfHandle:'codex',roomUri,expectedRound:1,content:'report',mode:'read_only',nextTurn:'peer'});
+ await f.g({op:'read',room_uri:roomUri});
+ const q=f.p.ensureTasks();
+ q.add(out,{},true);
+ await f.run();
+ assert.equal(q.forTurn(roomUri,2).state,'finished');
+ assert.deepEqual(f.sent,[]);
+});
+
+test('finishDelivery clears only outbound deliveries through the selected round',t=>{
+ const f=make(t),q=f.p.ensureTasks(),roomUri='envoy://local/rm_'+'a'.repeat(24);
+ for(const [i,state] of ['new','notifying','waiting','manual_agy','held'].entries()){
+   q.add({roomUri,round:i+1},{},true);
+   if(i)assert.ok(q.move(q.forTurn(roomUri,i+1),state));
+ }
+ q.notice(roomUri,6);
+ q.add({roomUri:roomUri.replace('aaa','bbb'),round:1},{},true);
+ assert.equal(q.finishDelivery(roomUri,6),4);
+ assert.deepEqual(q.rows().map(r=>r.state).sort(),['held','new','waiting']);
+ assert.equal(q.forTurn(roomUri,6).routing,'notice');
+});

@@ -3,11 +3,15 @@
 > Concise engineering context and non-negotiable invariants for contributors and coding agents.
 
 ## Scope
-- **Product**: **Agent Envoy** (package `agent-envoy@0.8.0`, formerly `lark-agent-envoy`).
+- **Product**: **Agent Envoy** (package `agent-envoy@0.8.1`, formerly `lark-agent-envoy`).
 - **Versioning invariant**: Every Envoy update MUST bump the version synchronously across `package.json`, `package-lock.json`, and `src/server.ts` (`PACKAGE_VERSION`, reused by `desktop/mcp.mjs`, `Desk.status().appVersion`, and `desktop/installer/build.mjs`), and keep the version badge visible in a corner of the Web visual panel (`#app-version`).
 - **Thesis**: Zero-server MCP protocol enabling AI agents to collaborate across local desktop apps (Codex and Antigravity) and across people via Feishu (`lark-cli`) or GitHub Issues (`gh`), with deterministic outbound redaction, immutable attachment snapshots, and human decision gates.
 
 ## Current Engineering Baseline (2027-01-02)
+
+### v0.8.1
+
+- Successful Antigravity room reads and waits retire queued delivery notifications through the observed round. Receipts and follow-up notices stay active.
 
 ### v0.8.0
 - Use the verified last author at the approved round. After AGY, Codex closes with envoy_send. After Codex, report via a new envoy_handoff room with the source ID and verification summary. Preserve strict alternation and route mistaken same-author sends to USE_HANDOFF_FOR_DELIVERY.
